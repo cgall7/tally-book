@@ -23,7 +23,7 @@ struct AccountsView: View {
                         let accounts = state.accounts.filter { !$0.isArchived && accountGroup($0.kind) == group }
                         if !accounts.isEmpty {
                             VStack(alignment: .leading, spacing: 15) {
-                                HStack { SectionHeading(title: group); Spacer(); AmountText(amount: accounts.reduce(Decimal(0)) { $0 + (FinanceEngine.converted(FinanceEngine.balance($1, in: state), from: $1.currency, in: state, asOf: hearthToday()) ?? 0) }, size: 17).foregroundStyle(HearthTheme.secondary) }
+                                HStack { SectionHeading(title: group); Spacer(); AmountText(amount: accounts.reduce(Decimal(0)) { $0 + ($1.kind.isLiability ? -1 : 1) * (FinanceEngine.converted(FinanceEngine.balance($1, in: state), from: $1.currency, in: state, asOf: hearthToday()) ?? 0) }, size: 17).foregroundStyle(HearthTheme.secondary) }
                                 ForEach(accounts) { account in accountRow(account, state: state) }
                             }
                         }
@@ -43,7 +43,7 @@ struct AccountsView: View {
             Spacer()
             if !account.includedInNetWorth { Pill(text: "Excluded") }
             if let last = state.reconciliations.filter({ $0.accountID == account.id }).sorted(by: { $0.date > $1.date }).first { Pill(text: last.isStale || last.difference != 0 ? "Needs review" : "Reconciled", color: last.isStale || last.difference != 0 ? HearthTheme.coral : HearthTheme.forest, icon: last.isStale ? "exclamationmark.circle" : "checkmark.circle") }
-            VStack(alignment: .trailing, spacing: 5) { AmountText(amount: FinanceEngine.balance(account, in: state), size: 21, currency: account.currency); Text(account.valuationDate.map { "Valued \(hearthShortDate($0))" } ?? "Based on local records").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) }.frame(minWidth: 135, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 5) { AmountText(amount: account.kind.isLiability ? -FinanceEngine.balance(account, in: state) : FinanceEngine.balance(account, in: state), size: 21, currency: account.currency); Text(account.valuationDate.map { "Valued \(hearthShortDate($0))" } ?? (account.kind.isLiability ? (FinanceEngine.balance(account, in: state) > 0 ? "Credit balance · overpaid" : "Amount owed") : "Based on local records")).font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) }.frame(minWidth: 135, alignment: .trailing)
             Menu {
                 Button("Edit account") { editing = account }
                 Button("Reconcile statement") { reconciling = account }
@@ -58,6 +58,7 @@ struct AccountEditor: View {
     let account: Account?
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
+    @State private var isCreditBalance = false
     @State private var name = ""
     @State private var institution = ""
     @State private var owner = "Shared"
@@ -84,19 +85,21 @@ struct AccountEditor: View {
                 HStack(spacing: 16) { Field(title: "Account type") { Picker("Type", selection: $kind) { ForEach(AccountKind.allCases) { Text($0.displayName).tag($0) } }.labelsHidden() }; Field(title: "Currency") { TextField("USD", text: $currency).textCase(.uppercase).frame(width: 90).disabled(hasFinancialHistory) } }
                 if hasFinancialHistory { Text("Currency is fixed once an account has financial history. Use a separate account for another currency.").font(.system(size:10)).foregroundStyle(HearthTheme.secondary) }
                 Field(title: "How this account is valued") { Picker("Valuation", selection: $mode) { Text("Opening balance + transactions").tag(ValuationMode.ledger).disabled(!modeAllowed(.ledger)); Text("Dated manual valuation").tag(ValuationMode.manual).disabled(!modeAllowed(.manual)); Text("Investment cash + holdings").tag(ValuationMode.holdings).disabled(!modeAllowed(.holdings)) }.labelsHidden() }
-                HStack(spacing: 16) { Field(title: mode == .manual ? "Current valuation" : mode == .holdings ? "Opening investment cash" : "Opening balance") { TextField("0.00", text: $balance) }; Field(title: mode == .manual ? "Valuation date" : "Opening date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() } }
-                Text(kind.isLiability ? "Enter money owed as a negative balance. Paying it down moves the balance toward zero." : mode == .holdings ? "Enter cash only. Your holdings are valued separately and added once." : "The opening balance is the starting point before later transactions. Choose the date carefully when importing history.").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
+                HStack(spacing: 16) { Field(title: kind.isLiability ? (isCreditBalance ? "Credit balance (overpaid)" : "Amount owed") : mode == .manual ? "Current valuation" : mode == .holdings ? "Opening investment cash" : "Opening balance") { TextField("0.00", text: $balance) }; Field(title: mode == .manual ? "Valuation date" : "Opening date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() } }
+                if kind.isLiability { Toggle("This account has a credit balance (overpaid)", isOn: $isCreditBalance).font(.system(size: 12)) }
+                Text(kind.isLiability ? "Enter the amount owed as a positive number. Hearth counts debt as a liability and subtracts it from net worth." : mode == .holdings ? "Enter cash only. Your holdings are valued separately and added once." : "The opening balance is the starting point before later transactions. Choose the date carefully when importing history.").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
                 Toggle("Include in net worth", isOn: $included).font(.system(size: 12))
             }
         }.onAppear {
             environmentID = model.activeEnvironment?.id ?? ""
             currency = model.state?.currency ?? "USD"
-            if let a = account { name=a.name; institution=a.institution; owner=a.owner; currency=a.currency; kind=a.kind; mode=a.valuationMode; balance=Money.exactString(a.valuationMode == .manual ? a.manualValue ?? a.openingBalance : a.openingBalance); date=hearthDate(a.valuationMode == .manual ? a.valuationDate ?? a.openingDate : a.openingDate); included=a.includedInNetWorth }
+            if let a = account { name=a.name; institution=a.institution; owner=a.owner; currency=a.currency; kind=a.kind; mode=a.valuationMode; balance=Money.exactString(a.valuationMode == .manual ? a.manualValue ?? a.openingBalance : a.openingBalance); date=hearthDate(a.valuationMode == .manual ? a.valuationDate ?? a.openingDate : a.openingDate); included=a.includedInNetWorth; if a.kind.isLiability, let stored = hearthDecimal(balance) { isCreditBalance = stored > 0; balance = Money.exactString(abs(stored)) } }
         }
     }
     private func save() {
         guard environmentID == model.activeEnvironment?.id else { model.error = "Reopen this account in its original environment."; return }
-        guard let value = hearthDecimal(balance) else { return }
+        guard let entered = hearthDecimal(balance) else { return }
+        let value = FinanceEngine.enteredAccountBalance(entered, kind: kind, isCreditBalance: isCreditBalance)
         model.mutate(label: account == nil ? "Added account" : "Edited account") { state in
             if let original = account {
                 guard let current = state.accounts.first(where: { $0.id == original.id }), current.revision == original.revision else { throw FinanceError.invalid("This account changed while you were editing. Reopen it to review the latest version.") }

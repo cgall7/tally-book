@@ -99,6 +99,12 @@ public enum FinanceEngine {
         }
     }
 
+    /// Account forms accept debt as a positive amount owed; ledger entries remain signed.
+    public static func enteredAccountBalance(_ amount: Decimal, kind: AccountKind, isCreditBalance: Bool = false) -> Decimal {
+        guard kind.isLiability else { return amount }
+        return isCreditBalance ? abs(amount) : -abs(amount)
+    }
+
     public static func balance(_ account: Account, in state: FinanceState, asOf: String? = nil) -> Decimal {
         let day = asOf ?? FinanceDate.today
         if account.valuationMode == .manual {

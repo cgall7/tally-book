@@ -7,6 +7,32 @@ final class FinanceEngineTests: XCTestCase {
     func basicState() -> FinanceState {
         FinanceState(accounts: [.init(id:"checking",name:"Checking",openingBalance:1000),.init(id:"savings",name:"Savings",kind:.savings),.init(id:"card",name:"Card",kind:.creditCard)], categories:[.init(id:"food",name:"Groceries"),.init(id:"home",name:"Household"),.init(id:"pay",name:"Pay",isIncome:true)])
     }
+    func testPositiveAmountOwedBecomesDebtForEveryLiabilityKind() {
+        for kind in [AccountKind.creditCard, .loan, .mortgage] {
+            for entry in [Decimal(4000), Decimal(-4000)] {
+                let debt = FinanceEngine.enteredAccountBalance(entry, kind: kind)
+                let account = Account(id: "debt", name: "Debt", kind: kind, openingBalance: debt)
+                let result = FinanceEngine.overview(FinanceState(accounts: [account]), asOf: day)
+                XCTAssertEqual(result.assets, 0)
+                XCTAssertEqual(result.liabilities, 4000)
+                XCTAssertEqual(result.netWorth, -4000)
+            }
+        }
+        XCTAssertEqual(FinanceEngine.enteredAccountBalance(-25, kind: .checking), -25)
+        XCTAssertEqual(FinanceEngine.enteredAccountBalance(25, kind: .creditCard, isCreditBalance: true), 25)
+    }
+    func testDebtPurchaseAndPaymentWithOpeningAmountOwed() {
+        let card = Account(id: "card", name: "Card", kind: .creditCard,
+                           openingBalance: FinanceEngine.enteredAccountBalance(4000, kind: .creditCard))
+        var state = FinanceState(accounts: [Account(id: "cash", name: "Cash", openingBalance: 5000), card])
+        state.transactions = [.init(accountID: "card", date: day, merchant: "Purchase", amount: 100)]
+        XCTAssertEqual(FinanceEngine.overview(state, asOf: day).liabilities, 4100)
+        let before = FinanceEngine.overview(state, asOf: day).netWorth
+        state.transactions.append(.init(accountID: "cash", date: day, merchant: "Payment", amount: 500, kind: .transfer, destinationAccountID: "card"))
+        XCTAssertEqual(FinanceEngine.overview(state, asOf: day).liabilities, 3600)
+        XCTAssertEqual(FinanceEngine.overview(state, asOf: day).netWorth, before)
+        XCTAssertEqual(FinanceEngine.monthlySpending(state, month: month), 100)
+    }
     func testCardPurchaseAndPaymentPreserveEconomicTotals() throws {
         var state=basicState()
         state.transactions=[.init(id:"purchase",accountID:"card",date:day,merchant:"Grocer",amount:100,categoryID:"food")]

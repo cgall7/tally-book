@@ -16,15 +16,15 @@ for scale in [16,32,64,128,256,512,1024] {
  let wall=NSColor(srgbRed:0.22,green:0.27,blue:0.27,alpha:1)
  let roof=NSColor(srgbRed:0.055,green:0.085,blue:0.095,alpha:1)
  let trim=NSColor(srgbRed:0.39,green:0.43,blue:0.40,alpha:1)
- let amber=NSColor(srgbRed:1,green:0.72,blue:0.36,alpha:1)
+ let ledWhite=NSColor(srgbRed:0.90,green:0.95,blue:0.94,alpha:1)
  polygon([NSPoint(x:182,y:298),NSPoint(x:182,y:593),NSPoint(x:342,y:759),NSPoint(x:502,y:593),NSPoint(x:502,y:298)],wall)
  polygon([NSPoint(x:476,y:298),NSPoint(x:476,y:558),NSPoint(x:680,y:758),NSPoint(x:858,y:558),NSPoint(x:858,y:298)],wall)
  polygon([NSPoint(x:395,y:568),NSPoint(x:395,y:674),NSPoint(x:661,y:674),NSPoint(x:749,y:568)],roof)
  for (x,y,w,h) in [(238.0,431.0,192.0,163.0),(588.0,394.0,174.0,166.0),(452.0,307.0,84.0,162.0)] {
    let r=NSRect(x:x,y:y,width:w,height:h)
    NSGraphicsContext.saveGraphicsState()
-   let glow=NSShadow();glow.shadowColor=amber.withAlphaComponent(0.7);glow.shadowBlurRadius=28;glow.set()
-   amber.setFill();NSBezierPath(roundedRect:r,xRadius:3,yRadius:3).fill()
+   let glow=NSShadow();glow.shadowColor=ledWhite.withAlphaComponent(0.38);glow.shadowBlurRadius=22;glow.set()
+   ledWhite.setFill();NSBezierPath(roundedRect:r,xRadius:3,yRadius:3).fill()
    NSGraphicsContext.restoreGraphicsState()
    roof.setFill();NSRect(x:x+w/2-6,y:y,width:12,height:h).fill()
    if w>100 { NSRect(x:x,y:y+h/2-5,width:w,height:10).fill() }
