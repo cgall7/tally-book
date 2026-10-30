@@ -1,0 +1,59 @@
+# Hearth
+
+A native, local macOS personal finance workspace. Independent encrypted environments keep personal and household finances separate. The companion MCP server lets a deliberately authorized agent work with one environment at a time.
+
+## Build and run
+
+Requires macOS 15+ and Xcode with Swift 6.1 or newer. The initial dependency resolution requires internet access; financial workflows do not.
+
+```sh
+./scripts/build.sh
+open dist/Hearth.app
+./scripts/test.sh
+```
+
+The supplied bundle targets Apple Silicon and is locally signed, not notarized for public distribution. The source can be rebuilt with the available Mac toolchain. No Apple developer membership, bank account integration, Python runtime, Node runtime, or Homebrew installation is required to use the packaged app. The native bundle includes its helper at `Hearth.app/Contents/MacOS/hearth-mcp`.
+
+The default store is `~/Library/Application Support/Hearth`. `HEARTH_DATA_DIR` can select a separate directory for development/tests. Do not point tests at a real store.
+
+Start with [the quick-start walkthrough](docs/QUICKSTART.md), [import format notes](docs/IMPORTS.md), and [agent setup](docs/MCP.md).
+
+## First use
+
+Create a blank environment for your data, or a clearly labeled fictional demo. Add financial accounts before importing statements. Use the environment menu in the sidebar to switch; each environment has its own financial records, categories, rules, goals, import provenance, key, and agent grants.
+
+Switching locks the previous environment by default. Keeping it unlocked for agent work is an explicit setting. The selected environment is remembered after restart but remains locked. Real environments unlock through macOS device authentication; fictional demos can be unlocked directly.
+
+Use Settings for backups, exports, categorization rules, recurring plans, dated exchange rates, and agent access. See `docs/IMPORTS.md` for supported import formats and review rules.
+
+## Agent connection
+
+In the desired environment, open Settings and create a read-only or editing connection. The generated client configuration is copied to the clipboard; it points to a mode-0600 credential file. Paste that configuration into your MCP client’s settings. Keep Hearth open and the target environment unlocked.
+
+Profiles are bound to immutable environment IDs. Switching the visible app does not redirect a profile. A tool request naming a different environment is rejected. Connections can be revoked immediately in Settings. Agent import access additionally requires approving a local directory for that app session.
+
+A cloud AI client can send tool results to its provider. Local storage in Hearth does not make the external host local. No MCP tool moves money, executes trades, accesses bank credentials, runs arbitrary SQL, or executes shell commands.
+
+## Privacy and recovery
+
+The app-owned databases use source-vendored SQLCipher Community with CommonCrypto. Environment keys are in non-synchronizing macOS Keychain items. SQLCipher protects records, retained statement attachments, audit changes, and grants within each vault. Diagnostic logs do not contain financial payloads.
+
+Portable backups use AES-GCM and PBKDF2-HMAC-SHA256 (600,000 iterations). A backup password of at least ten characters is required. The password restores the backup without the original Keychain. Pairing secrets and idempotency receipts are stripped from portable backups. Restore creates a new isolated environment; existing data remains intact. There is no automatic backup/upload or rotation; the user chooses where to keep and when to remove backups.
+
+CSV/JSON exports are explicit plaintext exports. Original imported source files remain where the user put them; only retained app copies are inside encrypted storage.
+
+Separate vaults protect against accidental mixing and enforce app/agent permissions. They are not separate macOS accounts and do not protect against all malicious software already running as the Mac’s owner.
+
+## Scope and evidence
+
+Hearth has no required backend, telemetry, cloud AI, or live quote feed. Valuations can be imported or entered manually with dates. Universal PDF parsing, bank synchronization, tax filing, trading, multi-device sync, and cross-environment consolidation are outside this release.
+
+Reporting currency is USD; foreign account valuations use dated stored exchange rates. Cross-currency transfers are rejected. Budget income comes from recorded transactions; confirmed recurring plans support forecasts.
+
+`ACCEPTANCE.md` records actual validation status. `STATUS.md` records active implementation and limitations; do not infer completion from the presence of a screen or a test file.
+
+## Dependencies
+
+- SQLCipher Community v4.6.1, source commit `c5bd336ece77922433aaf6d6fe8cf203b0c299d5`, compiled into the app. License: `docs/SQLCipher-LICENSE.md`.
+- Official Model Context Protocol Swift SDK, pinned in `Package.swift` and `Package.resolved`.
+- Apple SwiftUI, Charts, AppKit, PDFKit, Vision, CryptoKit, Security, and CommonCrypto frameworks.
