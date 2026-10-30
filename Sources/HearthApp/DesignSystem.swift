@@ -81,16 +81,35 @@ struct HearthButtonStyle: ButtonStyle {
     }
 }
 
+/// Shared artwork for the sidebar and welcome screen.
+struct HearthBrandMark: View {
+    var size: CGFloat = 40
+    static let artwork: NSImage = {
+        let url = Bundle.main.url(forResource: "HearthBrand", withExtension: "png")
+        return url.flatMap { NSImage(contentsOf: $0) } ?? NSImage()
+    }()
+    var body: some View {
+        Image(nsImage: Self.artwork).resizable().interpolation(.high)
+            .aspectRatio(contentMode: .fit).frame(width: size, height: size)
+            .accessibilityLabel("Hearth · warmly lit home")
+    }
+}
+
 struct EmptyState: View {
     let icon: String
     let title: String
     let detail: String
+    var brandMark: Bool = false
     var action: String? = nil
     var perform: (() -> Void)? = nil
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: icon).font(.system(size: 31, weight: .light)).foregroundStyle(HearthTheme.forest)
-                .frame(width: 74, height: 74).background(HearthTheme.mint, in: RoundedRectangle(cornerRadius: 23))
+            if brandMark {
+                HearthBrandMark(size: 96)
+            } else {
+                Image(systemName: icon).font(.system(size: 31, weight: .light)).foregroundStyle(HearthTheme.forest)
+                    .frame(width: 74, height: 74).background(HearthTheme.mint, in: RoundedRectangle(cornerRadius: 23))
+            }
             Text(title).font(.system(size: 23, weight: .semibold)).foregroundStyle(HearthTheme.ink)
             Text(detail).font(.system(size: 13)).foregroundStyle(HearthTheme.secondary).multilineTextAlignment(.center).frame(maxWidth: 370)
             if let action, let perform { Button(action, action: perform).buttonStyle(HearthButtonStyle(prominent: true)).padding(.top, 6) }

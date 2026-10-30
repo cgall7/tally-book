@@ -31,6 +31,11 @@ import AppKit
     }
 }
 final class HearthDelegate:NSObject,NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Read the bundled artwork directly rather than a stale Launch Services icon.
+        if let url = Bundle.main.url(forResource: "Hearth", withExtension: "icns"),
+           let icon = NSImage(contentsOf: url) { NSApp.applicationIconImage = icon }
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{false}
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool{if !flag{sender.windows.first?.makeKeyAndOrderFront(nil)};return true}
 }

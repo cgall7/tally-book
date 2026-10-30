@@ -11,6 +11,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary_path/Hearth" "$app/Contents/MacOS/Hearth"
 cp "$binary_path/hearth-mcp" "$app/Contents/MacOS/hearth-mcp"
 cp "$binary_path/hearth-mcp" dist/hearth-mcp
+cp Resources/Hearth.iconset/icon_512x512.png "$app/Contents/Resources/HearthBrand.png"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp docs/ThirdPartyNotices.txt "$app/Contents/Resources/ThirdPartyNotices.txt"
 if [[ -f Resources/Hearth.icns ]]; then cp Resources/Hearth.icns "$app/Contents/Resources/Hearth.icns"; fi

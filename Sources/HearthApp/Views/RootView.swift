@@ -17,7 +17,7 @@ struct RootView: View {
                     SettingsView()
                 } else if model.environments.filter({ !$0.archived }).isEmpty {
                     VStack(spacing: 0) {
-                        EmptyState(icon: "house.and.flag", title: "A little clarity. A bigger future.", detail: "Create your first private environment, or explore a fictional household to get a feel for Hearth.", action: "Create an environment", perform: { model.showingNewEnvironment = true })
+                        EmptyState(icon: "house.and.flag", title: "A little clarity. A bigger future.", detail: "Create your first private environment, or explore a fictional household to get a feel for Hearth.", brandMark: true, action: "Create an environment", perform: { model.showingNewEnvironment = true })
                         Button("Explore the fictional demo →") { model.createEnvironment(name: "The Morgan family · Demo", demo: true) }.buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(HearthTheme.forest).padding(.bottom, 70)
                     }
                 } else if model.state == nil {
@@ -48,7 +48,7 @@ struct RootView: View {
         let compact = geometry.size.height < 850
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                ZStack { RoundedRectangle(cornerRadius: 11).fill(HearthTheme.forest).frame(width: 34, height: 34); Image(systemName: "house.fill").font(.system(size: 16, weight: .medium)).foregroundStyle(HearthTheme.canvas) }
+                HearthBrandMark(size: 40)
                 Text("hearth").font(.system(size: 25, weight: .semibold, design: .rounded)).tracking(-1)
             }.frame(height:34).fixedSize(horizontal:false,vertical:true).padding(.horizontal, 22).padding(.top, 30).padding(.bottom, compact ? 21:29)
             environmentMenu.padding(.horizontal, 14)
