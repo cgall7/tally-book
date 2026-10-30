@@ -1,0 +1,61 @@
+{
+  "suite": "MCP stdio protocol",
+  "results": [
+    {
+      "name": "initialization",
+      "status": "passed"
+    },
+    {
+      "name": "tool discovery",
+      "status": "passed"
+    },
+    {
+      "name": "explicit environment required",
+      "status": "passed"
+    },
+    {
+      "name": "exact decimal string schema",
+      "status": "passed"
+    },
+    {
+      "name": "revision required for edits",
+      "status": "passed"
+    },
+    {
+      "name": "no arbitrary execution tools",
+      "status": "passed"
+    },
+    {
+      "name": "environment mismatch rejected",
+      "status": "passed"
+    },
+    {
+      "name": "closed app gives actionable error",
+      "status": "passed"
+    },
+    {
+      "name": "missing revision rejected",
+      "status": "passed"
+    },
+    {
+      "name": "floating point financial input rejected",
+      "status": "passed"
+    },
+    {
+      "name": "result size bound enforced",
+      "status": "passed"
+    },
+    {
+      "name": "unknown tool rejected",
+      "status": "passed"
+    },
+    {
+      "name": "graceful stdin shutdown",
+      "status": "passed"
+    },
+    {
+      "name": "credential absent from diagnostics",
+      "status": "passed"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+Date,Symbol,Action,Quantity,Price,Amount,Transaction ID
+2026-10-02,VTI,Buy,5,280.00,1400.00,fixture-trade-1
+2026-10-15,VTI,Dividend,,,24.75,fixture-dividend-1
+2026-10-20,VTI,Buy,2,283.50,567.00,fixture-trade-2

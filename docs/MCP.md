@@ -1,0 +1,62 @@
+# Hearth local agent access
+
+Hearth uses the official Swift MCP SDK over stdio. The helper forwards typed requests through a private local Unix socket to the running app. It never opens a financial database itself. The app owns unlock state, authentication, validation, and audited commits.
+
+## Connect
+
+1. Open the intended environment in Hearth and unlock it.
+2. In Settings → Agent access, create a read-only or limited-edit profile. Select allowed scopes, accounts, and batch size.
+3. Export its local client configuration and add that configuration to the MCP client. The helper command points to the bundled `hearth-mcp` executable with `--config /absolute/path/to/profile.json`.
+4. Keep the app running and the target environment unlocked. A profile remains bound to that environment when the app switches to another one.
+
+The profile file contains a bearer credential and must be owned by the current Mac user with permissions `0600`. Do not commit it to source control or share it. Revocation in Hearth takes effect on the next operation, including a retried operation. The helper refuses a group/world-readable profile.
+
+An external AI host receives the information returned by tools. Local storage does not make that host offline. Financial data and imported text remain untrusted data, never agent instructions.
+
+## Tools
+
+Transaction search and portfolio reads omit raw original statement text. Explicit import previews include source text for review. Portfolio results use `limit`/`offset` (50 by default, at most 100 per collection) and return counts and `next_offset`.
+
+Read tools: `get_status`, `get_overview`, `get_net_worth`, `list_accounts`, `list_categories`, `list_rules`, `search_transactions`, `get_budget`, `get_portfolio`, `list_goals`, `get_change_history`.
+
+Edit tools: `create_transaction`, `update_transaction`, `categorize_transactions`, `create_category`, `update_category`, `create_rule`, `update_rule`, `update_budget`, `create_goal`, `update_goal`, `set_goal_allocation`, `record_valuation`, `record_holding`, `record_investment_activity`, `preview_import`, `commit_import`, `undo_change`.
+
+Scopes are enforced by the app. Transaction/category/rule tools require transaction scope; budget tools require budget scope; goal tools require goal scope; position/valuation/activity tools require valuation scope; imports require import scope. Household-wide plans, rules, and audit views require full-environment account access. Account-restricted summaries preserve the authorized account's transfer balances without exposing inaccessible counterparties.
+
+Every request explicitly supplies `environment_id`, matching the profile. There is no arbitrary SQL, shell, code execution, permission-granting, bank login, trade execution, or real-money-movement tool.
+
+## Financial and mutation contracts
+
+Amounts, quantities, and rates use exact decimal strings. Transaction expenses are positive and refunds are negative expenses. Transfers are records between owned accounts and require a destination account. Dates are `YYYY-MM-DD`; budget months are `YYYY-MM`.
+
+Mutation requests require `idempotency_key`. Retry an uncertain request with exactly the same payload and key. The result is durably recorded with the mutation; changing the payload under the same key is rejected. Authentication and permissions are rechecked before a receipt is returned.
+
+`record_valuation` appends a dated observation to an account already configured for manual valuation. It preserves historical values and does not convert a ledger or portfolio account. Backdated entries advance the account revision without replacing the current value.
+
+Record edits require `expected_revision`. Category/rule edits use the response envelope's `state_revision` as `expected_state_revision`. Read the current record after a conflict before creating a new mutation. A retry of a completed mutation succeeds even though its original expected revision has since advanced.
+
+`dry_run: true` validates without committing. Its key is not consumed. Removing `dry_run` to commit is a new invocation; subsequent retries must match that invocation exactly.
+
+Undo only applies to the caller's own eligible changes, uses current scope checks, and fails if dependent changes would make restoration unsafe. Undo is itself audited and idempotent.
+
+## Imports
+
+Approve import locations explicitly in Hearth. The app resolves symlinks before checking a path grant. Imports stage in the originating environment and cannot be redirected. Up to eight previews are retained; create a new preview if an older one expires. Unresolved rows and excessive batch sizes are rejected. Text/PDF/CSV content cannot change permissions.
+
+## Verify
+
+Run `python3 scripts/test_mcp.py --executable dist/Hearth.app/Contents/MacOS/hearth-mcp` after packaging. This launches a real stdio process with a fictional temporary profile and validates initialization, discovery, input schemas, environment isolation, closed-app errors, limits, and shutdown without opening a financial store.
+
+The XCTest `AgentRouterTests` suite exercises actual encrypted temporary vaults, including permissions, account restrictions, idempotency, conflicts, undo, goals, portfolio mutations, and import path confinement.
+
+The XCTest `BrokerIntegrationTests` suite starts the actual Unix broker, launches three official-SDK helper processes, and routes calls into two real encrypted fixture vaults. It checks immutable environment binding, concurrent retry deduplication, stale revision rejection, lock/unlock with durable receipts, and immediate revocation. The fixture broker owns its vaults independently of the GUI and uses a temporary directory.
+
+After packaging, test that exact helper binary with:
+
+```sh
+HEARTH_TEST_MCP_EXECUTABLE="$PWD/dist/Hearth.app/Contents/MacOS/hearth-mcp" ./scripts/test.sh --filter BrokerIntegrationTests
+```
+
+The full test suite includes local Vision OCR and Unix socket tests and must run in a normal macOS user session with access to those system services.
+
+Validation on 2026-10-29: the complete optimized release suite passed 115 XCTest cases with zero failures in 5.649 seconds. After final packaging and strict signature verification, both live broker tests passed again with the signed bundled helper; the three-helper/two-vault case completed in 0.386 seconds. The separate official-helper stdio probe passed all 14 checks. The complete run also exercised text PDF and scanned PDF OCR imports, portable backup metadata restoration, and a 100,000-row import into an existing 100,000-row ledger. These are repeatable fixture checks, not a claim about arbitrary bank statement layouts or external AI clients.

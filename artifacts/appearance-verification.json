@@ -1,0 +1,27 @@
+{
+  "date": "2026-10-30",
+  "configuration": "release",
+  "scope": "App-wide appearance preference and Settings access",
+  "checks": {
+    "releaseBuild": "passed",
+    "strictDeepSignature": "passed",
+    "distributionZipIntegrity": "passed",
+    "firstRunSidebarSettings": "passed",
+    "settingsKeyboardShortcut": "passed",
+    "lightAppearanceImmediate": "passed",
+    "darkAppearanceImmediate": "passed",
+    "systemClearsLightOverride": "passed",
+    "darkPreferencePersistsAfterRelaunch": "passed",
+    "swiftUISheetInheritsDark": "passed",
+    "nativeFilePanelInheritsDark": "passed",
+    "originalLightPreferenceRestored": "passed"
+  },
+  "sha256": {
+    "Hearth": "8c85c7d8b0bfa14313fbd0425a00229ee34822b6e677e1ec9772b30035327f75",
+    "hearth-mcp": "e885f7729c28646279e76cdac3e407442793f483abe53a12c08bff9259b6d09f"
+  },
+  "buildLog": "appearance-build.log",
+  "screenshots": ["screenshots/appearance-light.png", "screenshots/appearance-dark.png"],
+  "limitations": ["Automatic OS day/night transitions not simulated; System uses native appearance inheritance."],
+  "handoff": "Updated app open at Settings with original Light selection; no financial records changed"
+}

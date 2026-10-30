@@ -1,0 +1,24 @@
+{
+  "date": "2026-10-30",
+  "application": "Hearth 1.0",
+  "applicationSHA256": "8e0f127e6d0c2ac2df8b75978b5e8488c87dc29a31469378ca0f55956460ff1a",
+  "bundledHelperSHA256": "e885f7729c28646279e76cdac3e407442793f483abe53a12c08bff9259b6d09f",
+  "method": "Native macOS accessibility controls and screenshots of final packaged app",
+  "checks": {
+    "editingConnectionInitialSelection": "passed",
+    "readOnlyConnectionModeReset": "passed",
+    "goalSingleButtonRoleAndValues": "passed",
+    "goalOpensCorrectEditor": "passed",
+    "newEnvironmentKeyboardShortcut": "passed",
+    "blankEnvironmentNamePreventsCreation": "passed",
+    "normalLaunchCleanWelcome": "passed",
+    "packageSignaturesAndIntegrity": "passed"
+  },
+  "sourceOrBinaryChangesRequired": false,
+  "testData": "Fictional household in isolated temporary storage; QA app stopped before normal launch",
+  "handoff": "Normal app left open at Welcome using permanent local storage; no personal financial data imported and no agent credentials created during final UI checks",
+  "screenshots": [
+    "screenshots/agent-editing-profile-final.png",
+    "screenshots/welcome-final.png"
+  ]
+}

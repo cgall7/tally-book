@@ -1,0 +1,38 @@
+{
+  "date": "2026-10-29",
+  "configuration": "release",
+  "tests": {
+    "full_release": {
+      "passed": 115,
+      "failed": 0,
+      "seconds": 5.649,
+      "log": "/tmp/hearth-identity-release-final.log"
+    },
+    "signed_bundle_live_ipc": {
+      "passed": 2,
+      "failed": 0,
+      "seconds": 0.387,
+      "log": "/tmp/hearth-final-bundle-ipc.log"
+    },
+    "signed_bundle_mcp_protocol": {
+      "passed": 14,
+      "failed": 0,
+      "report": ".build/mcp-protocol-report.json"
+    }
+  },
+  "signing": "codesign --verify --deep --strict passed",
+  "import_stress": {
+    "incoming_rows": 100000,
+    "existing_rows": 100000,
+    "preview_seconds": 0.905,
+    "reviewed_commit_seconds": 1.765,
+    "excludes": [
+      "encrypted persistence",
+      "UI rendering"
+    ]
+  },
+  "sha256": {
+    "Hearth": "8e0f127e6d0c2ac2df8b75978b5e8488c87dc29a31469378ca0f55956460ff1a",
+    "hearth-mcp": "e885f7729c28646279e76cdac3e407442793f483abe53a12c08bff9259b6d09f"
+  }
+}

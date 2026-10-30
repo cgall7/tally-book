@@ -1,0 +1,62 @@
+# Your first hour with Hearth
+
+## Make your spaces
+
+Open `dist/Hearth.app`. Choose **Create an environment** for your own records, or **Explore the fictional demo** to try the entire app safely. Create separate environments such as Latrell and Latrell’s wife through the sidebar switcher. Each one has a separate encrypted database and agent access. A Household environment is another independent ledger; it does not automatically combine the other two.
+
+Switching locks the previous environment by default. Returning to a real environment uses macOS device authentication. The optional “keep previous environment unlocked” setting is useful only when you deliberately want an agent to keep working there.
+
+## Choose your appearance
+
+Open **Settings** in the sidebar or press **⌘,**. The Appearance section offers **System**, **Light**, and **Dark**. System follows your Mac’s appearance automatically. Your choice updates the app immediately, is saved on this Mac, and applies to every environment, including before you create or unlock one.
+
+## Establish accurate balances
+
+In Accounts, enter each account’s opening balance and date. The opening balance means the balance **before transactions on that date**. Transactions from that date onward affect the balance; earlier imports remain in history but are already represented by the opening balance. Use a negative opening balance for money owed on a card or loan.
+
+For brokerage accounts, choose **Investment cash + holdings** and enter only the uninvested cash as the opening balance. Import holdings separately. For a house or other manually valued asset, record dated valuations. Do not enter the same asset in two different accounts.
+
+## Import and reconcile
+
+Use **Import** or ⌘I. Select the destination account, choose a local CSV, OFX, QFX, or PDF, and review the rows. Adjust column mappings and amount signs when your institution uses different conventions. Correct or exclude uncertain rows; PDF/OCR candidates always need review. Importing the same file again does not create duplicate transactions.
+
+Use the account’s reconciliation action to compare its calculated balance with the statement’s closing balance. Later edits can mark an earlier reconciliation stale. Retained source files can be exported from the statement library in Settings.
+
+## Shape your plan
+
+In Budget, choose **Build from my spending**. The proposal explains its observed history and uses completed months. Adjust the category amounts and accept the plan. Missing income is displayed as unknown; it is never inferred from credit-card spending. Add or confirm recurring items in Settings to support the cash forecast.
+
+Use Transactions to search, sort, filter, tag, split, edit, or bulk-categorize your history. Saved views belong to the current environment. A credit-card payment is a transfer between your accounts. A refund is negative spending. For a mortgage payment, record principal as a transfer to the mortgage account and interest as an expense.
+
+## Plan for your family
+
+In Goals, create a house, education, emergency, or custom goal. Assign money already held in accounts, a target date, and a monthly contribution. The house planner combines the down payment, closing costs, moving costs, and reserves and estimates housing costs from your entered assumptions. Growth and inflation assumptions are editable; zero growth is the baseline.
+
+Earmarking money does not move it or create wealth. Unreserved liquid funds reflect current balances and goal reservations, not a guarantee that future bills are covered. Compare the budget and upcoming recurring payments before increasing contributions.
+
+## Connect your agent
+
+In the intended environment’s Settings, create a read-only or editing connection. Choose the allowed accounts, scopes, and maximum batch size. Copy the generated MCP configuration into your agent’s client. Keep Hearth open and that environment unlocked. Each connection remains bound to the same environment even while you switch the visible app. See [MCP.md](MCP.md) for the exact contract.
+
+## Keep a recovery copy
+
+Create an encrypted backup in Settings and keep its password separately. Restore always creates a new environment and does not restore agent credentials. CSV and JSON exports, and exported statement copies, are plaintext. Choose a private local destination.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘N | Add a transaction |
+| ⇧⌘N | Create an environment |
+| ⌘I | Import statements |
+| ⌘K | Search commands and navigate |
+| ⌘F | Focus search on Transactions |
+| ⌘, | Open Settings |
+| ⌘Z | Undo the last eligible financial change |
+| ⇧⌘L | Lock the current environment |
+
+## Release boundaries
+
+The supplied app is an Apple Silicon build for macOS 15 or newer, signed locally and not notarized for public distribution. Rebuilding an ad-hoc-signed app can cause macOS to request Keychain approval for existing vault keys; the user must handle that protected system dialog. Keep an encrypted backup before rebuilding or moving development installations.
+
+Reporting currency is USD in this release. Foreign-currency accounts use explicitly recorded dated exchange rates. Cross-currency transfers are rejected; use separately reconciled adjustments with documented rates. There is no separate expected-income override: recorded income and confirmed recurring plans supply the current budget and forecast. Quotes are dated manual/imported values. Bank synchronization, cloud sync, tax filing, trading, and automatic household consolidation are outside this release.

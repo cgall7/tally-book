@@ -1,0 +1,24 @@
+.build/
+.swiftpm/
+dist/
+Vendor/
+.DS_Store
+*.xcuserstate
+.test-vaults/
+artifacts/*.log
+
+.cache/
+
+# Local financial data, backups, and agent credentials
+Environments/
+Connections/
+environments.json
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.hearthbackup
+*.sock
+.env
+.env.*

@@ -1,0 +1,8 @@
+Date,Description,Amount,Category,Transaction ID,Status
+2026-10-01,Northstar Payroll,6200,Income,pay-2026-10-a,posted
+2026-10-02,"Whole Foods, Union Square",-148.72,Groceries,grocery-001,posted
+2026-10-03,Neighborhood Coffee,-6.50,Dining,coffee-001,posted
+2026-10-03,Neighborhood Coffee,-6.50,Dining,coffee-002,posted
+2026-10-05,Bookshop,-42.75,Shopping,books-001,posted
+2026-10-07,Bookshop refund,12.75,Shopping,books-refund-001,posted
+2026-10-14,Northstar Payroll,6200,Income,pay-2026-10-b,posted
