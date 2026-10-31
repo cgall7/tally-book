@@ -22,6 +22,9 @@ import FinanceCore
     @Published var agentConfiguration:String?
     var agentStatus:String {agentEnabled ? "Agent access is enabled for this environment" : "Agent access is disabled"}
     @Published var recentChanges:[AuditEntry] = []
+    /// The folder statements are dropped into, per environment.
+    @Published var inboxPath:String?
+    @Published var inboxSummary:String?
     let root:URL
     private var registry=EnvironmentRegistry()
     private var stores:[String:VaultStore] = [:]
@@ -74,7 +77,7 @@ import FinanceCore
                 }.value
                 guard unlockRequests[id]==requestID,activeEnvironment?.id==id,registry.environments.contains(where:{$0.id==id && !$0.archived}) else{return}
                 stores[id]=store
-                if activeEnvironment?.id==id{refresh()}
+                if activeEnvironment?.id==id{refresh();if inboxPath != nil{checkInbox()}}
             }catch{if unlockRequests[id]==requestID{self.error=error.localizedDescription}}
             if unlockRequests[id]==requestID{unlockRequests.removeValue(forKey:id);unlockContexts.removeValue(forKey:id)}
             isBusy = !unlockRequests.isEmpty
@@ -112,10 +115,43 @@ import FinanceCore
         error=nil;guard let store=currentStore else{error="Unlock this environment first.";return}
         do{try store.mutate(label:label,transform);refresh();notice="Saved locally"}catch{self.error=error.localizedDescription}
     }
-    func saveTransaction(_ transaction:FinanceCore.Transaction){mutate(label:"Save transaction"){s in if let i=s.transactions.firstIndex(where:{$0.id==transaction.id}){s.transactions[i]=transaction}else{s.transactions.append(transaction)}}}
+    func saveTransaction(_ transaction:FinanceCore.Transaction){
+        error=nil;guard let store=currentStore else{error="Unlock this environment first.";return}
+        let original=store.document.state.transactions.first{$0.id==transaction.id}
+        let learned=original.flatMap{PayeeMemory.learnedProfile(from:$0,edited:transaction,in:store.document.state)}
+        do{
+            try store.mutate(label:learned == nil ? "Save transaction" : "Save transaction and remember \(learned!.displayName)"){s in
+                if let i=s.transactions.firstIndex(where:{$0.id==transaction.id}){s.transactions[i]=transaction}else{s.transactions.append(transaction)}
+                if let learned{PayeeMemory.upsert(learned,into:&s)}
+            }
+            refresh()
+            if let learned{notice="Remembered: \(learned.displayName) → \(describe(learned)). Future imports match automatically. ⌘Z undoes it."}else{notice="Saved locally"}
+        }catch{self.error=error.localizedDescription}
+    }
+    /// A one-line description of what a payee now means, used in the confirmation notice.
+    private func describe(_ payee:Payee)->String{
+        if payee.kind == .transfer, let destination=payee.destinationAccountID, let account=state?.accounts.first(where:{$0.id==destination}){return "transfer to \(account.name)"}
+        if let categoryID=payee.categoryID, let category=state?.categories.first(where:{$0.id==categoryID}){return category.name}
+        switch payee.kind{case .income: return "income"; case .adjustment: return "an adjustment"; case .expense: return "an expense"; default: return "a remembered payee"}
+    }
     func deleteTransaction(_ id:String){mutate(label:"Delete transaction"){$0.transactions.removeAll{$0.id==id}}}
+    func savePayee(_ payee:Payee){
+        error=nil;guard let store=currentStore else{error="Unlock this environment first.";return}
+        do{
+            let isNew = !store.document.state.payees.contains{$0.id==payee.id}
+            try store.mutate(label:isNew ? "Add payee" : "Edit payee \(payee.displayName)"){PayeeMemory.upsert(payee,into:&$0)}
+            refresh();notice=isNew ? "Payee added. Imports from \(payee.displayName) will use it." : "Payee updated."
+        }catch{self.error=error.localizedDescription}
+    }
+    func setPayeeAutoApply(_ payee:Payee,value:Bool){
+        var updated=payee;updated.autoApply=value
+        mutate(label:value ? "Apply \(payee.displayName) on import" : "Stop applying \(payee.displayName)"){PayeeMemory.upsert(updated,into:&$0)}
+    }
+    func deletePayee(_ payee:Payee){
+        mutate(label:"Forget payee \(payee.displayName)"){$0.payees.removeAll{$0.id==payee.id}}
+    }
     func undoLastChange(){error=nil;guard let store=currentStore,let change=store.document.history.last(where:{!$0.undone && $0.undoOf==nil})else{return};do{try store.undo(changeID:change.id);refresh();notice="Change undone"}catch{self.error=error.localizedDescription}}
-    func refresh(){state=currentStore?.document.state;savedFilters=currentStore?.document.savedFilters ?? [];recentChanges=currentStore?.document.history.reversed().map{$0} ?? [];agentEnabled=currentStore?.document.grants.contains{!$0.isRevoked} ?? false;agentGrants=currentStore?.document.grants ?? []}
+    func refresh(){state=currentStore?.document.state;savedFilters=currentStore?.document.savedFilters ?? [];recentChanges=currentStore?.document.history.reversed().map{$0} ?? [];agentEnabled=currentStore?.document.grants.contains{!$0.isRevoked} ?? false;agentGrants=currentStore?.document.grants ?? [];inboxPath=activeEnvironment.flatMap{UserDefaults.standard.string(forKey:inboxKey($0.id))}}
     private func vaultURL(_ id:String)->URL{root.appendingPathComponent("Environments",isDirectory:true).appendingPathComponent(id,isDirectory:true).appendingPathComponent("vault.db")}
     func handleAgent(_ request:BrokerRequest)->BrokerResponse{
         guard let env=registry.environments.first(where:{$0.id==request.environmentID && !$0.archived})else{return BrokerResponse(success:false,error:"ACCESS_DENIED")}
@@ -197,5 +233,54 @@ import FinanceCore
             try store.mutate(label:"Import "+preview.fileName,attachment:attachment,mappingKey:preview.accountID,mapping:preview.mapping){s in _=try ImportEngine.commit(preview,into:&s,environmentID:preview.environmentID)}
             refresh();showingImport=false;notice="Import committed and saved locally."
         }catch{self.error=error.localizedDescription}
+    }
+
+    // MARK: - Statement inbox
+
+    private func inboxKey(_ id:String)->String{"hearth.statementInbox."+id}
+    func chooseInboxFolder(){
+        guard let env=activeEnvironment else{return}
+        let panel=NSOpenPanel();panel.canChooseFiles=false;panel.canChooseDirectories=true;panel.allowsMultipleSelection=false;panel.prompt="Use this folder";panel.message="Hearth imports statements from this folder when it recognizes the file."
+        guard panel.runModal() == .OK,let url=panel.url else{return}
+        UserDefaults.standard.set(url.path,forKey:inboxKey(env.id))
+        inboxPath=url.path;inboxSummary=nil
+        notice="Statements in \(url.lastPathComponent) import when Hearth recognizes the file."
+    }
+    func forgetInboxFolder(){
+        guard let env=activeEnvironment else{return}
+        UserDefaults.standard.removeObject(forKey:inboxKey(env.id));inboxPath=nil;inboxSummary=nil
+    }
+    /// Imports every statement in the folder that Hearth already knows how to read. A file
+    /// needing a decision is left for the import wizard; a file already recorded is skipped.
+    func checkInbox(){
+        error=nil
+        guard let store=currentStore,let env=activeEnvironment,let path=inboxPath else{return}
+        let folder=URL(fileURLWithPath:path,isDirectory:true)
+        guard let files=(try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:[.isRegularFileKey,.fileSizeKey],options:[.skipsHiddenFiles]))?.sorted(by:{$0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending}) else{inboxSummary="That folder cannot be read.";return}
+        var imported=0,needsReview=0,unrecognized=0,unchanged=0
+        var failures:[String]=[]
+        for file in files where ["csv","ofx","qfx","pdf","tsv"].contains(file.pathExtension.lowercased()) {
+            guard let profile=ImportProfile.matches(file,in:store.document.state) else{unrecognized+=1;continue}
+            do{
+                let data=try Data(contentsOf:file)
+                guard data.count<=ImportEngine.maximumBytes else{throw ImportError.fileTooLarge}
+                let hash=ImportEngine.fingerprint(data)
+                if store.document.state.importBatches.contains(where:{$0.fileHash==hash && $0.accountID==profile.accountID}){unchanged+=1;continue}
+                let parsed=try ImportEngine.preview(url:file,accountID:profile.accountID,environmentID:env.id,mapping:profile.mapping)
+                let staged=ImportEngine.review(parsed,in:store.document.state)
+                guard staged.canCommit,staged.selectedRecordCount>0 else{needsReview+=1;continue}
+                try store.mutate(label:"Import "+parsed.fileName,attachment:StoredAttachment(fileName:parsed.fileName,data:data),mappingKey:profile.accountID,mapping:parsed.mapping){s in _=try ImportEngine.commit(staged,into:&s,environmentID:env.id)}
+                imported+=1
+            }catch{failures.append("\(file.lastPathComponent): \(error.localizedDescription)")}
+        }
+        refresh()
+        var parts:[String]=[]
+        if imported>0{parts.append("\(imported) imported")}
+        if needsReview>0{parts.append("\(needsReview) need review")}
+        if unchanged>0{parts.append("\(unchanged) already imported")}
+        if unrecognized>0{parts.append("\(unrecognized) not recognized")}
+        inboxSummary=parts.isEmpty ? "No statements in this folder yet." : parts.joined(separator:" · ")
+        if !failures.isEmpty{self.error=failures.prefix(2).joined(separator:"\n")}
+        else if imported>0{notice="Imported \(imported) \(imported==1 ? "statement":"statements") from \(folder.lastPathComponent)."}
     }
 }

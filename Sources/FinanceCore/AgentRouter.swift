@@ -38,12 +38,13 @@ public final class AgentRouter {
                 }
             }
             let result:JSONValue
-            let reads:Set<String>=["get_status","get_overview","get_net_worth","list_accounts","list_categories","list_rules","search_transactions","get_budget","get_portfolio","list_goals","get_change_history"]
+            let reads:Set<String>=["get_status","get_overview","get_net_worth","list_accounts","list_categories","list_rules","search_transactions","get_budget","get_portfolio","list_goals","get_change_history","list_payees"]
             if reads.contains(req.tool){
                 switch req.tool{
                 case "get_status":result = .object(["connected":.bool(true),"locked":.bool(false),"read_only":.bool(grant.readOnly),"scopes":try .encode(grant.scopes)])
                 case "list_categories": result=try .encode(state.categories)
                 case "list_rules": guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED")};result=try .encode(state.rules)
+                case "list_payees": guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for payee profiles.")};result=try .encode(state.payees.sorted{$0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending})
                 case "get_net_worth": result=try .encode(FinanceEngine.overview(calculations,asOf:args["as_of"]?.stringValue))
                 case "get_overview": result=try .encode(FinanceEngine.overview(calculations,month:args["month"]?.stringValue))
                 case "list_accounts": result = .array(try scoped.accounts.map{a in .object(["account":try .encode(a),"balance":.string(NSDecimalNumber(decimal:FinanceEngine.balance(a,in:state)).stringValue)])})
@@ -75,12 +76,12 @@ public final class AgentRouter {
                 previewOrder.removeAll{previews[$0]==nil}
                 while previewOrder.count >= 8 { previews.removeValue(forKey:previewOrder.removeFirst()) }
                 previews[preview.id]=preview;previewOrder.append(preview.id)
-                result = .object(["preview_id":.string(preview.id),"rows":try .encode(Array(preview.rows.prefix(100))),"holding_rows":try .encode(Array(preview.holdingRows.prefix(100))),"activity_rows":try .encode(Array(preview.activityRows.prefix(100))),"row_count":.number(Decimal(preview.selectedRecordCount)),"unresolved":.number(Decimal(preview.unresolvedCount)),"warnings":try .encode(preview.warnings)])
+                result = .object(["preview_id":.string(preview.id),"rows":try .encode(Array(preview.rows.prefix(100))),"holding_rows":try .encode(Array(preview.holdingRows.prefix(100))),"activity_rows":try .encode(Array(preview.activityRows.prefix(100))),"row_count":.number(Decimal(preview.selectedRecordCount)),"unresolved":.number(Decimal(preview.unresolvedCount)),"warnings":try .encode(preview.warnings),"payee_groups":try .encode(PayeeMemory.groups(of:preview.rows,in:state)),"file_signature":.string(PayeeMemory.signature(for:preview)),"remembered_file":.bool(PayeeMemory.profile(forFileSignature:PayeeMemory.signature(for:preview),in:state) != nil)])
             }else{
                 let idempotency=try text("idempotency_key")
                 let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys];let canonical=try encoder.encode(JSONValue.object(args));let fingerprint=ImportEngine.fingerprint(Data((req.tool+String(data:canonical,encoding:.utf8)!).utf8))
                 let actor="Agent:"+grant.id
-                let scopes=["create_transaction":"transactions","update_transaction":"transactions","categorize_transactions":"transactions","update_budget":"budgets","update_goal":"goals","record_valuation":"valuations","commit_import":"imports","create_category":"transactions","update_category":"transactions","create_rule":"transactions","update_rule":"transactions","create_goal":"goals","set_goal_allocation":"goals","record_holding":"valuations","record_investment_activity":"valuations","create_account":"transactions","update_account":"transactions"]
+                let scopes=["create_transaction":"transactions","update_transaction":"transactions","categorize_transactions":"transactions","update_budget":"budgets","update_goal":"goals","record_valuation":"valuations","commit_import":"imports","create_category":"transactions","update_category":"transactions","create_rule":"transactions","update_rule":"transactions","create_goal":"goals","set_goal_allocation":"goals","record_holding":"valuations","record_investment_activity":"valuations","create_account":"transactions","update_account":"transactions","create_payee":"transactions","update_payee":"transactions","delete_payee":"transactions"]
                 if req.tool == "undo_change" {
                     guard !grant.readOnly,grant.accountIDs.isEmpty else{throw VaultError.message("ACCESS_DENIED")}
                     let changeID=try text("change_id")
@@ -91,7 +92,7 @@ public final class AgentRouter {
                 } else {
                     guard let scope=scopes[req.tool] else{throw VaultError.message("UNKNOWN_TOOL")}
                     try writeScope(scope)
-                    if ["update_budget","update_goal","create_goal","set_goal_allocation","create_category","update_category","create_rule","update_rule","create_account"].contains(req.tool),!grant.accountIDs.isEmpty{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for household plans.")}
+                    if ["update_budget","update_goal","create_goal","set_goal_allocation","create_category","update_category","create_rule","update_rule","create_account","create_payee","update_payee","delete_payee"].contains(req.tool),!grant.accountIDs.isEmpty{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for household plans.")}
                 }
                 guard idempotency.count <= 200 else{throw VaultError.message("INVALID_ARGUMENT: idempotency_key is too long")}
                 // Replays are checked before optimistic revisions: a successful first call has already advanced them.
@@ -188,6 +189,47 @@ public final class AgentRouter {
                         guard (-1000...1000).contains(priority)else{throw VaultError.message("INVALID_PRIORITY")}
                         if req.tool == "create_rule"{let rule=CategorizationRule(contains:contains,categoryID:categoryID,priority:priority);operation={$0.rules.append(rule)}}
                         else{let id=try text("rule_id");guard state.rules.contains(where:{$0.id==id})else{throw VaultError.message("RECORD_NOT_FOUND")};operation={s in if let i=s.rules.firstIndex(where:{$0.id==id}){s.rules[i].contains=contains;s.rules[i].categoryID=categoryID;s.rules[i].priority=priority}}}
+                    case "create_payee","update_payee","delete_payee":
+                        if req.tool != "create_payee"{try version(store.document.revision,"expected_state_revision")}
+                        func payeeKind()throws->TransactionKind?{
+                            guard let raw=args["kind"]?.stringValue else{return nil}
+                            guard let kind=TransactionKind(rawValue:raw)else{throw VaultError.message("INVALID_KIND")}
+                            return kind
+                        }
+                        func destination(_ kind:TransactionKind?,current:String?)throws->String?{
+                            let id=args["destination_account_id"]?.stringValue ?? current
+                            if let id{guard state.accounts.contains(where:{$0.id==id})else{throw VaultError.message("ACCOUNT_NOT_FOUND")};try canAccess(id)}
+                            if kind == .transfer,id == nil{throw VaultError.message("INVALID_PAYEE: A transfer payee needs destination_account_id.")}
+                            if kind != nil,kind != .transfer,id != nil{throw VaultError.message("INVALID_PAYEE: Only transfer payees have a destination account.")}
+                            return id
+                        }
+                        if req.tool == "create_payee"{
+                            let descriptor=args["descriptor"]?.stringValue ?? args["key"]?.stringValue ?? ""
+                            let key=args["key"]?.stringValue ?? PayeeMemory.normalize(descriptor)
+                            guard !key.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{throw VaultError.message("INVALID_PAYEE: Supply a descriptor or a match key.")}
+                            let scope=args["account_id"]?.stringValue
+                            guard !state.payees.contains(where:{$0.key==key && $0.accountID==scope})else{throw VaultError.message("PAYEE_EXISTS")}
+                            let kind=try payeeKind()
+                            let destinationID=try destination(kind,current:nil)
+                            if let categoryID=args["category_id"]?.stringValue{guard state.categories.contains(where:{$0.id==categoryID})else{throw VaultError.message("CATEGORY_NOT_FOUND")}}
+                            if let accountID=args["account_id"]?.stringValue{guard state.accounts.contains(where:{$0.id==accountID})else{throw VaultError.message("ACCOUNT_NOT_FOUND")};try canAccess(accountID)}
+                            let payee=Payee(key:key,displayName:args["name"]?.stringValue ?? PayeeMemory.displayName(descriptor.isEmpty ? key:descriptor),categoryID:args["category_id"]?.stringValue,kind:kind,destinationAccountID:destinationID,accountID:args["account_id"]?.stringValue,autoApply:args["auto_apply"]?.boolValue ?? true,source:.agent)
+                            operation={PayeeMemory.upsert(payee,into:&$0)}
+                        }else{
+                            let id=try text("payee_id");guard var payee=state.payees.first(where:{$0.id==id})else{throw VaultError.message("RECORD_NOT_FOUND")}
+                            if req.tool == "delete_payee"{operation={s in s.payees.removeAll{$0.id==id}}}
+                            else{
+                                try version(payee.revision)
+                                if let name=args["name"]?.stringValue{guard !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{throw VaultError.message("INVALID_PAYEE: A name is required.")};payee.displayName=name}
+                                if let key=args["key"]?.stringValue{guard !key.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{throw VaultError.message("INVALID_PAYEE: A key is required.")};payee.key=key}
+                                if args["category_id"] != nil{payee.categoryID=args["category_id"]?.stringValue;if let categoryID=payee.categoryID{guard state.categories.contains(where:{$0.id==categoryID})else{throw VaultError.message("CATEGORY_NOT_FOUND")}}}
+                                if args["kind"] != nil{payee.kind=try payeeKind()}
+                                payee.destinationAccountID=try destination(payee.kind,current:payee.destinationAccountID)
+                                if let auto=args["auto_apply"]?.boolValue{payee.autoApply=auto}
+                                payee.source = .agent
+                                operation={s in if let i=s.payees.firstIndex(where:{$0.id==id}){s.payees[i]=payee}}
+                            }
+                        }
                     case "create_goal":
                         guard let kind=GoalKind(rawValue:try text("kind"))else{throw VaultError.message("INVALID_KIND")}
                         let eligible=args["eligible_account_ids"]?.arrayValue?.compactMap(\.stringValue) ?? []

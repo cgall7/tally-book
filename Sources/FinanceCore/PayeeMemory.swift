@@ -1,7 +1,7 @@
 import Foundation
 
 /// A payee decision the user already made, projected back onto the import staging area.
-public struct PayeeGroup: Identifiable, Equatable, Sendable {
+public struct PayeeGroup: Identifiable, Equatable, Sendable, Codable {
     public var id: String { key }
     public var key: String
     public var displayName: String
@@ -59,8 +59,11 @@ public enum PayeeMemory {
         for pattern in [#"(?:X{2,}|\*{2,})\d{2,6}"#, #"\b\d{4}-\d{2}-\d{2}\b"#, #"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b"#, #"\b\d{5,}\b"#, #"#\w*"#] {
             text = text.replacingOccurrences(of: pattern, with: " ", options: .regularExpression)
         }
-        let words = text.replacingOccurrences(of: #"[^A-Za-z0-9&\- ]"#, with: " ", options: .regularExpression)
-            .split(separator: " ").prefix(6).map(String.init)
+        let raw = text.replacingOccurrences(of: #"[^A-Za-z0-9&\- ]"#, with: " ", options: .regularExpression)
+            .split(separator: " ").map(String.init)
+        // Processor noise reads like a machine, not like a name.
+        let kept = raw.filter { !noise.contains($0.uppercased()) }
+        let words = Array((kept.isEmpty ? raw : kept).prefix(6))
         guard !words.isEmpty else { return "Unnamed payee" }
         let titled = words.map { word -> String in
             if word.count <= 3 && word == word.uppercased() { return word }
@@ -123,8 +126,11 @@ public enum PayeeMemory {
 
     /// Groups staged rows by payee key so one decision covers every row from that
     /// counterparty instead of one row at a time.
-    public static func groups(of rows: [ImportRow], in state: FinanceState) -> [PayeeGroup] {
-        let buckets = Dictionary(grouping: rows.filter { $0.isSelected }, by: { normalize($0.merchant) })
+    public static func groups(of rows: [ImportRow], in state: FinanceState, includeExcluded: Bool = false) -> [PayeeGroup] {
+        // Review shows every staged row; callers that only reason about the import use the
+        // default, which ignores rows the reviewer already excluded.
+        let staged = includeExcluded ? rows : rows.filter { $0.isSelected }
+        let buckets = Dictionary(grouping: staged, by: { normalize($0.merchant) })
         let categoryIDsByName = Dictionary(state.categories.map { ($0.name.lowercased(), $0.id) }, uniquingKeysWith: { first, _ in first })
         return buckets.map { key, rows in
             let first = rows[0]
@@ -184,6 +190,13 @@ public enum PayeeMemory {
             let key = normalize(row.merchant)
             guard !key.isEmpty else { continue }
             if let payeeID = row.payeeID, let index = state.payees.firstIndex(where: { $0.id == payeeID }) {
+                // An explicit decision during review outranks what the profile remembered.
+                if row.kindOverride != nil || row.destinationAccountID != nil {
+                    state.payees[index].kind = transaction.kind
+                    state.payees[index].categoryID = transaction.categoryID
+                    state.payees[index].destinationAccountID = transaction.destinationAccountID
+                    state.payees[index].source = .learned
+                }
                 state.payees[index].timesSeen += 1
                 state.payees[index].lastSeen = transaction.date
                 continue

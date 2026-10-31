@@ -17,6 +17,7 @@ struct SettingsView: View {
     @State private var editingRule: CategorizationRule?
     @State private var recurringSuggestions = false
     @State private var statementLibrary = false
+    @State private var payees = false
     @State private var exchange = false
     @State private var archiveID: String?
     private enum AgentEditorMode: String, Identifiable { case readOnly, editing; var id: String { rawValue } }
@@ -49,6 +50,24 @@ struct SettingsView: View {
                         Divider()
                         Toggle("Keep the previous environment unlocked for agent work", isOn: $model.keepUnlocked).font(.system(size: 12))
                         Text("Off by default. Existing agent profiles always remain bound to their original environment.").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary)
+                    }
+                }
+                HearthCard {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack { SectionHeading(title: "Statement inbox", subtitle: "Imports statements from a folder you choose"); Spacer(); if model.inboxPath != nil { Button("Check now") { model.checkInbox() }.buttonStyle(HearthButtonStyle(prominent: true)) } }
+                        if let path = model.inboxPath {
+                            HStack(spacing: 10) {
+                                Image(systemName: "folder").foregroundStyle(HearthTheme.secondary)
+                                Text(path).font(.system(size: 10, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                                Spacer()
+                                Button("Change…") { model.chooseInboxFolder() }.buttonStyle(.plain).font(.system(size: 11, weight: .medium))
+                                Button("Remove") { model.forgetInboxFolder() }.buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(HearthTheme.coral)
+                            }
+                        } else {
+                            Button("Choose a folder…") { model.chooseInboxFolder() }.buttonStyle(HearthButtonStyle()).disabled(model.state == nil)
+                        }
+                        if let summary = model.inboxSummary { Text(summary).font(.system(size: 11, weight: .medium)) }
+                        Text("Hearth imports a file only when it recognizes the layout and every row is already classified. Anything uncertain stays in the folder for the import review.").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
                     }
                 }
                 HearthCard {
@@ -99,6 +118,17 @@ struct SettingsView: View {
                         }
                     }
                     HearthCard {
+                        HStack(spacing: 14) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                SectionHeading(title: "Payees", subtitle: "Counterparties Hearth recognizes on import")
+                                Text(state.payees.isEmpty ? "None remembered yet. Edit a transaction's category or kind and Hearth learns it." : "\(state.payees.count) remembered · \(state.payees.filter(\.autoApply).count) applied on import")
+                                    .font(.system(size: 11)).foregroundStyle(HearthTheme.secondary)
+                            }
+                            Spacer()
+                            Button("Review payees") { payees = true }.buttonStyle(HearthButtonStyle())
+                        }
+                    }
+                    HearthCard {
                         VStack(alignment: .leading, spacing: 17) {
                             HStack { SectionHeading(title: "Recurring items", subtitle: "Confirmed items feed the cash forecast."); Spacer(); Button("Find patterns") { recurringSuggestions=true }.buttonStyle(HearthButtonStyle()); Button("Add") { recurring=true }.buttonStyle(HearthButtonStyle()) }
                             ForEach(state.recurring) { item in HStack { Image(systemName: item.kind == .income ? "arrow.down.left" : "arrow.up.right").frame(width: 25); VStack(alignment: .leading, spacing: 4) { Text(item.name).font(.system(size: 12)); Text("Day \(item.dayOfMonth) each month · \(item.isConfirmed ? "Confirmed" : "Suggested")").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) }; Spacer(); Text(hearthMoney(item.amount,currency:state.accounts.first{$0.id==item.accountID}?.currency ?? state.currency,decimals:2)).font(.system(size:13,weight:.medium)).monospacedDigit(); Button(item.isConfirmed ? "Edit" : "Review") { editingRecurring=item }.buttonStyle(.plain).font(.system(size:11)); Button { model.mutate(label: "Removed recurring item") { $0.recurring.removeAll { $0.id == item.id } } } label: { Image(systemName: "xmark").font(.system(size: 10)) }.buttonStyle(.plain).foregroundStyle(HearthTheme.secondary) } }
@@ -126,6 +156,7 @@ struct SettingsView: View {
         .sheet(item: $editingRule) { RuleEditor(original: $0) }
         .sheet(isPresented: $recurringSuggestions) { RecurringSuggestionsView() }
         .sheet(isPresented: $statementLibrary) { StatementLibrary() }
+        .sheet(isPresented: $payees) { PayeeLibrary() }
         .sheet(isPresented: $exchange) { ExchangeRateEditor() }
         .sheet(isPresented: $renaming) { EditorFrame(title: "Rename environment", subtitle: "Data, permissions, and agent connections stay bound to this environment.", saveTitle: "Rename", canSave: !rename.trimmingCharacters(in: .whitespaces).isEmpty, cancel: { renaming=false }, save: { model.renameEnvironment(id: renameID, name: rename); renaming=false }) { Field(title: "Environment name") { TextField("Name", text: $rename) } } }
         .confirmationDialog("Archive this environment?", isPresented: Binding(get: { archiveID != nil }, set: { if !$0 { archiveID=nil } })) { Button("Archive environment") { if let id=archiveID { model.archiveEnvironment(id: id) }; archiveID=nil }; Button("Cancel", role: .cancel) { archiveID=nil } } message: { Text("The local vault is retained. Agent access to the archived environment is blocked.") }

@@ -415,4 +415,76 @@ final class AgentRouterTests: XCTestCase {
         XCTAssertEqual(oversizedOffset.result?["data"]?["transactions"]?.arrayValue?.count, 0)
     }
 
+
+    // MARK: Payee profiles
+
+    private func payeeStore() throws -> VaultStore {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hearth-payee-agent-" + UUID().uuidString)
+        temporaryDirectories.append(directory)
+        let state = FinanceState(
+            accounts: [Account(id: "a", name: "Checking", openingBalance: 1000), Account(id: "loan", name: "Auto loan", kind: .loan, openingBalance: -9000)],
+            categories: [Category(id: "food", name: "Food"), Category(id: "auto", name: "Car")]
+        )
+        let store = try VaultStore(url: directory.appendingPathComponent("vault.sqlite"), environmentID: "env", key: Data(repeating: 7, count: 32), initial: state)
+        try store.replaceMetadata { $0.grants = [AgentGrant(id: "agent", name: "Test agent", token: token, readOnly: false)] }
+        return store
+    }
+
+    func testCreatePayeeLearnsATransferAndListsIt() throws {
+        let store = try payeeStore(); let router = AgentRouter()
+        let created = router.handle(request("create_payee", arguments: [
+            "descriptor": .string("FRANKLIN MINT FC PMT 10/02"),
+            "kind": .string("transfer"),
+            "destination_account_id": .string("loan"),
+            "idempotency_key": .string("payee-1")
+        ]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(created.success, created.error ?? "")
+        XCTAssertEqual(store.document.state.payees.count, 1)
+        XCTAssertEqual(store.document.state.payees[0].key, "FRANKLIN MINT FC")
+        XCTAssertEqual(store.document.state.payees[0].displayName, "Franklin Mint FC")
+        XCTAssertEqual(store.document.state.payees[0].source, .agent)
+
+        let listed = router.handle(request("list_payees"), store: store, environmentName: "Latrell")
+        XCTAssertTrue(listed.success, listed.error ?? "")
+        XCTAssertEqual(listed.result?["data"]?.arrayValue?.count, 1)
+    }
+
+    func testCreatePayeeRejectsTransferWithoutDestinationAndDuplicate() throws {
+        let store = try payeeStore(); let router = AgentRouter()
+        let missing = router.handle(request("create_payee", arguments: ["descriptor": .string("WF FL"), "kind": .string("transfer"), "idempotency_key": .string("p-1")]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(missing.success)
+        XCTAssertEqual(store.document.state.payees.count, 0)
+        XCTAssertTrue(router.handle(request("create_payee", arguments: ["descriptor": .string("WF FL"), "category_id": .string("auto"), "idempotency_key": .string("p-2")]), store: store, environmentName: "Latrell").success)
+        let duplicate = router.handle(request("create_payee", arguments: ["descriptor": .string("WF FL"), "category_id": .string("auto"), "idempotency_key": .string("p-3")]), store: store, environmentName: "Latrell")
+        XCTAssertEqual(duplicate.error, "PAYEE_EXISTS")
+    }
+
+    func testUpdateAndDeletePayeeUseRevisions() throws {
+        let store = try payeeStore(); let router = AgentRouter()
+        XCTAssertTrue(router.handle(request("create_payee", arguments: ["descriptor": .string("ACME HARDWARE"), "category_id": .string("food"), "idempotency_key": .string("p-1")]), store: store, environmentName: "Latrell").success)
+        let payee = try XCTUnwrap(store.document.state.payees.first)
+        let updated = router.handle(request("update_payee", arguments: [
+            "payee_id": .string(payee.id), "expected_revision": .number(Decimal(payee.revision)),
+            "expected_state_revision": .number(Decimal(store.document.revision)),
+            "category_id": .string("auto"), "auto_apply": .bool(false), "idempotency_key": .string("p-2")
+        ]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(updated.success, updated.error ?? "")
+        XCTAssertEqual(store.document.state.payees[0].categoryID, "auto")
+        XCTAssertFalse(store.document.state.payees[0].autoApply)
+
+        let deleted = router.handle(request("delete_payee", arguments: ["payee_id": .string(payee.id), "expected_state_revision": .number(Decimal(store.document.revision)), "idempotency_key": .string("p-3")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(deleted.success, deleted.error ?? "")
+        XCTAssertTrue(store.document.state.payees.isEmpty)
+    }
+
+    func testRestrictedGrantCannotReadOrWritePayees() throws {
+        let store = try payeeStore()
+        try store.replaceMetadata { $0.grants = [AgentGrant(id: "agent", name: "Test agent", token: self.token, readOnly: false, accountIDs: ["a"], maxBatch: 2)] }
+        let router = AgentRouter()
+        XCTAssertFalse(router.handle(request("list_payees"), store: store, environmentName: "Latrell").success)
+        let created = router.handle(request("create_payee", arguments: ["descriptor": .string("WF FL"), "category_id": .string("food"), "idempotency_key": .string("p-1")]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(created.success)
+        XCTAssertEqual(created.error?.hasPrefix("ACCOUNT_RESTRICTED"), true)
+    }
+
 }

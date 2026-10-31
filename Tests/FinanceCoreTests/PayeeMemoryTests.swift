@@ -146,6 +146,19 @@ final class PayeeMemoryTests: XCTestCase {
         XCTAssertEqual(groups[0].categoryID, "hvac-cat")
     }
 
+    func testGroupsCanIncludeExcludedRowsForReview() {
+        let s = state()
+        let rows = [
+            row("ACME HARDWARE", -40, source: "csv:a:1"),
+            row("ACME HARDWARE", -60, source: "csv:a:2", selected: false)
+        ]
+        XCTAssertEqual(PayeeMemory.groups(of: rows, in: s)[0].count, 1)
+        let all = PayeeMemory.groups(of: rows, in: s, includeExcluded: true)
+        XCTAssertEqual(all.count, 1)
+        XCTAssertEqual(all[0].count, 2)
+        XCTAssertEqual(all[0].total, -100)
+    }
+
     // MARK: Learning from edits
 
     func testLearnedProfileRequiresClassificationChange() {
@@ -223,6 +236,25 @@ final class PayeeMemoryTests: XCTestCase {
         XCTAssertEqual(s.payees.count, 1)
         XCTAssertEqual(s.payees[0].key, "ACME HARDWARE")
         XCTAssertEqual(s.payees[0].categoryID, "hvac-cat")
+        XCTAssertEqual(s.payees[0].source, .learned)
+    }
+
+    func testRecordAppliesAnExplicitOverrideToARememberedPayee() {
+        var s = state()
+        s.payees = [Payee(id: "p", key: "WF FL", displayName: "WF FL", categoryID: "utilities", kind: .expense)]
+        var preview = ImportPreview(environmentID: "a", accountID: "checking", fileName: "wf.csv", fileHash: "h", format: "CSV", rows: [
+            row("WF FL PMT 10/02", -416, source: "csv:a:1")
+        ])
+        preview.rows[0].payeeID = "p"
+        preview.rows[0].kindOverride = .transfer
+        preview.rows[0].destinationAccountID = "hvac"
+        let imported = [Transaction(accountID: "checking", date: "2026-10-02", merchant: "WF FL PMT", amount: 416, kind: .transfer, destinationAccountID: "hvac", sourceID: "csv:a:1")]
+        PayeeMemory.record(imported: imported, from: preview, into: &s)
+        XCTAssertEqual(s.payees.count, 1)
+        XCTAssertEqual(s.payees[0].kind, .transfer)
+        XCTAssertEqual(s.payees[0].destinationAccountID, "hvac")
+        XCTAssertNil(s.payees[0].categoryID)
+        XCTAssertEqual(s.payees[0].timesSeen, 1)
         XCTAssertEqual(s.payees[0].source, .learned)
     }
 

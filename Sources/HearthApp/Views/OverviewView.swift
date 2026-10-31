@@ -7,6 +7,7 @@ struct OverviewView: View {
     @State private var period = "1Y"
     @State private var selectedDate: Date?
     @State private var breakdown = false
+    @State private var updatingBalances = false
     @State private var cachedOverview: FinancialOverview?
     @State private var cachedHistory: [HistoryPoint] = []
     @State private var calculatedRevision = ""
@@ -43,6 +44,7 @@ struct OverviewView: View {
                     }
                 }.padding(32).frame(maxWidth: 1500)
             }.sheet(isPresented: $breakdown) { NetWorthBreakdown() }
+            .sheet(isPresented: $updatingBalances) { BalanceUpdate() }
         } else {
             VStack(spacing: 14) { ProgressView(); Text("Loading…").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -73,9 +75,15 @@ struct OverviewView: View {
                         }
                     }
                     Spacer()
-                    HStack(spacing: 3) { ForEach(["3M", "6M", "1Y"], id: \.self) { value in
-                        Button { period = value } label: { Text(value).font(.system(size: 10, weight: .medium)).padding(.horizontal, 11).padding(.vertical, 7).background(period == value ? HearthTheme.ink : .clear, in: RoundedRectangle(cornerRadius: 7)).foregroundStyle(period == value ? HearthTheme.canvas : HearthTheme.secondary) }.buttonStyle(.plain)
-                    }}.padding(4).background(HearthTheme.canvas, in: RoundedRectangle(cornerRadius: 10))
+                    VStack(alignment: .trailing, spacing: 8) {
+                        Button("Update balances") { updatingBalances = true }.buttonStyle(HearthButtonStyle())
+                        HStack(spacing: 3) { ForEach(["3M", "6M", "1Y"], id: \.self) { value in
+                            Button { period = value } label: { Text(value).font(.system(size: 10, weight: .medium)).padding(.horizontal, 11).padding(.vertical, 7).background(period == value ? HearthTheme.ink : .clear, in: RoundedRectangle(cornerRadius: 7)).foregroundStyle(period == value ? HearthTheme.canvas : HearthTheme.secondary) }.buttonStyle(.plain)
+                        }}.padding(4).background(HearthTheme.canvas, in: RoundedRectangle(cornerRadius: 10))
+                        if let staleness = balanceAsOf(state) {
+                            Text(staleness).font(.system(size: 10)).foregroundStyle(HearthTheme.secondary)
+                        }
+                    }
                 }
                 if history.count > 1 {
                     Chart(history) { point in
@@ -101,6 +109,26 @@ struct OverviewView: View {
                 }.padding(.top, 7)
             }
         }
+    }
+    /// Names the account holding the oldest dated value, so a stale balance is visible
+    /// instead of quietly inflating net worth.
+    private func balanceAsOf(_ state: FinanceState) -> String? {
+        var oldest: (name: String, date: String)?
+        for account in state.accounts where account.includedInNetWorth && !account.isArchived {
+            let date: String?
+            switch account.valuationMode {
+            case .manual: date = account.valuationDate
+            case .holdings: date = state.holdings.filter { $0.accountID == account.id }.map(\.priceDate).max()
+            case .ledger: date = nil
+            }
+            guard let date, date < hearthToday() else { continue }
+            if oldest == nil || date < oldest!.date { oldest = (account.name, date) }
+        }
+        guard let oldest else { return nil }
+        let formatter = DateFormatter(); formatter.dateFormat = "MMM d"
+        let today = FinanceDate.date(hearthToday()).map { formatter.string(from: $0) } ?? ""
+        let then = FinanceDate.date(oldest.date).map { formatter.string(from: $0) } ?? oldest.date
+        return "Balances as of \(today) · \(oldest.name) \(then)"
     }
     private func heroMetric(_ name: String, amount: Decimal, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 7) { HStack(spacing: 5) { Image(systemName: icon).font(.system(size: 9)); Eyebrow(text: name) }.foregroundStyle(HearthTheme.secondary); AmountText(amount: amount, size: 21, weight: .medium).tracking(-0.5) }.frame(maxWidth: .infinity, alignment: .leading)

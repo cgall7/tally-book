@@ -14,6 +14,8 @@ struct ImportWizard:View {
     @State private var loading=false
     @State private var localError:String?
     @State private var editingRow:ImportRow?
+    @State private var editingGroup:PayeeGroup?
+    @State private var expandedGroups:Set<String> = []
     @State private var editingHolding:ImportHoldingRow?
     @State private var editingActivity:ImportActivityRow?
     @State private var showMapping=false
@@ -47,6 +49,7 @@ struct ImportWizard:View {
         .onChange(of:accountID){_,_ in if source != nil{parse()}}
         .onDisappear{parseTask?.cancel()}
         .sheet(item:$editingRow){row in ImportRowEditor(row:row,accounts:model.state?.accounts ?? [],categories:model.state?.categories ?? []){updated in if let i=preview?.rows.firstIndex(where:{$0.id==updated.id}){preview?.rows[i]=updated}}}
+        .sheet(item:$editingGroup){group in PayeeGroupEditor(group:group,accounts:model.state?.accounts ?? [],categories:model.state?.categories ?? [],currency:currency){kind,categoryName,destination in applyGroup(group,kind:kind,categoryName:categoryName,destination:destination)}}
         .sheet(item:$editingHolding){row in ImportHoldingEditor(row:row){updated in if let i=preview?.holdingRows.firstIndex(where:{$0.id==updated.id}){preview?.holdingRows[i]=updated}}}
         .sheet(item:$editingActivity){row in ImportActivityEditor(row:row,accountID:accountID,state:model.state ?? FinanceState()){updated in if let i=preview?.activityRows.firstIndex(where:{$0.id==updated.id}){preview?.activityRows[i]=updated}}}
         .sheet(isPresented:$showMapping){mappingSheet}
@@ -90,22 +93,94 @@ struct ImportWizard:View {
         }.padding(.horizontal, 28).padding(.bottom, 20)
     }
     private func bankTable(_ data: ImportPreview) -> some View {
-        VStack(spacing: 8) {
+        let state = model.state ?? FinanceState()
+        let groups = PayeeMemory.groups(of: data.rows, in: state, includeExcluded: true)
+        return VStack(spacing: 8) {
             HStack { Text("INCLUDE").frame(width: 50); Text("DATE").frame(width: 90, alignment: .leading); Text("DESCRIPTION").frame(maxWidth: .infinity, alignment: .leading); Text("AMOUNT").frame(width: 110, alignment: .trailing); Text("REVIEW").frame(width: 85, alignment: .trailing) }.font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HearthTheme.secondary).padding(.horizontal, 8)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(data.rows) { row in
-                        HStack(spacing: 12) {
-                            Toggle("Include row \(row.sourceRow)", isOn: Binding(get: { preview?.rows.first { $0.id == row.id }?.isSelected ?? false }, set: { value in if let i = preview?.rows.firstIndex(where: { $0.id == row.id }) { preview?.rows[i].isSelected = value } })).labelsHidden().toggleStyle(.checkbox).frame(width: 38)
-                            Text(row.date).font(.system(size: 11)).frame(width: 90, alignment: .leading)
-                            VStack(alignment: .leading, spacing: 3) { Text(row.merchant.isEmpty ? "Missing description" : row.merchant).lineLimit(1).font(.system(size: 12)); if !row.isReady { Text(row.issues.joined(separator: " · ")).font(.system(size: 10)).foregroundStyle(HearthTheme.coral).lineLimit(2) } }.frame(maxWidth: .infinity, alignment: .leading)
-                            Text(row.signedAmount.map { hearthMoney($0, currency: currency, decimals: 2) } ?? "Missing").monospacedDigit().font(.system(size: 12)).frame(width: 110, alignment: .trailing)
-                            Button(row.isReady ? "Edit" : "Review") { editingRow = row }.buttonStyle(HearthButtonStyle(prominent: !row.isReady)).frame(width: 85, alignment: .trailing)
-                        }.padding(.vertical, 10).padding(.horizontal, 8).background(row.isReady ? Color.clear : HearthTheme.coral.opacity(0.04))
+                    if data.rows.isEmpty {
+                        VStack(spacing: 8) {
+                            Text("Nothing new in this file").font(.system(size: 15, weight: .semibold))
+                            Text("Every row is already in your ledger. Importing it again would duplicate those transactions.").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).multilineTextAlignment(.center)
+                        }.frame(maxWidth: .infinity).padding(.vertical, 40)
+                    }
+                    ForEach(groups) { group in
+                        payeeGroupHeader(group, rows: data.rows)
                         Divider().overlay(HearthTheme.line)
+                        if isExpanded(group, rows: data.rows) {
+                            ForEach(group.rowIDs, id: \.self) { id in
+                                if let row = preview?.rows.first(where: { $0.id == id }) {
+                                    bankRow(row)
+                                    Divider().overlay(HearthTheme.line)
+                                }
+                            }
+                        }
                     }
                 }
             }.background(HearthTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    /// One counterparty, one decision. The header carries the shared classification; the
+    /// rows beneath it are the individual charges that decision applies to.
+    private func payeeGroupHeader(_ group: PayeeGroup, rows: [ImportRow]) -> some View {
+        let staged = rows.filter { group.rowIDs.contains($0.id) }
+        let allSelected = !staged.isEmpty && staged.allSatisfy(\.isSelected)
+        let needsDecision = group.kind == nil && group.categoryID == nil && group.destinationAccountID == nil
+        return HStack(spacing: 10) {
+            Toggle("Include all \(group.displayName) rows", isOn: Binding(get: { allSelected }, set: { value in
+                for id in group.rowIDs { if let i = preview?.rows.firstIndex(where: { $0.id == id }) { preview?.rows[i].isSelected = value } }
+            })).labelsHidden().toggleStyle(.checkbox).frame(width: 38)
+            if group.count > 1 {
+                Button { if expandedGroups.contains(group.key) { expandedGroups.remove(group.key) } else { expandedGroups.insert(group.key) } } label: {
+                    Image(systemName: isExpanded(group, rows: rows) ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold)).frame(width: 12)
+                }.buttonStyle(.plain).foregroundStyle(HearthTheme.secondary)
+            }
+            Text(group.count > 1 ? "\(group.count) charges" : groupDate(staged)).font(.system(size: 10)).foregroundStyle(HearthTheme.secondary).frame(width: 90, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(group.displayName).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    if group.isRemembered { Pill(text: "Remembered", color: HearthTheme.forest, icon: "checkmark") }
+                }
+                Text(groupDescription(group, needsDecision: needsDecision)).font(.system(size: 10)).foregroundStyle(needsDecision ? HearthTheme.coral : HearthTheme.secondary).lineLimit(1)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Text(hearthMoney(group.total, currency: currency, decimals: 2)).monospacedDigit().font(.system(size: 12, weight: .medium)).frame(width: 110, alignment: .trailing)
+            Button(needsDecision ? "Set" : "Change") { editingGroup = group }.buttonStyle(HearthButtonStyle(prominent: needsDecision)).frame(width: 85, alignment: .trailing)
+        }.padding(.vertical, 10).padding(.horizontal, 8).background(needsDecision ? HearthTheme.coral.opacity(0.04) : HearthTheme.raised.opacity(0.35))
+    }
+
+    private func bankRow(_ row: ImportRow) -> some View {
+        HStack(spacing: 12) {
+            Toggle("Include row \(row.sourceRow)", isOn: Binding(get: { preview?.rows.first { $0.id == row.id }?.isSelected ?? false }, set: { value in if let i = preview?.rows.firstIndex(where: { $0.id == row.id }) { preview?.rows[i].isSelected = value } })).labelsHidden().toggleStyle(.checkbox).frame(width: 38)
+            Text(row.date).font(.system(size: 11)).frame(width: 90, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) { Text(row.merchant.isEmpty ? "Missing description" : row.merchant).lineLimit(1).font(.system(size: 11)).foregroundStyle(HearthTheme.secondary); if !row.isReady { Text(row.issues.joined(separator: " · ")).font(.system(size: 10)).foregroundStyle(HearthTheme.coral).lineLimit(2) } }.frame(maxWidth: .infinity, alignment: .leading)
+            Text(row.signedAmount.map { hearthMoney($0, currency: currency, decimals: 2) } ?? "Missing").monospacedDigit().font(.system(size: 12)).frame(width: 110, alignment: .trailing)
+            Button(row.isReady ? "Edit" : "Review") { editingRow = row }.buttonStyle(HearthButtonStyle(prominent: !row.isReady)).frame(width: 85, alignment: .trailing)
+        }.padding(.vertical, 7).padding(.horizontal, 8).padding(.leading, 22)
+    }
+
+    private func groupDate(_ rows: [ImportRow]) -> String { rows.first?.date ?? "" }
+
+    private func isExpanded(_ group: PayeeGroup, rows: [ImportRow]) -> Bool {
+        if group.count == 1 { return true }
+        if expandedGroups.contains(group.key) { return true }
+        return rows.contains { group.rowIDs.contains($0.id) && !$0.isReady }
+    }
+
+    private func groupDescription(_ group: PayeeGroup, needsDecision: Bool) -> String {
+        if needsDecision { return "Needs a classification" }
+        if group.kind == .transfer {
+            let name = model.state?.accounts.first { $0.id == group.destinationAccountID }?.name ?? "another account"
+            return group.isRemembered ? "Transfer to \(name) · applied automatically" : "Transfer to \(name)"
+        }
+        let category = group.categoryID.flatMap { id in model.state?.categories.first { $0.id == id }?.name }
+        switch group.kind {
+        case .income: return group.isRemembered ? "Income · applied automatically" : "Income"
+        case .adjustment: return "Balance adjustment"
+        case .expense: return category.map { "\($0)" } ?? "Expense, uncategorized"
+        case .transfer: return "Transfer"
+        case nil: return category ?? ""
         }
     }
     private func holdingsTable(_ data: ImportPreview) -> some View {
@@ -155,7 +230,18 @@ struct ImportWizard:View {
     }
     private func mappingPicker(_ title:String,selection:Binding<String>)->some View{Field(title:title){Picker(title,selection:selection){ForEach(preview?.headers ?? [],id:\.self){Text($0).tag($0)}}.labelsHidden()}}
     private func optionalMappingPicker(_ title:String,selection:Binding<String?>)->some View{Field(title:title){Picker(title,selection:selection){Text("Not used").tag(String?.none);ForEach(preview?.headers ?? [],id:\.self){Text($0).tag(Optional($0))}}.labelsHidden()}}
-    private func commitPreview() {
+    private func applyGroup(_ group: PayeeGroup, kind: TransactionKind, categoryName: String?, destination: String?) {
+        guard var staged = preview else { return }
+        for id in group.rowIDs {
+            guard let i = staged.rows.firstIndex(where: { $0.id == id }) else { continue }
+            staged.rows[i].kindOverride = kind
+            staged.rows[i].destinationAccountID = kind == .transfer ? destination : nil
+            staged.rows[i].categoryHint = (kind == .transfer || kind == .adjustment) ? nil : categoryName
+            staged.rows[i].reviewed = true
+        }
+        preview = staged
+    }
+    private func commitPreview(){
         guard let current=preview,let state=model.state,model.activeEnvironment?.id==environmentID else{return}
         let updated=ImportEngine.review(current,in:state)
         preview=updated
@@ -215,7 +301,7 @@ private struct ImportRowEditor: View {
                     }.labelsHidden()
                 }
                 Text("Original: " + row.originalText).font(.system(size: 10, design: .monospaced)).foregroundStyle(HearthTheme.secondary).textSelection(.enabled)
-                Text("Saving confirms that you reviewed the amount, date, and classification.").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary)
+                Text("Saving confirms the amount, date, and classification, and remembers this payee for future imports.").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary)
             }
         }.onAppear {
             amount = row.signedAmount.map { NSDecimalNumber(decimal: $0).stringValue } ?? ""
@@ -225,8 +311,74 @@ private struct ImportRowEditor: View {
     private func saveRow() {
         row.signedAmount = hearthDecimal(amount)
         row.kindOverride = TransactionKind(rawValue: kind)
+        // A category chosen here is a decision, so it needs a kind to be learnable. The
+        // sign of the amount is the honest default when the reviewer left kind untouched.
+        if row.kindOverride == nil, row.categoryHint != nil, let amount = row.signedAmount {
+            row.kindOverride = amount < 0 ? .expense : .income
+        }
         row.reviewed = true
         save(row)
         dismiss()
+    }
+}
+
+/// One decision for every charge from the same counterparty. The chosen classification is
+/// written to each staged row and, at import, becomes the remembered payee.
+private struct PayeeGroupEditor: View {
+    @Environment(\.dismiss) var dismiss
+    let group: PayeeGroup
+    let accounts: [Account]
+    let categories: [FinanceCore.Category]
+    let currency: String
+    let save: (TransactionKind, String?, String?) -> Void
+    @State private var kind = TransactionKind.expense
+    @State private var categoryID = ""
+    @State private var destination = ""
+    var body: some View {
+        let total = hearthMoney(group.total, currency: currency, decimals: 2)
+        EditorFrame(
+            title: group.displayName,
+            subtitle: "\(group.count) \(group.count == 1 ? "charge" : "charges") · \(total)",
+            saveTitle: "Apply to \(group.count) \(group.count == 1 ? "row" : "rows")",
+            canSave: kind != .transfer || !destination.isEmpty,
+            cancel: { dismiss() },
+            save: {
+                let name = categories.first { $0.id == categoryID }?.name
+                save(kind, name, kind == .transfer ? destination : nil)
+                dismiss()
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 18) {
+                Picker("Classification", selection: $kind) {
+                    Text("Expense").tag(TransactionKind.expense)
+                    Text("Income").tag(TransactionKind.income)
+                    Text("Transfer").tag(TransactionKind.transfer)
+                    Text("Adjustment").tag(TransactionKind.adjustment)
+                }.pickerStyle(.segmented)
+                if kind == .transfer {
+                    Field(title: "Money moves to") {
+                        Picker("Destination", selection: $destination) {
+                            Text("Choose account").tag("")
+                            ForEach(accounts.filter { !$0.isArchived }) { Text($0.name).tag($0.id) }
+                        }.labelsHidden()
+                    }
+                } else if kind != .adjustment {
+                    Field(title: "Category") {
+                        Picker("Category", selection: $categoryID) {
+                            Text("Uncategorized").tag("")
+                            ForEach(categories) { Text($0.name).tag($0.id) }
+                        }.labelsHidden()
+                    }
+                }
+                Text(group.isRemembered
+                     ? "Changes this remembered payee and applies it to these rows. Future imports follow the new classification."
+                     : "Applies to all \(group.count) \(group.count == 1 ? "row" : "rows") and remembers \(group.displayName) for future imports. Delete it later in Settings → Payees.")
+                    .font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
+            }
+        }.onAppear {
+            kind = group.kind ?? (group.total < 0 ? .expense : .income)
+            categoryID = group.categoryID ?? ""
+            destination = group.destinationAccountID ?? ""
+        }
     }
 }
