@@ -174,6 +174,53 @@ public struct CategorizationRule: Codable, Sendable, Identifiable, Equatable {
     public var id: String; public var contains: String; public var categoryID: String; public var priority: Int
     public init(id: String = UUID().uuidString, contains: String, categoryID: String, priority: Int = 0) { self.id=id; self.contains=contains; self.categoryID=categoryID; self.priority=priority }
 }
+/// How a payee profile came into existence. `learned` entries are created from a
+/// correction the user already made, so they never ask the same question twice.
+public enum PayeeSource: String, Codable, Sendable { case learned, manual, agent }
+
+/// A remembered counterparty. The key is a normalized descriptor so every monthly
+/// statement variant of the same merchant resolves to one profile.
+public struct Payee: Codable, Sendable, Identifiable, Equatable {
+    public var id: String
+    /// Normalized match key, produced by `PayeeMemory.normalize(_:)`.
+    public var key: String
+    public var displayName: String
+    public var categoryID: String?
+    public var kind: TransactionKind?
+    public var destinationAccountID: String?
+    /// When set, the profile only applies to imports from this account.
+    public var accountID: String?
+    public var autoApply: Bool
+    public var timesSeen: Int
+    public var lastSeen: String?
+    public var source: PayeeSource
+    public var revision: Int
+    public var createdAt: String
+    public init(id: String = UUID().uuidString, key: String, displayName: String, categoryID: String? = nil, kind: TransactionKind? = nil, destinationAccountID: String? = nil, accountID: String? = nil, autoApply: Bool = true, timesSeen: Int = 0, lastSeen: String? = nil, source: PayeeSource = .manual, revision: Int = 1, createdAt: String = FinanceDate.timestamp()) {
+        self.id=id; self.key=key; self.displayName=displayName; self.categoryID=categoryID; self.kind=kind
+        self.destinationAccountID=destinationAccountID; self.accountID=accountID; self.autoApply=autoApply
+        self.timesSeen=timesSeen; self.lastSeen=lastSeen; self.source=source; self.revision=revision; self.createdAt=createdAt
+    }
+    /// True when the profile carries a decision worth applying to an import row.
+    public var hasAssignment: Bool { categoryID != nil || kind != nil || destinationAccountID != nil }
+}
+
+/// A file-format binding: which account a recurring statement belongs to, plus the
+/// column mapping that was confirmed for it.
+public struct ImportProfile: Codable, Sendable, Identifiable, Equatable {
+    public var id: String
+    /// Stable file signature, for example `ofx:1234567890` or `csv:date|description|amount`.
+    public var key: String
+    public var accountID: String
+    public var mapping: CSVMapping?
+    public var fileName: String?
+    public var lastImportDate: String?
+    public var revision: Int
+    public init(id: String = UUID().uuidString, key: String, accountID: String, mapping: CSVMapping? = nil, fileName: String? = nil, lastImportDate: String? = nil, revision: Int = 1) {
+        self.id=id; self.key=key; self.accountID=accountID; self.mapping=mapping; self.fileName=fileName; self.lastImportDate=lastImportDate; self.revision=revision
+    }
+}
+
 public struct Reconciliation: Codable, Sendable, Identifiable, Equatable {
     public var id: String; public var accountID: String; public var date: String; public var statementBalance: Decimal; public var ledgerBalance: Decimal; public var isStale: Bool
     public init(id: String = UUID().uuidString, accountID: String, date: String, statementBalance: Decimal, ledgerBalance: Decimal, isStale: Bool = false) { self.id=id; self.accountID=accountID; self.date=date; self.statementBalance=statementBalance; self.ledgerBalance=ledgerBalance; self.isStale=isStale }
@@ -192,12 +239,12 @@ public struct ExchangeRate: Codable, Sendable, Identifiable, Equatable {
     public init(id: String = UUID().uuidString, currency: String, rateToBase: Decimal, date: String, source: String = "Manual") { self.id=id; self.currency=currency; self.rateToBase=rateToBase; self.date=date; self.source=source }
 }
 public struct FinanceState: Codable, Sendable, Equatable {
-    public var schemaVersion: Int; public var currency: String; public var householdName: String; public var accounts: [Account]; public var categories: [Category]; public var transactions: [Transaction]; public var budgets: [BudgetLine]; public var holdings: [Holding]; public var goals: [Goal]; public var recurring: [RecurringItem]; public var rules: [CategorizationRule]; public var reconciliations: [Reconciliation]; public var importBatches: [ImportBatch]; public var investmentActivities: [InvestmentActivity]; public var exchangeRates: [ExchangeRate]; public var valuations: [AccountValuation]
-    public init(schemaVersion: Int = 1, currency: String = "USD", householdName: String = "My household", accounts: [Account] = [], categories: [Category] = [], transactions: [Transaction] = [], budgets: [BudgetLine] = [], holdings: [Holding] = [], goals: [Goal] = [], recurring: [RecurringItem] = [], rules: [CategorizationRule] = [], reconciliations: [Reconciliation] = [], importBatches: [ImportBatch] = [], investmentActivities: [InvestmentActivity] = [], exchangeRates: [ExchangeRate] = [], valuations: [AccountValuation] = []) { self.schemaVersion=schemaVersion; self.currency=currency; self.householdName=householdName; self.accounts=accounts; self.categories=categories; self.transactions=transactions; self.budgets=budgets; self.holdings=holdings; self.goals=goals; self.recurring=recurring; self.rules=rules; self.reconciliations=reconciliations; self.importBatches=importBatches; self.investmentActivities=investmentActivities; self.exchangeRates=exchangeRates; self.valuations=valuations }
-    private enum CodingKeys:String,CodingKey {case schemaVersion,currency,householdName,accounts,categories,transactions,budgets,holdings,goals,recurring,rules,reconciliations,importBatches,investmentActivities,exchangeRates,valuations}
+    public var schemaVersion: Int; public var currency: String; public var householdName: String; public var accounts: [Account]; public var categories: [Category]; public var transactions: [Transaction]; public var budgets: [BudgetLine]; public var holdings: [Holding]; public var goals: [Goal]; public var recurring: [RecurringItem]; public var rules: [CategorizationRule]; public var reconciliations: [Reconciliation]; public var importBatches: [ImportBatch]; public var investmentActivities: [InvestmentActivity]; public var exchangeRates: [ExchangeRate]; public var valuations: [AccountValuation]; public var payees: [Payee]; public var importProfiles: [ImportProfile]
+    public init(schemaVersion: Int = 1, currency: String = "USD", householdName: String = "My household", accounts: [Account] = [], categories: [Category] = [], transactions: [Transaction] = [], budgets: [BudgetLine] = [], holdings: [Holding] = [], goals: [Goal] = [], recurring: [RecurringItem] = [], rules: [CategorizationRule] = [], reconciliations: [Reconciliation] = [], importBatches: [ImportBatch] = [], investmentActivities: [InvestmentActivity] = [], exchangeRates: [ExchangeRate] = [], valuations: [AccountValuation] = [], payees: [Payee] = [], importProfiles: [ImportProfile] = []) { self.schemaVersion=schemaVersion; self.currency=currency; self.householdName=householdName; self.accounts=accounts; self.categories=categories; self.transactions=transactions; self.budgets=budgets; self.holdings=holdings; self.goals=goals; self.recurring=recurring; self.rules=rules; self.reconciliations=reconciliations; self.importBatches=importBatches; self.investmentActivities=investmentActivities; self.exchangeRates=exchangeRates; self.valuations=valuations; self.payees=payees; self.importProfiles=importProfiles }
+    private enum CodingKeys:String,CodingKey {case schemaVersion,currency,householdName,accounts,categories,transactions,budgets,holdings,goals,recurring,rules,reconciliations,importBatches,investmentActivities,exchangeRates,valuations,payees,importProfiles}
     public init(from decoder:Decoder)throws {
         let c=try decoder.container(keyedBy:CodingKeys.self)
-        self.init(schemaVersion:try c.decode(Int.self,forKey:.schemaVersion),currency:try c.decode(String.self,forKey:.currency),householdName:try c.decode(String.self,forKey:.householdName),accounts:try c.decode([Account].self,forKey:.accounts),categories:try c.decode([Category].self,forKey:.categories),transactions:try c.decode([Transaction].self,forKey:.transactions),budgets:try c.decode([BudgetLine].self,forKey:.budgets),holdings:try c.decode([Holding].self,forKey:.holdings),goals:try c.decode([Goal].self,forKey:.goals),recurring:try c.decode([RecurringItem].self,forKey:.recurring),rules:try c.decode([CategorizationRule].self,forKey:.rules),reconciliations:try c.decode([Reconciliation].self,forKey:.reconciliations),importBatches:try c.decode([ImportBatch].self,forKey:.importBatches),investmentActivities:try c.decodeIfPresent([InvestmentActivity].self,forKey:.investmentActivities) ?? [],exchangeRates:try c.decodeIfPresent([ExchangeRate].self,forKey:.exchangeRates) ?? [],valuations:try c.decodeIfPresent([AccountValuation].self,forKey:.valuations) ?? [])
+        self.init(schemaVersion:try c.decode(Int.self,forKey:.schemaVersion),currency:try c.decode(String.self,forKey:.currency),householdName:try c.decode(String.self,forKey:.householdName),accounts:try c.decode([Account].self,forKey:.accounts),categories:try c.decode([Category].self,forKey:.categories),transactions:try c.decode([Transaction].self,forKey:.transactions),budgets:try c.decode([BudgetLine].self,forKey:.budgets),holdings:try c.decode([Holding].self,forKey:.holdings),goals:try c.decode([Goal].self,forKey:.goals),recurring:try c.decode([RecurringItem].self,forKey:.recurring),rules:try c.decode([CategorizationRule].self,forKey:.rules),reconciliations:try c.decode([Reconciliation].self,forKey:.reconciliations),importBatches:try c.decode([ImportBatch].self,forKey:.importBatches),investmentActivities:try c.decodeIfPresent([InvestmentActivity].self,forKey:.investmentActivities) ?? [],exchangeRates:try c.decodeIfPresent([ExchangeRate].self,forKey:.exchangeRates) ?? [],valuations:try c.decodeIfPresent([AccountValuation].self,forKey:.valuations) ?? [],payees:try c.decodeIfPresent([Payee].self,forKey:.payees) ?? [],importProfiles:try c.decodeIfPresent([ImportProfile].self,forKey:.importProfiles) ?? [])
     }
 
 }

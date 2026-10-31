@@ -41,12 +41,16 @@ public struct ImportRow: Codable, Identifiable, Equatable, Sendable {
     public var isPending: Bool
     public var kindOverride: TransactionKind?
     public var destinationAccountID: String?
+    /// The remembered payee that supplied this row's classification, when one exists.
+    public var payeeID: String?
+    public var payeeName: String?
 
-    public init(id: String = UUID().uuidString, date: String, merchant: String, signedAmount: Decimal?, categoryHint: String? = nil, sourceID: String, sourceRow: Int, sourcePage: Int? = nil, originalText: String = "", issues: [String] = [], isSelected: Bool = true, reviewed: Bool = false, isPending: Bool = false, kindOverride: TransactionKind? = nil, destinationAccountID: String? = nil) {
+    public init(id: String = UUID().uuidString, date: String, merchant: String, signedAmount: Decimal?, categoryHint: String? = nil, sourceID: String, sourceRow: Int, sourcePage: Int? = nil, originalText: String = "", issues: [String] = [], isSelected: Bool = true, reviewed: Bool = false, isPending: Bool = false, kindOverride: TransactionKind? = nil, destinationAccountID: String? = nil, payeeID: String? = nil, payeeName: String? = nil) {
         self.id = id; self.date = date; self.merchant = merchant; self.signedAmount = signedAmount
         self.categoryHint = categoryHint; self.sourceID = sourceID; self.sourceRow = sourceRow; self.sourcePage = sourcePage
         self.originalText = originalText; self.issues = issues; self.isSelected = isSelected; self.reviewed = reviewed; self.isPending = isPending
         self.kindOverride = kindOverride; self.destinationAccountID = destinationAccountID
+        self.payeeID = payeeID; self.payeeName = payeeName
     }
 
     public var isReady: Bool {
@@ -71,12 +75,16 @@ public struct ImportPreview: Codable, Identifiable, Equatable, Sendable {
     public var holdingRows: [ImportHoldingRow]
     public var activityRows: [ImportActivityRow]
     public var holdingsAreCompleteSnapshot: Bool
+    /// Stable identity for this statement layout, so the next file from the same source
+    /// resolves to the account that was chosen last time.
+    public var fileSignature: String?
 
-    public init(id: String = UUID().uuidString, environmentID: String, accountID: String, fileName: String, fileHash: String, format: String, rows: [ImportRow] = [], warnings: [String] = [], headers: [String] = [], mapping: CSVMapping? = nil, statementOpeningBalance: Decimal? = nil, statementClosingBalance: Decimal? = nil, statementDate: String? = nil, holdingRows: [ImportHoldingRow] = [], activityRows: [ImportActivityRow] = [], holdingsAreCompleteSnapshot: Bool = false) {
+    public init(id: String = UUID().uuidString, environmentID: String, accountID: String, fileName: String, fileHash: String, format: String, rows: [ImportRow] = [], warnings: [String] = [], headers: [String] = [], mapping: CSVMapping? = nil, statementOpeningBalance: Decimal? = nil, statementClosingBalance: Decimal? = nil, statementDate: String? = nil, holdingRows: [ImportHoldingRow] = [], activityRows: [ImportActivityRow] = [], holdingsAreCompleteSnapshot: Bool = false, fileSignature: String? = nil) {
         self.id = id; self.environmentID = environmentID; self.accountID = accountID; self.fileName = fileName
         self.fileHash = fileHash; self.format = format; self.rows = rows; self.warnings = warnings; self.headers = headers; self.mapping = mapping
         self.statementOpeningBalance = statementOpeningBalance; self.statementClosingBalance = statementClosingBalance; self.statementDate = statementDate
         self.holdingRows = holdingRows; self.activityRows = activityRows; self.holdingsAreCompleteSnapshot = holdingsAreCompleteSnapshot
+        self.fileSignature = fileSignature
     }
 
     public var selectedRows: [ImportRow] { rows.filter(\.isSelected) }
@@ -236,7 +244,8 @@ public enum ImportEngine {
             let sourceID = transactionID.isEmpty ? "csv:\(hash):\(offset + 2)" : "institution:\(transactionID)"
             rows.append(ImportRow(date: date, merchant: merchant, signedAmount: amount, categoryHint: value(ci).isEmpty ? nil : value(ci), sourceID: sourceID, sourceRow: offset + 2, originalText: record.joined(separator: " | "), issues: issues, isPending: value(si).lowercased().contains("pending")))
         }
-        return ImportPreview(environmentID: environmentID, accountID: accountID, fileName: fileName, fileHash: hash, format: "CSV", rows: rows, warnings: warnings, headers: headers, mapping: mapping)
+        let signature = "csv:" + headers.map(normalizeHeader).joined(separator: "|") + "|" + lettersOnly(fileName)
+        return ImportPreview(environmentID: environmentID, accountID: accountID, fileName: fileName, fileHash: hash, format: "CSV", rows: rows, warnings: warnings, headers: headers, mapping: mapping, fileSignature: signature)
     }
 
     public static func previewOFX(text: String, fileName: String = "import.ofx", fileHash: String? = nil, accountID: String, environmentID: String) throws -> ImportPreview {
@@ -265,7 +274,8 @@ public enum ImportEngine {
         let closingBlock = captures("(?is)<LEDGERBAL\\s*>(.*?)(?:</LEDGERBAL>|</STMTRS>|</CCSTMTRS>)", in: text).first
         let closing = closingBlock.flatMap { tag("BALAMT", in: $0) }.flatMap { parseAmount($0) }
         let date = closingBlock.flatMap { tag("DTASOF", in: $0) }.flatMap { parseDate($0, format: "OFX") }
-        return ImportPreview(environmentID: environmentID, accountID: accountID, fileName: fileName, fileHash: hash, format: "OFX/QFX", rows: rows, warnings: ["Review the destination account and totals before committing."], statementClosingBalance: closing, statementDate: date)
+        let signature = accountIDs.first.map { "ofx:" + $0 } ?? "ofx:" + lettersOnly(fileName)
+        return ImportPreview(environmentID: environmentID, accountID: accountID, fileName: fileName, fileHash: hash, format: "OFX/QFX", rows: rows, warnings: ["Review the destination account and totals before committing."], statementClosingBalance: closing, statementDate: date, fileSignature: signature)
     }
 
     public static func previewPDF(data: Data, fileName: String, fileHash: String? = nil, accountID: String, environmentID: String) throws -> ImportPreview {
@@ -298,7 +308,7 @@ public enum ImportEngine {
         }
         if usedOCR { warnings.append("Some pages were read using on-device OCR. No document content was uploaded.") }
         if rows.isEmpty { warnings.append("No reliable transaction rows were detected in this layout. Use a CSV/OFX export or enter transactions manually. No financial values have been inferred.") }
-        return ImportPreview(environmentID: environmentID, accountID: accountID, fileName: fileName, fileHash: hash, format: usedOCR ? "PDF + OCR" : "PDF", rows: rows, warnings: warnings)
+        return ImportPreview(environmentID: environmentID, accountID: accountID, fileName: fileName, fileHash: hash, format: usedOCR ? "PDF + OCR" : "PDF", rows: rows, warnings: warnings, fileSignature: "pdf:" + lettersOnly(fileName))
     }
 
     /// Bounded generic support: a date at the start of a line and an amount at the end.
@@ -398,6 +408,9 @@ public enum ImportEngine {
     /// Enrich a staging preview with existing-account context. This never changes the ledger.
     public static func review(_ preview: ImportPreview, in state: FinanceState) -> ImportPreview {
         var result = preview
+        // Remembered payees resolve first: a classification you already made should not be
+        // asked again, and it suppresses the generic transfer prompts below.
+        PayeeMemory.applyMemory(to: &result, in: state)
         let account = state.accounts.first { $0.id == result.accountID }
         let existing = importedTransactions(in: state, accountID: result.accountID)
         let (bySource, ambiguousSources) = transactionSourceIndex(existing)
@@ -437,6 +450,28 @@ public enum ImportEngine {
             if let sources = overlapSources[possibleDuplicateKey(for: row, accountID: result.accountID)], sources.contains(where: { $0 != row.sourceID }) {
                 let issue = "Possible overlapping-statement duplicate. Keep it only if this is a distinct purchase."
                 if !result.rows[index].issues.contains(issue) { result.rows[index].issues.append(issue); result.rows[index].reviewed = false }
+            }
+        }
+        // Layer 4: the same payee and amount within a few days is the month-boundary overlap
+        // that statements without stable institution IDs cannot identify any other way.
+        let repeatIndex = PayeeMemory.RepeatIndex(existing: existing)
+        // Layer 4 only sees rows the earlier layers left clean; anything already flagged is
+        // unresolved and cannot be committed regardless.
+        for index in result.rows.indices where result.rows[index].isSelected && result.rows[index].issues.isEmpty {
+            guard let repeat_ = repeatIndex.probableRepeat(of: result.rows[index], accountID: result.accountID) else { continue }
+            let issue = "Probable repeat of \(repeat_.merchant) on \(repeat_.date)."
+            if result.rows[index].reviewed {
+                // The reviewer already approved this row, so the ledger changed underneath them.
+                // Keep it visible and send it back for a decision instead of dropping it silently.
+                if !result.rows[index].issues.contains(where: { $0.hasPrefix(issue) }) {
+                    result.rows[index].issues.append(issue + " Exclude it, or confirm it is a separate charge before importing.")
+                }
+                result.rows[index].reviewed = false
+            } else {
+                result.rows[index].isSelected = false
+                if !result.rows[index].issues.contains(where: { $0.hasPrefix(issue) }) {
+                    result.rows[index].issues.append(issue + " Excluded; re-include it if this is a separate charge.")
+                }
             }
         }
         return reviewInvestments(result, in: state)
@@ -512,6 +547,19 @@ public enum ImportEngine {
             else { indices[transaction.id] = candidate.transactions.count; candidate.transactions.append(transaction); added += 1 }
         }
         if !incoming.isEmpty {
+            // Learn from this import: bump remembered payees and store the decisions the
+            // reviewer made explicitly, so next month needs no corrections.
+            PayeeMemory.record(imported: incoming, from: currentPreview, into: &candidate)
+            let signature = PayeeMemory.signature(for: currentPreview)
+            if let index = candidate.importProfiles.firstIndex(where: { $0.key == signature }) {
+                candidate.importProfiles[index].accountID = preview.accountID
+                candidate.importProfiles[index].fileName = preview.fileName
+                candidate.importProfiles[index].lastImportDate = preview.fileHash.isEmpty ? nil : FinanceDate.today
+                candidate.importProfiles[index].revision += 1
+                if let mapping = preview.mapping { candidate.importProfiles[index].mapping = mapping }
+            } else {
+                candidate.importProfiles.append(ImportProfile(key: signature, accountID: preview.accountID, mapping: preview.mapping, fileName: preview.fileName, lastImportDate: FinanceDate.today))
+            }
             candidate.importBatches.append(ImportBatch(id: preview.id, fileName: preview.fileName, fileHash: preview.fileHash, accountID: preview.accountID, transactionIDs: incoming.map(\.id), startDate: incoming.map(\.date).min(), endDate: incoming.map(\.date).max()))
             for index in candidate.reconciliations.indices where candidate.reconciliations[index].accountID == preview.accountID {
                 if incoming.contains(where: { $0.date <= candidate.reconciliations[index].date }) { candidate.reconciliations[index].isStale = true }
@@ -569,6 +617,16 @@ public enum ImportEngine {
     }
 
     private static func normalizeHeader(_ value: String) -> String { value.lowercased().filter { $0.isLetter || $0.isNumber } }
+    /// Letters from a file name only, so `chase-oct.csv` and `chase-nov.csv` share a signature.
+    static func lettersOnly(_ value: String) -> String {
+        // Statements are usually named per month; the month and year say nothing about the layout.
+        let months: Set<String> = ["january","february","march","april","may","june","july","august","september","october","november","december",
+                                   "jan","feb","mar","apr","jun","jul","aug","sep","sept","oct","nov","dec"]
+        var text = value.lowercased()
+        for month in months { text = text.replacingOccurrences(of: month, with: " ") }
+        text = text.replacingOccurrences(of: #"\d+"#, with: " ", options: .regularExpression)
+        return text.filter(\.isLetter)
+    }
     private static func absDecimal(_ value: Decimal) -> Decimal { value < 0 ? -value : value }
     private static func checkCancellation() throws { if Task<Never, Never>.isCancelled { throw ImportError.cancelled } }
     private static func detectDelimiter(_ text: String) -> Character {

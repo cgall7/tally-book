@@ -11,6 +11,7 @@ public enum FinanceEngine {
         try unique(state.recurring.map(\.id), "recurring item"); try unique(state.rules.map(\.id), "rule")
         try unique(state.reconciliations.map(\.id), "reconciliation"); try unique(state.importBatches.map(\.id), "import batch")
         try unique(state.exchangeRates.map(\.id), "exchange rate")
+        try unique(state.payees.map(\.id), "payee"); try unique(state.importProfiles.map(\.id), "import profile")
         let accounts = Dictionary(uniqueKeysWithValues: state.accounts.map { ($0.id, $0) })
         let categories = Set(state.categories.map(\.id))
         func validMoney(_ value: Decimal) -> Bool { !value.isNaN && value >= -Decimal(string:"1000000000000000000")! && value <= Decimal(string:"1000000000000000000")! }
@@ -18,6 +19,22 @@ public enum FinanceEngine {
             guard !account.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, validMoney(account.openingBalance), FinanceDate.date(account.openingDate) != nil else { throw FinanceError.invalid("Account name, opening balance, and opening date must be valid.") }
             if let value = account.manualValue, !validMoney(value) { throw FinanceError.invalid("Account valuation is invalid.") }
             if let date = account.valuationDate, FinanceDate.date(date) == nil { throw FinanceError.invalid("Account valuation date is invalid.") }
+        }
+        for payee in state.payees {
+            let key = payee.key.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty, !payee.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw FinanceError.invalid("Every payee needs a match key and a name.") }
+            guard payee.timesSeen >= 0 else { throw FinanceError.invalid("A payee cannot be seen a negative number of times.") }
+            if let category = payee.categoryID, !categories.contains(category) { throw FinanceError.invalid("Payee \(payee.displayName) refers to a category that no longer exists.") }
+            if let account = payee.accountID, accounts[account] == nil { throw FinanceError.invalid("Payee \(payee.displayName) refers to an account that no longer exists.") }
+            if let destination = payee.destinationAccountID, accounts[destination] == nil { throw FinanceError.invalid("Payee \(payee.displayName) transfers to an account that no longer exists.") }
+            if payee.kind == .transfer {
+                guard let destination = payee.destinationAccountID else { throw FinanceError.invalid("A transfer payee needs a destination account.") }
+                if let scoped = payee.accountID, scoped == destination { throw FinanceError.invalid("A transfer payee's destination must differ from the account it is scoped to.") }
+            }
+        }
+        for profile in state.importProfiles {
+            guard !profile.key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw FinanceError.invalid("Every import profile needs a file signature.") }
+            guard accounts[profile.accountID] != nil else { throw FinanceError.invalid("Import profile \(profile.key) refers to an account that no longer exists.") }
         }
         for transaction in state.transactions {
             guard let account = accounts[transaction.accountID] else { throw FinanceError.invalid("Transaction refers to a missing account.") }
