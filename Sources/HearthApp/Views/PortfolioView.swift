@@ -17,7 +17,7 @@ struct PortfolioView: View {
             let missingRates = holdings.filter { baseValue($0.marketValue, holding: $0, state: state) == nil }.count
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    HStack { VStack(alignment: .leading, spacing: 7) { Text("The bigger picture.").font(.system(size: 30, weight: .medium)).tracking(-0.8); Text("Your investments, with room for perspective.").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary) }; Spacer(); Button("Record activity") { activity = true }.buttonStyle(HearthButtonStyle()); Button { add = true } label: { Label("Add holding", systemImage: "plus") }.buttonStyle(HearthButtonStyle(prominent: true)) }
+                    HStack { VStack(alignment: .leading, spacing: 7) { Text("Portfolio").font(.system(size: 30, weight: .medium)).tracking(-0.8); Text("Market value at recorded prices").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary) }; Spacer(); Button("Record activity") { activity = true }.buttonStyle(HearthButtonStyle()); Button { add = true } label: { Label("Add holding", systemImage: "plus") }.buttonStyle(HearthButtonStyle(prominent: true)) }
                     HStack(alignment: .top, spacing: 22) {
                         HearthCard {
                             VStack(alignment: .leading, spacing: 19) {
@@ -35,11 +35,11 @@ struct PortfolioView: View {
                         HearthCard {
                             HStack(spacing: 21) {
                                 Chart(Array(allocations.enumerated()), id: \.element.id) { index, value in SectorMark(angle: .value("Market value", hearthNumber(value.value)), innerRadius: .ratio(0.76), angularInset: 3).cornerRadius(4).foregroundStyle(HearthTheme.palette[index % HearthTheme.palette.count]) }.frame(width: 157, height: 157).chartBackground { _ in VStack(spacing: 4) { Text("ALLOCATION").font(.system(size: 8, weight: .semibold)).tracking(1); Text("\(allocations.count) classes").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) } }
-                                VStack(alignment: .leading, spacing: 14) { SectionHeading(title: "A balanced view"); ForEach(Array(allocations.enumerated()), id: \.element.id) { index, item in HStack(spacing: 8) { Circle().fill(HearthTheme.palette[index % HearthTheme.palette.count]).frame(width: 7, height: 7); Text(item.name).font(.system(size: 11)); Spacer(); Text(total > 0 ? "\(Int(hearthNumber(item.value / total) * 100))%" : "—").font(.system(size: 11, weight: .medium)).monospacedDigit() } } }
+                                VStack(alignment: .leading, spacing: 14) { SectionHeading(title: "Allocation"); ForEach(Array(allocations.enumerated()), id: \.element.id) { index, item in HStack(spacing: 8) { Circle().fill(HearthTheme.palette[index % HearthTheme.palette.count]).frame(width: 7, height: 7); Text(item.name).font(.system(size: 11)); Spacer(); Text(total > 0 ? "\(Int(hearthNumber(item.value / total) * 100))%" : "—").font(.system(size: 11, weight: .medium)).monospacedDigit() } } }
                             }.frame(minHeight: 240)
                         }.frame(minWidth: 350)
                     }
-                    HStack { SectionHeading(title: "Your holdings", subtitle: "Each price has a date. Every number has a source."); Spacer(); Picker("Account", selection: $selectedAccount) { Text("All investment accounts").tag(""); ForEach(state.accounts.filter { $0.kind.isInvestment }) { Text($0.name).tag($0.id) } }.labelsHidden().frame(width: 220) }
+                    HStack { SectionHeading(title: "Holdings", subtitle: "Prices as of their recorded dates"); Spacer(); Picker("Account", selection: $selectedAccount) { Text("All investment accounts").tag(""); ForEach(state.accounts.filter { $0.kind.isInvestment }) { Text($0.name).tag($0.id) } }.labelsHidden().frame(width: 220) }
                     if holdings.isEmpty { EmptyState(icon: "chart.pie", title: "Invest in a clearer view.", detail: "Add holdings and dated prices to see your allocation. No connected brokerage is required.", action: "Add a holding", perform: { add = true }).frame(height: 280) }
                     else {
                         HearthCard(padding: 0) {
@@ -96,7 +96,7 @@ struct HoldingEditor: View {
     @State private var date = Date()
     @State private var environmentID = ""
     var body: some View {
-        EditorFrame(title: holding == nil ? "A piece of your portfolio" : "Update your holding", subtitle: "Record a dated position and valuation.", saveTitle: "Save holding", canSave: model.state?.accounts.contains(where:{$0.id==accountID && $0.kind.isInvestment && $0.valuationMode == .holdings}) == true && !symbol.isEmpty && !name.isEmpty && (hearthDecimal(quantity) ?? -1) >= 0 && (hearthDecimal(price) ?? -1) >= 0 && (basis.isEmpty || (hearthDecimal(basis) ?? -1) >= 0), cancel: { dismiss() }, save: save) {
+        EditorFrame(title: holding == nil ? "New holding" : "Edit holding", subtitle: "Record a dated position and valuation.", saveTitle: "Save holding", canSave: model.state?.accounts.contains(where:{$0.id==accountID && $0.kind.isInvestment && $0.valuationMode == .holdings}) == true && !symbol.isEmpty && !name.isEmpty && (hearthDecimal(quantity) ?? -1) >= 0 && (hearthDecimal(price) ?? -1) >= 0 && (basis.isEmpty || (hearthDecimal(basis) ?? -1) >= 0), cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 19) {
                 Field(title: "Investment account") { Picker("Account", selection: $accountID) { Text("Choose an account").tag(""); ForEach(model.state?.accounts.filter { $0.kind.isInvestment && $0.valuationMode == .holdings && !$0.isArchived } ?? []) { Text($0.name).tag($0.id) } }.labelsHidden() }
                 if accountID.isEmpty { Text("In Accounts, add an investment account valued as Investment cash + holdings. Enter opening cash separately from positions.").font(.system(size:11)).foregroundStyle(HearthTheme.secondary) }

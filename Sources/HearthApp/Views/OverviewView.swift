@@ -20,11 +20,11 @@ struct OverviewView: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 8) {
                             Eyebrow(text: hearthMonthLabel(month))
-                            Text("Make room for what matters.").font(.system(size: 30, weight: .medium)).tracking(-0.9)
-                            Text("A clear view of today. A thoughtful plan for tomorrow.").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary)
+                            Text("Overview").font(.system(size: 30, weight: .medium)).tracking(-0.9)
+                            Text("Balances as of \(hearthToday())").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary)
                         }
                         Spacer()
-                        Pill(text: calculatedRevision == analyticsKey ? "All on this Mac" : "Updating your picture…", icon: calculatedRevision == analyticsKey ? "lock.shield" : "arrow.triangle.2.circlepath").padding(.top, 7)
+                        Pill(text: calculatedRevision == analyticsKey ? "Stored locally" : "Updating…", icon: calculatedRevision == analyticsKey ? "lock.shield" : "arrow.triangle.2.circlepath").padding(.top, 7)
                     }
                     netWorthCard(state, overview: overview)
                     HStack(alignment: .top, spacing: 22) {
@@ -41,11 +41,10 @@ struct OverviewView: View {
                             Text(overview.warnings.joined(separator: " · ")).lineSpacing(3)
                         }.font(.system(size: 11)).foregroundStyle(HearthTheme.secondary)
                     }
-                    HStack { Image(systemName: "leaf"); Text("A little attention today. More possibility tomorrow.") }.font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).frame(maxWidth: .infinity).padding(.top, 3)
                 }.padding(32).frame(maxWidth: 1500)
             }.sheet(isPresented: $breakdown) { NetWorthBreakdown() }
         } else {
-            VStack(spacing: 14) { ProgressView(); Text("Bringing your picture into focus…").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 14) { ProgressView(); Text("Loading…").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         }.task(id: analyticsKey) {
             guard let state = model.state else { return }
@@ -70,7 +69,7 @@ struct OverviewView: View {
                         AmountText(amount: overview.netWorth, size: 46, weight: .medium, currency: state.currency).tracking(-1.9)
                         HStack(spacing: 7) {
                             Pill(text: "\(change >= 0 ? "+" : "")\(hearthMoney(change))", color: change >= 0 ? HearthTheme.forest : HearthTheme.coral, icon: change >= 0 ? "arrow.up.right" : "arrow.down.right")
-                            Text("over available balance history").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary)
+                            Text("since \(hearthMonthLabel(String((history.first?.date ?? month).prefix(7))))").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary)
                         }
                     }
                     Spacer()
@@ -89,9 +88,9 @@ struct OverviewView: View {
                     }.chartYScale(domain: minimum...maximum).chartXAxis { AxisMarks(values: .stride(by: .month, count: history.count > 6 ? 2 : 1)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated)).foregroundStyle(HearthTheme.secondary) } }
                     .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [4, 5])).foregroundStyle(HearthTheme.line); AxisValueLabel { if let v = value.as(Double.self) { Text("$\(Int(v / 1000))k").font(.system(size: 9)).foregroundStyle(HearthTheme.secondary) } } } }
                     .chartXSelection(value: $selectedDate).frame(height: 170).accessibilityLabel("Net worth history. Current net worth \(hearthMoney(overview.netWorth)). History begins when balance records are available.")
-                    Text("History begins when dated balances are available for included accounts.").font(.system(size:10)).foregroundStyle(HearthTheme.secondary)
+                    Text("Only months with recorded balances appear.").font(.system(size:10)).foregroundStyle(HearthTheme.secondary)
                 } else {
-                    Text("Your history will take shape as you add dated transactions and valuations.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary).frame(height: 120)
+                    Text("Add dated transactions or valuations to build history.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary).frame(height: 120)
                 }
                 HStack(spacing: 0) {
                     heroMetric("ASSETS", amount: overview.assets, icon: "arrow.up.right")
@@ -110,13 +109,13 @@ struct OverviewView: View {
         let lines = state.budgets.filter { $0.month == month }.sorted { $0.planned > $1.planned }
         return HearthCard {
             VStack(alignment: .leading, spacing: 21) {
-                HStack { SectionHeading(title: "This month, in balance", subtitle: "A plan that makes space for living."); Spacer(); Button { model.selectedPage = "Budget" } label: { Image(systemName: "arrow.up.right").font(.system(size: 14)) }.buttonStyle(.plain).help("Open budget") }
+                HStack { SectionHeading(title: "Spending vs. plan", subtitle: hearthMonthLabel(month)); Spacer(); Button { model.selectedPage = "Budget" } label: { Image(systemName: "arrow.up.right").font(.system(size: 14)) }.buttonStyle(.plain).help("Open budget") }
                 HStack(alignment: .firstTextBaseline, spacing: 6) { AmountText(amount: overview.spending, size: 28); Text("of \(hearthMoney(overview.budgetTotal)) planned").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }
                 GeometryReader { geo in
                     let ratio = overview.budgetTotal > 0 ? min(hearthNumber(overview.spending / overview.budgetTotal), 1) : 0
                     ZStack(alignment: .leading) { Capsule().fill(HearthTheme.raised); Capsule().fill(HearthTheme.chart).frame(width: max(0, geo.size.width * ratio)) }
                 }.frame(height: 7)
-                if lines.isEmpty { Text("Import your history to create a thoughtful first budget.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }
+                if lines.isEmpty { Text("No plan for this month yet.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }
                 ForEach(Array(lines.prefix(3))) { line in
                     let category = state.categories.first { $0.id == line.categoryID }
                     let spent = FinanceEngine.categorySpending(state, categoryID: line.categoryID, month: month)
@@ -128,32 +127,31 @@ struct OverviewView: View {
                         Text("/ \(hearthMoney(line.planned))").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary)
                     }
                 }
-                HStack { Image(systemName: overview.budgetRemaining >= 0 ? "checkmark.circle" : "exclamationmark.circle"); Text(overview.budgetTotal == 0 ? "Your plan starts with a little history." : "\(hearthMoney(abs(overview.budgetRemaining))) \(overview.budgetRemaining >= 0 ? "remaining in your plan" : "over your monthly plan")") }.font(.system(size: 11)).foregroundStyle(overview.budgetRemaining >= 0 ? HearthTheme.forest : HearthTheme.coral)
+                HStack { Image(systemName: overview.budgetRemaining >= 0 ? "checkmark.circle" : "exclamationmark.circle"); Text(overview.budgetTotal == 0 ? "No plan for this month yet." : "\(hearthMoney(abs(overview.budgetRemaining))) \(overview.budgetRemaining >= 0 ? "remaining in your plan" : "over your monthly plan")") }.font(.system(size: 11)).foregroundStyle(overview.budgetRemaining >= 0 ? HearthTheme.forest : HearthTheme.coral)
             }
         }
     }
     private func goalsCard(_ state: FinanceState) -> some View {
         VStack(alignment: .leading, spacing: 17) {
-            HStack { Image(systemName: "sun.horizon").font(.system(size: 24, weight: .light)); Spacer(); Eyebrow(text: "The bigger picture") }.foregroundStyle(HearthTheme.forest)
-            Text("A future worth\nplanning for.").font(.system(size: 25, weight: .medium, design: .serif)).lineSpacing(2)
+            HStack { Image(systemName: "sun.horizon").font(.system(size: 24, weight: .light)); Spacer(); Eyebrow(text: "Primary goal") }.foregroundStyle(HearthTheme.forest)
+            Text(state.goals.first?.name ?? "No goals yet").font(.system(size: 25, weight: .medium, design: .serif)).lineSpacing(2)
             if let goal = state.goals.first {
                 let p = FinanceEngine.goalProjection(goal, in: state)
-                Text(goal.name).font(.system(size: 12, weight: .medium))
                 HStack(alignment: .firstTextBaseline, spacing: 4) { AmountText(amount: p.funded, size: 24); Text("saved").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary) }
                 ProgressView(value: max(0, min(p.progress, 1))).tint(HearthTheme.forest)
                 Text("\(Int(max(0, p.progress) * 100))% of \(hearthMoney(goal.targetAmount))").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary)
-            } else { Text("Give your savings a purpose. A home, an education, or simply more peace of mind.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary).lineSpacing(4) }
-            Button { model.selectedPage = "Goals" } label: { HStack { Text("Explore your goals"); Spacer(); Image(systemName: "arrow.right") }.font(.system(size: 11, weight: .semibold)).padding(.top, 4) }.buttonStyle(.plain)
+            } else { Text("No goals yet. Set a target and Hearth works out the monthly amount.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary).lineSpacing(4) }
+            Button { model.selectedPage = "Goals" } label: { HStack { Text("View goals"); Spacer(); Image(systemName: "arrow.right") }.font(.system(size: 11, weight: .semibold)).padding(.top, 4) }.buttonStyle(.plain)
         }.padding(24).frame(maxWidth: .infinity, minHeight: 300, alignment: .topLeading).background(HearthTheme.mint.opacity(0.6), in: RoundedRectangle(cornerRadius: 20)).overlay(RoundedRectangle(cornerRadius: 20).stroke(HearthTheme.line.opacity(0.5), lineWidth: 1))
     }
     private func recentTransactions(_ state: FinanceState) -> some View {
         HearthCard {
             VStack(alignment: .leading, spacing: 18) {
-                HStack { SectionHeading(title: "The latest movements"); Spacer(); Button("View all") { model.selectedPage = "Transactions" }.font(.system(size: 11, weight: .medium)).buttonStyle(.plain).foregroundStyle(HearthTheme.secondary) }
+                HStack { SectionHeading(title: "Recent transactions"); Spacer(); Button("View all") { model.selectedPage = "Transactions" }.font(.system(size: 11, weight: .medium)).buttonStyle(.plain).foregroundStyle(HearthTheme.secondary) }
                 ForEach(Array(state.transactions.sorted { $0.date > $1.date }.prefix(4))) { transaction in
                     TransactionRow(transaction: transaction, state: state, showAccount: false)
                 }
-                if state.transactions.isEmpty { Text("Your transactions will appear here.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }
+                if state.transactions.isEmpty { Text("No transactions yet.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }
             }
         }
     }

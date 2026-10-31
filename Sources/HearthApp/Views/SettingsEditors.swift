@@ -10,7 +10,7 @@ struct CategoryEditor: View {
     @State private var isIncome = false
     @State private var environmentID = ""
     var body: some View {
-        EditorFrame(title: "A category that fits", subtitle: "Your existing transactions and budget lines keep this category.", canSave: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, cancel: { dismiss() }, save: save) {
+        EditorFrame(title: "New category", subtitle: "Your existing transactions and budget lines keep this category.", canSave: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 20) {
                 Field(title: "Category name") { TextField("Category", text: $name) }
                 Field(title: "Symbol") { Picker("Symbol", selection: $icon) { ForEach(Array(Set([original.icon, "tag", "bag", "cart", "house", "car", "heart", "fork.knife", "airplane", "graduationcap", "gift", "banknote"])).sorted(), id: \.self) { Label($0, systemImage: $0).tag($0) } }.labelsHidden() }
@@ -40,7 +40,7 @@ struct RuleEditor: View {
     @State private var priority=0
     @State private var environmentID=""
     var body: some View {
-        EditorFrame(title:"Make the next import easier",subtitle:"Rules suggest categories for future imported transactions.",canSave:!match.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !categoryID.isEmpty,cancel:{dismiss()},save:save) {
+        EditorFrame(title:"New rule",subtitle:"Rules suggest categories for future imported transactions.",canSave:!match.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !categoryID.isEmpty,cancel:{dismiss()},save:save) {
             VStack(alignment:.leading,spacing:20) {
                 Field(title:"Merchant contains"){TextField("Description to match",text:$match)}
                 Field(title:"Category"){Picker("Category",selection:$categoryID){ForEach(model.state?.categories ?? []){Text($0.name).tag($0.id)}}.labelsHidden()}
@@ -67,9 +67,9 @@ struct RecurringSuggestionsView: View {
     private var revision:Int{model.currentStore?.document.revision ?? -1}
     var body: some View {
         VStack(alignment:.leading,spacing:20){
-            HStack{VStack(alignment:.leading,spacing:7){Text("Find your familiar rhythms").font(.system(size:25,weight:.semibold));Text("Possible monthly patterns from the last six months.").font(.system(size:12)).foregroundStyle(HearthTheme.secondary)};Spacer();Button("Done"){dismiss()}.buttonStyle(HearthButtonStyle())}
+            HStack{VStack(alignment:.leading,spacing:7){Text("Suggested recurring items").font(.system(size:25,weight:.semibold));Text("Possible monthly patterns from the last six months.").font(.system(size:12)).foregroundStyle(HearthTheme.secondary)};Spacer();Button("Done"){dismiss()}.buttonStyle(HearthButtonStyle())}
             Text("At least three consecutive monthly observations, with similar dates and amounts. Review each suggestion before adding it to your cash forecast.").font(.system(size:12)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
-            if suggestions.isEmpty{EmptyState(icon:"repeat",title:"Nothing consistent enough yet.",detail:"Import more history, or add a recurring item yourself. Variable and irregular spending is left out.").frame(height:220)}
+            if suggestions.isEmpty{EmptyState(icon:"repeat",title:"No suggestions yet",detail:"Import more history, or add a recurring item yourself.").frame(height:220)}
             else{ScrollView{LazyVStack(spacing:14){ForEach(suggestions){suggestion in
                 HStack(spacing:16){Image(systemName:suggestion.item.kind == .income ? "arrow.down.left":"repeat").font(.system(size:20)).foregroundStyle(HearthTheme.forest);VStack(alignment:.leading,spacing:5){Text(suggestion.item.name).font(.system(size:13,weight:.medium));Text("\(suggestion.observedMonths) months · around day \(suggestion.item.dayOfMonth)").font(.system(size:10)).foregroundStyle(HearthTheme.secondary);Text(model.state?.accounts.first{$0.id==suggestion.item.accountID}?.name ?? "").font(.system(size:10)).foregroundStyle(HearthTheme.secondary)};Spacer();Text(hearthMoney(suggestion.item.amount,currency:model.state?.accounts.first{$0.id==suggestion.item.accountID}?.currency ?? "USD",decimals:2)).font(.system(size:13,weight:.medium)).monospacedDigit();Button("Review"){selected=suggestion.item}.buttonStyle(HearthButtonStyle())}.padding(16).background(HearthTheme.surface,in:RoundedRectangle(cornerRadius:12))
             }}}.frame(maxHeight:400)}
@@ -84,10 +84,10 @@ struct StatementLibrary: View {
     @Environment(\.dismiss) private var dismiss
     var body:some View{
         VStack(alignment:.leading,spacing:20){
-            HStack{VStack(alignment:.leading,spacing:7){Text("Your retained statements").font(.system(size:25,weight:.semibold));Text(model.activeEnvironment?.name ?? "").font(.system(size:12)).foregroundStyle(HearthTheme.secondary)};Spacer();Button("Done"){dismiss()}.buttonStyle(HearthButtonStyle())}
+            HStack{VStack(alignment:.leading,spacing:7){Text("Retained statements").font(.system(size:25,weight:.semibold));Text(model.activeEnvironment?.name ?? "").font(.system(size:12)).foregroundStyle(HearthTheme.secondary)};Spacer();Button("Done"){dismiss()}.buttonStyle(HearthButtonStyle())}
             Text("Original import files are retained inside this encrypted vault. Exporting saves a readable copy to a location you choose.").font(.system(size:12)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
             let attachments=model.currentStore?.document.attachments ?? []
-            if attachments.isEmpty{EmptyState(icon:"doc.text",title:"Your source documents belong here.",detail:"Statements imported from a local file will appear here.").frame(height:220)}
+            if attachments.isEmpty{EmptyState(icon:"doc.text",title:"No statements yet",detail:"Imported statement files appear here, stored inside this vault.").frame(height:220)}
             else{ScrollView{LazyVStack(spacing:12){ForEach(attachments){attachment in
                 HStack(spacing:12){Image(systemName:"doc.text").font(.system(size:23)).foregroundStyle(HearthTheme.forest);VStack(alignment:.leading,spacing:5){Text(attachment.fileName).font(.system(size:12,weight:.medium)).lineLimit(2);Text(ByteCountFormatter.string(fromByteCount:Int64(attachment.data.count),countStyle:.file)).font(.system(size:10)).foregroundStyle(HearthTheme.secondary)};Spacer();Button("Export copy…"){if let id=model.activeEnvironment?.id{model.exportStatement(id:attachment.id,environmentID:id)}}.buttonStyle(HearthButtonStyle())}.padding(14).background(HearthTheme.surface,in:RoundedRectangle(cornerRadius:11))
             }}}.frame(maxHeight:400)}

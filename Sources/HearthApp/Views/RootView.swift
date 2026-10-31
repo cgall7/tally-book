@@ -17,11 +17,11 @@ struct RootView: View {
                     SettingsView()
                 } else if model.environments.filter({ !$0.archived }).isEmpty {
                     VStack(spacing: 0) {
-                        EmptyState(icon: "house.and.flag", title: "A little clarity. A bigger future.", detail: "Create your first private environment, or explore a fictional household to get a feel for Hearth.", brandMark: true, action: "Create an environment", perform: { model.showingNewEnvironment = true })
+                        EmptyState(icon: "house.and.flag", title: "No environments yet", detail: "Create a private environment, or open the demo household.", brandMark: true, action: "Create an environment", perform: { model.showingNewEnvironment = true })
                         Button("Explore the fictional demo →") { model.createEnvironment(name: "The Morgan family · Demo", demo: true) }.buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(HearthTheme.forest).padding(.bottom, 70)
                     }
                 } else if model.state == nil {
-                    EmptyState(icon: "lock", title: "Your space, kept private.", detail: "Unlock \(model.activeEnvironment?.name ?? "your environment") to see your financial picture. Everything stays on this Mac.", action: "Unlock environment", perform: { if let id = model.activeEnvironment?.id { model.unlockEnvironment(id: id) } })
+                    EmptyState(icon: "lock", title: "Locked", detail: "Unlock \(model.activeEnvironment?.name ?? "your environment") to see your finances. Everything stays on this Mac.", action: "Unlock environment", perform: { if let id = model.activeEnvironment?.id { model.unlockEnvironment(id: id) } })
                 } else {
                     pageContent.id(model.activeEnvironment?.id)
                 }
@@ -54,20 +54,20 @@ struct RootView: View {
             environmentMenu.padding(.horizontal, 14)
             Eyebrow(text: "Your workspace").padding(.horizontal, 25).padding(.top, compact ? 22:30).padding(.bottom, compact ? 8:11)
             ForEach(Array(pages.prefix(5)), id: \.self) { sidebarRow($0, compact: compact) }
-            Eyebrow(text: "Looking ahead").padding(.horizontal, 25).padding(.top, compact ? 18:26).padding(.bottom, compact ? 8:11)
+            Eyebrow(text: "Planning").padding(.horizontal, 25).padding(.top, compact ? 18:26).padding(.bottom, compact ? 8:11)
             ForEach(["Goals", "Reports"], id: \.self) { sidebarRow($0, compact: compact) }
             Spacer(minLength: compact ? 8:20)
             if model.activeEnvironment?.isDemo == true && !compact {
                 VStack(alignment: .leading, spacing: 7) {
-                    HStack { Image(systemName: "sparkles"); Text("A space to explore").fontWeight(.medium) }.font(.system(size: 11))
-                    Text("You're viewing fictional finances. Create a space for your own story.").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
-                    Button("Create your environment") { model.showingNewEnvironment = true }.font(.system(size: 10, weight: .semibold)).buttonStyle(.plain).padding(.top, 3)
+                    HStack { Image(systemName: "sparkles"); Text("Demo environment").fontWeight(.medium) }.font(.system(size: 11))
+                    Text("These are fictional finances. Create an environment for your own.").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
+                    Button("Create environment") { model.showingNewEnvironment = true }.font(.system(size: 10, weight: .semibold)).buttonStyle(.plain).padding(.top, 3)
                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(HearthTheme.mint.opacity(0.55), in: RoundedRectangle(cornerRadius: 12)).padding(14)
             }
             sidebarRow("Settings", compact: compact)
             HStack(spacing: 7) {
                 Circle().fill(model.state == nil ? HearthTheme.ochre : HearthTheme.chart).frame(width: 5, height: 5)
-                Text(model.state == nil ? "Vault locked" : "Private. Local. Yours.").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary)
+                Text(model.state == nil ? "Vault locked" : "Stored on this Mac").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary)
                 Spacer()
                 Button { model.lockCurrent() } label: { Image(systemName: "lock").font(.system(size: 11)) }.buttonStyle(.plain).help("Lock current environment")
             }.fixedSize(horizontal:false,vertical:true).padding(.horizontal, 24).padding(.top, compact ? 10:20).padding(.bottom, compact ? 20:24)
@@ -177,7 +177,7 @@ struct EnvironmentEditor: View {
     @State private var name = ""
     @State private var demo = false
     var body: some View {
-        EditorFrame(title: "A space of your own", subtitle: "Each environment has its own private vault, plans, and agent access.", saveTitle: "Create environment", canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty, cancel: { dismiss() }, save: {
+        EditorFrame(title: "New environment", subtitle: "Each environment has its own private vault, plans, and agent access.", saveTitle: "Create environment", canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty, cancel: { dismiss() }, save: {
             model.createEnvironment(name: name.trimmingCharacters(in: .whitespaces), demo: demo)
             if model.error == nil { dismiss() }
         }) {

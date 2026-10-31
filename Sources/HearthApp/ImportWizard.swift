@@ -22,7 +22,7 @@ struct ImportWizard:View {
     var body:some View {
         VStack(alignment:.leading,spacing:0){
             HStack(alignment:.top){
-                VStack(alignment:.leading,spacing:7){Eyebrow(text:"Bring your finances together");Text("Import your statements").font(.system(size:27,weight:.semibold));Text("Review every detail before anything changes.").font(.system(size:12)).foregroundStyle(HearthTheme.secondary)}
+                VStack(alignment:.leading,spacing:7){Eyebrow(text:"Import");Text("Import your statements").font(.system(size:27,weight:.semibold));Text("Review before anything is saved.").font(.system(size:12)).foregroundStyle(HearthTheme.secondary)}
                 Spacer();Pill(text:environmentName,icon:"person.crop.circle");Button{parseTask?.cancel();dismiss()}label:{Image(systemName:"xmark").padding(8)}.buttonStyle(.plain)
             }.padding(28)
             Divider()
@@ -33,10 +33,10 @@ struct ImportWizard:View {
                 if source != nil{Button("Choose another file"){chooseFile()}.buttonStyle(HearthButtonStyle());if preview?.format=="CSV" || preview?.mapping != nil{Button("Column mapping"){showMapping=true}.buttonStyle(HearthButtonStyle())}}
             }.padding(.horizontal,28).padding(.vertical,18)
             if let localError{Label(localError,systemImage:"exclamationmark.triangle").font(.system(size:12)).foregroundStyle(HearthTheme.coral).padding(.horizontal,28).padding(.bottom,12)}
-            if loading{VStack(spacing:16){ProgressView();Text("Reading locally on your Mac…").foregroundStyle(HearthTheme.secondary);Button("Cancel extraction"){parseTask?.cancel();loading=false}}.frame(maxWidth:.infinity,maxHeight:.infinity)}
+            if loading{VStack(spacing:16){ProgressView();Text("Reading file…").foregroundStyle(HearthTheme.secondary);Button("Cancel extraction"){parseTask?.cancel();loading=false}}.frame(maxWidth:.infinity,maxHeight:.infinity)}
             else if let preview{reviewContent(preview)}
             else{
-                VStack(spacing:16){Image(systemName:"doc.badge.arrow.up").font(.system(size:38,weight:.light)).foregroundStyle(HearthTheme.forest);Text("A clearer picture starts here.").font(.system(size:23,weight:.semibold));Text("Drop a CSV, OFX, QFX, or PDF statement here.\nYour files stay on this Mac.").font(.system(size:13)).foregroundStyle(HearthTheme.secondary).multilineTextAlignment(.center);Button("Choose a statement"){chooseFile()}.buttonStyle(HearthButtonStyle(prominent:true)).disabled(accountID.isEmpty);if model.state?.accounts.isEmpty==true{Text("Create an account first in Accounts.").font(.system(size:12)).foregroundStyle(HearthTheme.coral)}}
+                VStack(spacing:16){Image(systemName:"doc.badge.arrow.up").font(.system(size:38,weight:.light)).foregroundStyle(HearthTheme.forest);Text("Choose a file").font(.system(size:23,weight:.semibold));Text("Drop a CSV, OFX, QFX, or PDF statement here.\nYour files stay on this Mac.").font(.system(size:13)).foregroundStyle(HearthTheme.secondary).multilineTextAlignment(.center);Button("Choose a file…"){chooseFile()}.buttonStyle(HearthButtonStyle(prominent:true)).disabled(accountID.isEmpty);if model.state?.accounts.isEmpty==true{Text("Create an account first in Accounts.").font(.system(size:12)).foregroundStyle(HearthTheme.coral)}}
                     .frame(maxWidth:.infinity,maxHeight:.infinity).background(HearthTheme.raised.opacity(0.4),in:RoundedRectangle(cornerRadius:18)).padding(28)
                     .onDrop(of:[UTType.fileURL.identifier],isTargeted:nil){providers in guard !accountID.isEmpty,let p=providers.first else{return false};_ = p.loadObject(ofClass:URL.self){url,_ in guard let url else{return};Task{@MainActor in source=url;parse()}};return true}
             }

@@ -27,7 +27,7 @@ struct InvestmentActivityEditor: View {
         return model.state?.accounts.contains(where:{$0.id==accountID && $0.kind.isInvestment && $0.valuationMode == .holdings}) == true && (!positionEvent || (!symbol.isEmpty && (hearthDecimal(quantity) ?? 0) > 0)) && (!positionEvent || kind == .split || (hearthDecimal(price) ?? 0) > 0) && (kind != .transferOut || !destinationID.isEmpty) && (!cashEvent || (hearthDecimal(amount) ?? 0) > 0) && (sameDaySnapshots.isEmpty || afterSnapshots)
     }
     var body: some View {
-        EditorFrame(title: "Record an investment movement", subtitle: "Track activity that has already happened. Hearth never places trades.", saveTitle: "Record activity", canSave: valid, cancel: { dismiss() }, save: save) {
+        EditorFrame(title: "Record investment activity", subtitle: "Track activity that has already happened. Hearth never places trades.", saveTitle: "Record activity", canSave: valid, cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 19) {
                 Field(title: "Investment account") { Picker("Account", selection: $accountID) { Text("Choose an account").tag(""); ForEach(model.state?.accounts.filter { $0.kind.isInvestment && $0.valuationMode == .holdings && !$0.isArchived } ?? []) { Text($0.name).tag($0.id) } }.labelsHidden() }
                 if accountID.isEmpty { Text("Configure an account as Investment cash + holdings in Accounts first, with cash-only opening balance.").font(.system(size:11)).foregroundStyle(HearthTheme.secondary) }

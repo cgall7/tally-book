@@ -14,7 +14,7 @@ struct AgentConnectionEditor: View {
     @State private var maxBatch = 25
     private let scopeChoices = [("transactions", "Transactions & categorization"), ("budgets", "Monthly budgets"), ("goals", "Goals & allocations"), ("valuations", "Investment records & valuations"), ("imports", "Statement imports")]
     var body: some View {
-        EditorFrame(title: "An assistant with clear boundaries", subtitle: "Bound to \(model.activeEnvironment?.name ?? "this environment")", saveTitle: "Create connection", canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty && (!restrictAccounts || !accountIDs.isEmpty) && (readOnly || !scopes.isEmpty), cancel: { dismiss() }, save: save) {
+        EditorFrame(title: "New agent connection", subtitle: "Bound to \(model.activeEnvironment?.name ?? "this environment")", saveTitle: "Create connection", canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty && (!restrictAccounts || !accountIDs.isEmpty) && (readOnly || !scopes.isEmpty), cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 20) {
                 Field(title: "Connection name") { TextField("My financial assistant", text: $name) }
                 Picker("Access", selection: $readOnly) { Text("Read-only").tag(true); Text("Read & selected edits").tag(false) }.pickerStyle(.segmented)

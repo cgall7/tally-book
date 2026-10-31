@@ -15,7 +15,7 @@ struct BudgetView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     HStack {
-                        VStack(alignment: .leading, spacing: 7) { Text("Spend with intention.").font(.system(size: 30, weight: .medium)).tracking(-0.9); Text("A little structure. A lot more freedom.").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary) }
+                        VStack(alignment: .leading, spacing: 7) { Text("Budget").font(.system(size: 30, weight: .medium)).tracking(-0.9); Text("Plan vs. actual by category").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary) }
                         Spacer()
                         Button { proposal = true } label: { Label("Build from my spending", systemImage: "sparkles") }.buttonStyle(HearthButtonStyle(prominent: true))
                     }
@@ -28,8 +28,8 @@ struct BudgetView: View {
                     BudgetOverspendCard(month: month, onSelect: { detailCategory = $0 })
                     HearthCard {
                         VStack(alignment: .leading, spacing: 23) {
-                            HStack { SectionHeading(title: "Your monthly plan", subtitle: "What matters gets a place in the plan."); Spacer(); Pill(text: "No automatic rollover", icon: "calendar") }
-                            if lines.isEmpty { EmptyState(icon: "chart.bar", title: "A plan shaped around you.", detail: "Start with your spending history, then adjust every category to fit the life you're building.", action: "Create a plan", perform: { proposal = true }).frame(height: 220) }
+                            HStack { SectionHeading(title: "Monthly plan", subtitle: "Planned and spent by category"); Spacer(); Pill(text: "No rollover", icon: "calendar") }
+                            if lines.isEmpty { EmptyState(icon: "chart.bar", title: "No plan for this month", detail: "Build one from your spending history, then adjust each category.", action: "Create a plan", perform: { proposal = true }).frame(height: 220) }
                             else {
                                 HStack { Text("CATEGORY").frame(maxWidth: .infinity, alignment: .leading); Text("SPENT").frame(width: 90, alignment: .trailing); Text("PLANNED").frame(width: 90, alignment: .trailing); Text("REMAINING").frame(width: 100, alignment: .trailing) }.font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HearthTheme.secondary)
                                 ForEach(lines.sorted { $0.planned > $1.planned }) { line in budgetRow(line, state: state) }
@@ -39,21 +39,21 @@ struct BudgetView: View {
                     HStack(alignment: .top, spacing: 22) {
                         HearthCard {
                             VStack(alignment: .leading, spacing: 17) {
-                                SectionHeading(title: "On the horizon", subtitle: "Confirmed upcoming movements · next 30 days")
+                                SectionHeading(title: "Upcoming", subtitle: "Confirmed · next 30 days")
                                 let upcoming = FinanceEngine.upcoming(state)
-                                if upcoming.isEmpty { Text("No confirmed upcoming items. Add recurring movements in Settings.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }
+                                if upcoming.isEmpty { Text("No upcoming items. Add recurring items in Settings.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }
                                 ForEach(Array(upcoming.prefix(6))) { item in HStack { VStack(alignment: .leading, spacing: 4) { Text(item.name).font(.system(size: 12)); Text(hearthShortDate(item.date)).font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) }; Spacer(); Text("\(item.isIncome ? "+" : "−")\(hearthMoney(item.amount,currency:state.accounts.first{$0.id==item.accountID}?.currency ?? state.currency,decimals:2))").font(.system(size: 12, weight: .medium)).monospacedDigit() } }
                             }
                         }
                         HearthCard {
                             VStack(alignment: .leading, spacing: 15) {
                                 Image(systemName: "leaf").font(.system(size: 24, weight: .light)).foregroundStyle(HearthTheme.forest)
-                                SectionHeading(title: "Give the extra a purpose")
+                                SectionHeading(title: "Left after the plan")
                                 let plannedGoals = state.goals.reduce(Decimal(0)) { $0 + $1.monthlyContribution }
                                 Text("\(hearthMoney(plannedGoals)) planned toward your goals each month.").font(.system(size: 13)).lineSpacing(4)
                                 if overview.incomeKnown { let headroom = overview.income - overview.budgetTotal - plannedGoals; Text(headroom >= 0 ? "\(hearthMoney(headroom)) remains after your spending plan and goal contributions." : "Your plan needs \(hearthMoney(-headroom)) more income or lower commitments.").font(.system(size: 12)).foregroundStyle(headroom >= 0 ? HearthTheme.secondary : HearthTheme.coral).lineSpacing(4) }
                                 else { Text("Income is incomplete, so available savings can't yet be estimated.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }
-                                Button("Review goals →") { model.selectedPage = "Goals" }.buttonStyle(.plain).font(.system(size: 12, weight: .semibold))
+                                Button("View goals →") { model.selectedPage = "Goals" }.buttonStyle(.plain).font(.system(size: 12, weight: .semibold))
                             }
                         }.frame(width: 295)
                     }
@@ -74,7 +74,7 @@ struct BudgetView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 7) {
                         Text(cat?.name ?? "Category").font(.system(size: 13, weight: .medium))
-                        if line.items.count > 1 { Text("\(line.items.count) items").font(.system(size: 9, weight: .semibold)).foregroundStyle(HearthTheme.secondary).padding(.horizontal, 6).padding(.vertical, 2).background(HearthTheme.raised, in: Capsule()) }
+                        if line.items.count > 1 { Text("\(line.items.count) line items").font(.system(size: 9, weight: .semibold)).foregroundStyle(HearthTheme.secondary).padding(.horizontal, 6).padding(.vertical, 2).background(HearthTheme.raised, in: Capsule()) }
                     }
                     GeometryReader { geo in ZStack(alignment: .leading) { Capsule().fill(HearthTheme.raised); Capsule().fill(spent > line.planned ? HearthTheme.coral : HearthTheme.chart.opacity(0.7)).frame(width: max(0, geo.size.width * min(line.planned > 0 ? hearthNumber(spent / line.planned) : 0, 1))) } }.frame(height: 4, alignment: .leading).frame(maxWidth: 220)
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -106,9 +106,9 @@ struct BudgetOverspendCard: View {
                 HearthCard {
                     VStack(alignment: .leading, spacing: 17) {
                         HStack(alignment: .top) {
-                            SectionHeading(title: "Last month, honestly", subtitle: "\(hearthMonthLabel(previousMonth)) · what you planned against what actually left the account")
+                            SectionHeading(title: "Over budget last month", subtitle: "\(hearthMonthLabel(previousMonth)) · planned vs. actual")
                             Spacer()
-                            Pill(text: "\(rows.count) over", icon: "exclamationmark.triangle")
+                            Pill(text: "\(rows.count) categories over", icon: "exclamationmark.triangle")
                         }
                         ForEach(rows.prefix(4), id: \.category.id) { row in
                             Button { onSelect(row.category) } label: {
@@ -138,7 +138,7 @@ struct BudgetOverspendCard: View {
                             }.buttonStyle(.plain).help("Open \(row.category.name) to see the line items and the transactions behind it")
                             Divider().overlay(HearthTheme.line.opacity(0.4))
                         }
-                        Text("\(hearthMoney(totalOver, currency: state.currency, decimals: 2)) beyond plan last month — the coral is the overshoot, the green is what you planned for. Open a category to see which line items moved.")
+                        Text("\(hearthMoney(totalOver, currency: state.currency, decimals: 2)) over plan in \(hearthMonthLabel(previousMonth)). Select a category to see its line items.")
                             .font(.system(size: 10)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
                     }
                 }
@@ -159,14 +159,14 @@ struct BudgetEditor: View {
     private func hasBreakdown(_ categoryID: String) -> Bool { (model.state?.budgets.first { $0.month == month && $0.categoryID == categoryID }?.items.count ?? 0) > 1 }
     private var valid: Bool { !amounts.isEmpty && amounts.values.allSatisfy { (hearthDecimal($0) ?? -1) >= 0 } }
     var body: some View {
-        EditorFrame(title: useProposal ? "A thoughtful starting point" : "Make the plan yours", subtitle: hearthMonthLabel(month) + " · " + (model.activeEnvironment?.name ?? ""), saveTitle: useProposal ? "Accept this plan" : "Save monthly plan", canSave: valid, cancel: { dismiss() }, save: save) {
+        EditorFrame(title: useProposal ? "Start from your spending" : "Edit monthly plan", subtitle: hearthMonthLabel(month) + " · " + (model.activeEnvironment?.name ?? ""), saveTitle: useProposal ? "Accept this plan" : "Save monthly plan", canSave: valid, cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 19) {
-                if useProposal { Text("Based on recent complete months. Review the evidence and adjust any amount before accepting.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary).lineSpacing(3) }
+                if useProposal { Text("Based on recent complete months. Review each amount before saving.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary).lineSpacing(3) }
                 ForEach(proposal?.warnings ?? [], id: \.self) { Text($0).font(.system(size: 11)).foregroundStyle(HearthTheme.coral) }
                 ForEach(model.state?.categories.filter { !$0.isIncome } ?? []) { category in
                     VStack(alignment: .leading, spacing: 5) {
                         HStack { Label(category.name, systemImage: category.icon).font(.system(size: 12)); Spacer(); TextField("0", text: Binding(get: { amounts[category.id] ?? "0" }, set: { amounts[category.id] = $0 })).textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 120).disabled(hasBreakdown(category.id)) }
-                        if hasBreakdown(category.id) { Text("Broken into named line items — open this category in the plan to edit them.").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) }
+                        if hasBreakdown(category.id) { Text("Broken into line items — open this category to edit them.").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) }
                         else if let explanation = proposal?.lines.first(where: { $0.categoryID == category.id })?.explanation { Text(explanation).font(.system(size: 10)).foregroundStyle(HearthTheme.secondary).lineSpacing(2) }
                     }
                 }

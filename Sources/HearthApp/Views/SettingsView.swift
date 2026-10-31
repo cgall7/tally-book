@@ -24,11 +24,11 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                VStack(alignment: .leading, spacing: 7) { Text("Built around you.").font(.system(size: 30, weight: .medium)).tracking(-0.8); Text("Your spaces. Your preferences. Your privacy.").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary) }
+                VStack(alignment: .leading, spacing: 7) { Text("Settings").font(.system(size: 30, weight: .medium)).tracking(-0.8); Text("Environments, agent access, backups, and rules.").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary) }
                 AppearanceSettings()
                 HearthCard {
                     VStack(alignment: .leading, spacing: 20) {
-                        HStack { SectionHeading(title: "Your environments", subtitle: "Independent financial spaces, each with its own encrypted vault."); Spacer(); Button { newEnvironment = true } label: { Label("New", systemImage: "plus") }.buttonStyle(HearthButtonStyle()) }
+                        HStack { SectionHeading(title: "Environments", subtitle: "Each has its own encrypted vault"); Spacer(); Button { newEnvironment = true } label: { Label("New", systemImage: "plus") }.buttonStyle(HearthButtonStyle()) }
                         ForEach(model.environments.filter { !$0.archived }) { environment in
                             HStack(spacing: 12) {
                                 Text(String(environment.name.prefix(1))).font(.system(size: 14, weight: .semibold)).frame(width: 38, height: 38).background(HearthTheme.mint, in: RoundedRectangle(cornerRadius: 11))
@@ -53,7 +53,7 @@ struct SettingsView: View {
                 }
                 HearthCard {
                     VStack(alignment: .leading, spacing: 20) {
-                        HStack { SectionHeading(title: "A helpful agent. Clear boundaries.", subtitle: "Connections belong only to \(model.activeEnvironment?.name ?? "this environment")."); Spacer(); Pill(text: model.agentEnabled ? "Access enabled" : "Access disabled", color: model.agentEnabled ? HearthTheme.forest : HearthTheme.secondary, icon: "link") }
+                        HStack { SectionHeading(title: "Agent access", subtitle: "Connections belong only to \(model.activeEnvironment?.name ?? "this environment")."); Spacer(); Pill(text: model.agentEnabled ? "Access enabled" : "Access disabled", color: model.agentEnabled ? HearthTheme.forest : HearthTheme.secondary, icon: "link") }
                         Text("Hearth keeps financial data on your Mac. An external AI host receives the information you allow the agent to read. Access never permits moving real money or placing trades.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary).lineSpacing(4)
                         HStack(spacing: 12) { Button("Create read-only connection") { agentEditor = .readOnly }.buttonStyle(HearthButtonStyle()); Button("Create editing connection") { agentEditor = .editing }.buttonStyle(HearthButtonStyle(prominent: true)); Spacer() }.disabled(model.state == nil)
                         HStack { Button("Allow an import folder…") { model.grantImportFolder() }.disabled(model.state == nil); Spacer(); Button("Revoke all connections") { model.revokeAgentAccess() }.foregroundStyle(HearthTheme.coral).disabled(!model.agentEnabled) }.buttonStyle(.plain).font(.system(size: 11, weight: .medium))
@@ -79,7 +79,7 @@ struct SettingsView: View {
                 }
                 HearthCard {
                     VStack(alignment: .leading, spacing: 20) {
-                        SectionHeading(title: "Keep it safe. Keep it yours.", subtitle: "Encrypted local backups and portable exports.")
+                        SectionHeading(title: "Backup & export", subtitle: "Encrypted local backups, plaintext exports")
                         HStack(spacing: 12) { Button { model.backup() } label: { Label("Create encrypted backup", systemImage: "externaldrive.badge.plus") }.buttonStyle(HearthButtonStyle(prominent: true)).disabled(model.state == nil); Button("Restore a backup…") { model.restore() }.buttonStyle(HearthButtonStyle()); Spacer() }
                         HStack { Button("Export transactions · CSV") { model.exportCSV() }.disabled(model.state == nil); Button("Export environment · JSON") { model.exportJSON() }.disabled(model.state == nil); Spacer(); Button("Lock all environments") { model.lockAll() } }.buttonStyle(.plain).font(.system(size: 11, weight: .medium))
                         Button("Retained statements…") { statementLibrary=true }.buttonStyle(.plain).font(.system(size:11,weight:.medium)).disabled(model.state == nil)
@@ -90,7 +90,7 @@ struct SettingsView: View {
                 if let state = model.state {
                     HearthCard {
                         VStack(alignment: .leading, spacing: 17) {
-                            SectionHeading(title: "Make categorization feel effortless", subtitle: "Rules apply to future imports. Your manual choices stay yours.")
+                            SectionHeading(title: "Categorization rules", subtitle: "Rules apply to future imports. Manual choices stay yours.")
                             HStack { TextField("New category name", text: $categoryName).textFieldStyle(.roundedBorder); Picker("Icon", selection: $categoryIcon) { ForEach(["tag", "bag", "cart", "house", "car", "heart", "fork.knife", "airplane", "graduationcap", "gift"], id: \.self) { Label($0, systemImage: $0).tag($0) } }.labelsHidden().frame(width: 110); Button("Add category") { addCategory() }.buttonStyle(HearthButtonStyle()).disabled(categoryName.trimmingCharacters(in: .whitespaces).isEmpty) }
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], alignment: .leading, spacing: 10) { ForEach(state.categories) { c in Button { editingCategory=c } label: { HStack(spacing: 6) { Image(systemName: c.icon); Text(c.name).lineLimit(1); Spacer(); Image(systemName:"pencil").font(.system(size:8)) }.font(.system(size: 10)).foregroundStyle(HearthTheme.secondary).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(HearthTheme.raised, in: RoundedRectangle(cornerRadius: 7)) }.buttonStyle(.plain).help("Edit " + c.name) } }
                             Divider()
@@ -100,7 +100,7 @@ struct SettingsView: View {
                     }
                     HearthCard {
                         VStack(alignment: .leading, spacing: 17) {
-                            HStack { SectionHeading(title: "The rhythms of your money", subtitle: "Confirmed recurring items inform your cash forecast."); Spacer(); Button("Find patterns") { recurringSuggestions=true }.buttonStyle(HearthButtonStyle()); Button("Add") { recurring=true }.buttonStyle(HearthButtonStyle()) }
+                            HStack { SectionHeading(title: "Recurring items", subtitle: "Confirmed items feed the cash forecast."); Spacer(); Button("Find patterns") { recurringSuggestions=true }.buttonStyle(HearthButtonStyle()); Button("Add") { recurring=true }.buttonStyle(HearthButtonStyle()) }
                             ForEach(state.recurring) { item in HStack { Image(systemName: item.kind == .income ? "arrow.down.left" : "arrow.up.right").frame(width: 25); VStack(alignment: .leading, spacing: 4) { Text(item.name).font(.system(size: 12)); Text("Day \(item.dayOfMonth) each month · \(item.isConfirmed ? "Confirmed" : "Suggested")").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) }; Spacer(); Text(hearthMoney(item.amount,currency:state.accounts.first{$0.id==item.accountID}?.currency ?? state.currency,decimals:2)).font(.system(size:13,weight:.medium)).monospacedDigit(); Button(item.isConfirmed ? "Edit" : "Review") { editingRecurring=item }.buttonStyle(.plain).font(.system(size:11)); Button { model.mutate(label: "Removed recurring item") { $0.recurring.removeAll { $0.id == item.id } } } label: { Image(systemName: "xmark").font(.system(size: 10)) }.buttonStyle(.plain).foregroundStyle(HearthTheme.secondary) } }
                             if state.recurring.isEmpty { Text("Add expected income and bills to see what is coming.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }
                         }
@@ -111,9 +111,9 @@ struct SettingsView: View {
                 }
                 HearthCard {
                     VStack(alignment: .leading, spacing: 17) {
-                        HStack { SectionHeading(title: "A clear record of every change", subtitle: "Edits from you and your agents stay visible."); Spacer(); Button("Undo last eligible change") { model.undoLastChange() }.buttonStyle(HearthButtonStyle()).disabled(model.recentChanges.isEmpty) }
+                        HStack { SectionHeading(title: "Change history", subtitle: "Edits from you and your agents"); Spacer(); Button("Undo last eligible change") { model.undoLastChange() }.buttonStyle(HearthButtonStyle()).disabled(model.recentChanges.isEmpty) }
                         ForEach(Array(model.recentChanges.prefix(12))) { entry in HStack(alignment: .top, spacing: 12) { Image(systemName: entry.undone ? "arrow.uturn.backward.circle" : "checkmark.circle").foregroundStyle(HearthTheme.forest); VStack(alignment: .leading, spacing: 4) { Text(entry.label).font(.system(size: 12)); Text("\(entry.actor) · \(entry.date)").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) }; Spacer(); if entry.undone { Pill(text: "Undone") } } }
-                        if model.recentChanges.isEmpty { Text("Your changes will appear here.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }
+                        if model.recentChanges.isEmpty { Text("No changes yet.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }
                     }
                 }
             }.padding(32)
@@ -127,7 +127,7 @@ struct SettingsView: View {
         .sheet(isPresented: $recurringSuggestions) { RecurringSuggestionsView() }
         .sheet(isPresented: $statementLibrary) { StatementLibrary() }
         .sheet(isPresented: $exchange) { ExchangeRateEditor() }
-        .sheet(isPresented: $renaming) { EditorFrame(title: "A new name, the same space", subtitle: "Data, permissions, and agent connections stay bound to this environment.", saveTitle: "Rename", canSave: !rename.trimmingCharacters(in: .whitespaces).isEmpty, cancel: { renaming=false }, save: { model.renameEnvironment(id: renameID, name: rename); renaming=false }) { Field(title: "Environment name") { TextField("Name", text: $rename) } } }
+        .sheet(isPresented: $renaming) { EditorFrame(title: "Rename environment", subtitle: "Data, permissions, and agent connections stay bound to this environment.", saveTitle: "Rename", canSave: !rename.trimmingCharacters(in: .whitespaces).isEmpty, cancel: { renaming=false }, save: { model.renameEnvironment(id: renameID, name: rename); renaming=false }) { Field(title: "Environment name") { TextField("Name", text: $rename) } } }
         .confirmationDialog("Archive this environment?", isPresented: Binding(get: { archiveID != nil }, set: { if !$0 { archiveID=nil } })) { Button("Archive environment") { if let id=archiveID { model.archiveEnvironment(id: id) }; archiveID=nil }; Button("Cancel", role: .cancel) { archiveID=nil } } message: { Text("The local vault is retained. Agent access to the archived environment is blocked.") }
     }
     private func addCategory() { let name=categoryName.trimmingCharacters(in: .whitespacesAndNewlines); guard !name.isEmpty else{return}; model.mutate(label: "Added category \(name)") { state in guard !state.categories.contains(where:{$0.name.caseInsensitiveCompare(name) == .orderedSame}) else{throw FinanceError.invalid("A category with that name already exists.")}; state.categories.append(Category(name: name, icon: categoryIcon)) }; if model.error == nil { categoryName="" } }
@@ -148,7 +148,7 @@ struct RecurringEditor: View {
     @State private var confirmed=true
     @State private var environmentID=""
     var body: some View {
-        EditorFrame(title: item == nil ? "Plan for the familiar" : "Keep your rhythm up to date", subtitle: "Recurring items forecast cash flow; they don't create completed transactions.", saveTitle: item != nil && persisted ? "Save recurring item" : "Add recurring item", canSave: !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && (hearthDecimal(amount) ?? -1) >= 0 && !accountID.isEmpty, cancel: { dismiss() }, save: save) {
+        EditorFrame(title: item == nil ? "Add recurring item" : "Edit recurring item", subtitle: "Recurring items forecast cash flow; they don't create completed transactions.", saveTitle: item != nil && persisted ? "Save recurring item" : "Add recurring item", canSave: !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && (hearthDecimal(amount) ?? -1) >= 0 && !accountID.isEmpty, cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 20) {
                 Field(title: "Name to match against actual transactions") { TextField("Monthly rent", text:$name) }
                 Picker("Type",selection:$kind) { Text("Expense").tag(TransactionKind.expense);Text("Income").tag(TransactionKind.income) }.pickerStyle(.segmented)
@@ -188,7 +188,7 @@ struct ExchangeRateEditor: View {
     @State private var date=Date()
     @State private var environmentID=""
     var body: some View {
-        EditorFrame(title:"A dated exchange rate",subtitle:"Keep original account amounts; convert totals using an explicit rate.",saveTitle:"Save rate",canSave:currency.count==3 && (hearthDecimal(rate) ?? 0)>0,cancel:{dismiss()},save:{
+        EditorFrame(title:"Record exchange rate",subtitle:"Keep original account amounts; convert totals using an explicit rate.",saveTitle:"Save rate",canSave:currency.count==3 && (hearthDecimal(rate) ?? 0)>0,cancel:{dismiss()},save:{
             guard environmentID == model.activeEnvironment?.id else { model.error="Reopen this rate in its original environment."; return }
             guard let value=hearthDecimal(rate) else{return}
             model.mutate(label:"Recorded exchange rate") { $0.exchangeRates.append(ExchangeRate(currency:currency.uppercased(),rateToBase:value,date:hearthISODate(date))) }

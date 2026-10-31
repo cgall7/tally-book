@@ -11,14 +11,14 @@ struct AccountsView: View {
         if let state = model.state {
             ScrollView {
                 VStack(alignment: .leading, spacing: 27) {
-                    HStack { VStack(alignment: .leading, spacing: 7) { Text("Everything has a home.").font(.system(size: 30, weight: .medium)).tracking(-0.8); Text("Your accounts, assets, and obligations. All together.").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary) }; Spacer(); Button { add = true } label: { Label("Add account", systemImage: "plus") }.buttonStyle(HearthButtonStyle(prominent: true)) }
+                    HStack { VStack(alignment: .leading, spacing: 7) { Text("Accounts").font(.system(size: 30, weight: .medium)).tracking(-0.8); Text("Balances as of \(hearthToday())").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary) }; Spacer(); Button { add = true } label: { Label("Add account", systemImage: "plus") }.buttonStyle(HearthButtonStyle(prominent: true)) }
                     HStack(spacing: 20) {
                         let o = FinanceEngine.overview(state)
                         HearthCard { VStack(alignment: .leading, spacing: 10) { Eyebrow(text: "Assets"); AmountText(amount: o.assets, size: 33); Text("Cash, investments, and property").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary) } }
                         HearthCard { VStack(alignment: .leading, spacing: 10) { Eyebrow(text: "Liabilities"); AmountText(amount: o.liabilities, size: 33); Text("Credit cards, loans, and mortgages").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary) } }
                         HearthCard { VStack(alignment: .leading, spacing: 10) { Eyebrow(text: "Net worth"); AmountText(amount: o.netWorth, size: 33).foregroundStyle(HearthTheme.forest); Text("Included assets minus liabilities").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary) } }
                     }
-                    if state.accounts.isEmpty { EmptyState(icon: "wallet.bifold", title: "Start with one account.", detail: "Add a checking account, a credit card, or an investment. You can build the rest at your own pace.", action: "Add an account", perform: { add = true }).frame(height: 300) }
+                    if state.accounts.isEmpty { EmptyState(icon: "wallet.bifold", title: "No accounts yet", detail: "Add a checking account, credit card, or investment.", action: "Add an account", perform: { add = true }).frame(height: 300) }
                     ForEach(["Everyday money", "Investments", "Property & other", "Liabilities"], id: \.self) { group in
                         let accounts = state.accounts.filter { !$0.isArchived && accountGroup($0.kind) == group }
                         if !accounts.isEmpty {
@@ -78,7 +78,7 @@ struct AccountEditor: View {
         return proposed==account.valuationMode || (account.valuationMode == .ledger && proposed == .holdings)
     }
     var body: some View {
-        EditorFrame(title: account == nil ? "Give your money a home" : "Account details", subtitle: model.activeEnvironment?.name ?? "", saveTitle: account == nil ? "Add account" : "Save account", canSave: !name.isEmpty && hearthDecimal(balance) != nil && currency.count == 3, cancel: { dismiss() }, save: save) {
+        EditorFrame(title: account == nil ? "New account" : "Edit account", subtitle: model.activeEnvironment?.name ?? "", saveTitle: account == nil ? "Add account" : "Save account", canSave: !name.isEmpty && hearthDecimal(balance) != nil && currency.count == 3, cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 20) {
                 Field(title: "Account name") { TextField("Everyday checking", text: $name) }
                 HStack(spacing: 16) { Field(title: "Institution") { TextField("Bank or provider", text: $institution) }; Field(title: "Owner") { TextField("Shared", text: $owner) } }
@@ -123,7 +123,7 @@ struct ReconciliationEditor: View {
     @State private var balance = ""
     @State private var environmentID = ""
     var body: some View {
-        EditorFrame(title: "Make the numbers meet", subtitle: account.name, saveTitle: "Save reconciliation", canSave: hearthDecimal(balance) != nil, cancel: { dismiss() }, save: {
+        EditorFrame(title: "Reconcile account", subtitle: account.name, saveTitle: "Save reconciliation", canSave: hearthDecimal(balance) != nil, cancel: { dismiss() }, save: {
             guard environmentID == model.activeEnvironment?.id else { model.error = "Reopen this reconciliation in its original environment."; return }
             guard let value = hearthDecimal(balance) else { return }
             model.mutate(label: "Reconciled \(account.name)") { s in

@@ -10,18 +10,18 @@ struct GoalsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 27) {
                     HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 9) { Eyebrow(text: "A life well planned"); Text("What are you building toward?").font(.system(size: 31, weight: .medium, design: .serif)).tracking(-0.7); Text("Give your money a purpose. Make room for your family's next chapter.").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary) }
+                        VStack(alignment: .leading, spacing: 9) { Eyebrow(text: "Goals"); Text("Savings goals").font(.system(size: 31, weight: .medium, design: .serif)).tracking(-0.7); Text("Progress at your current monthly contributions.").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary) }
                         Spacer()
                         Button { add = true } label: { Label("New goal", systemImage: "plus") }.buttonStyle(HearthButtonStyle(prominent: true)).padding(.top, 20)
                     }
                     HStack(spacing: 30) {
-                        goalMetric("EARMARKED FOR YOUR FUTURE", value: state.goals.reduce(Decimal(0)) { $0 + FinanceEngine.goalProjection($1, in: state).funded })
+                        goalMetric("SET ASIDE", value: state.goals.reduce(Decimal(0)) { $0 + FinanceEngine.goalProjection($1, in: state).funded })
                         Divider().frame(height: 45)
                         goalMetric("PLANNED EACH MONTH", value: state.goals.reduce(Decimal(0)) { $0 + $1.monthlyContribution })
                         Divider().frame(height: 45)
                         goalMetric("UNRESERVED LIQUID FUNDS", value: FinanceEngine.availableForGoals(state))
                     }.padding(.vertical, 17)
-                    if state.goals.isEmpty { EmptyState(icon: "flag", title: "Your next chapter starts here.", detail: "A home with more room. A head start for your children. A little more peace of mind. What matters to you?", action: "Create your first goal", perform: { add = true }).frame(height: 330) }
+                    if state.goals.isEmpty { EmptyState(icon: "flag", title: "No goals yet", detail: "Set a target amount and date. Hearth works out the monthly contribution.", action: "Create your first goal", perform: { add = true }).frame(height: 330) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 22)], spacing: 22) {
                         ForEach(state.goals.sorted { $0.priority < $1.priority }) { goal in
                             let projection=FinanceEngine.goalProjection(goal,in:state)
@@ -44,13 +44,13 @@ struct GoalsView: View {
         let p = FinanceEngine.goalProjection(goal, in: state)
         return HearthCard {
             VStack(alignment: .leading, spacing: 20) {
-                HStack { Image(systemName: goal.kind.symbol).font(.system(size: 24, weight: .light)).foregroundStyle(HearthTheme.forest).frame(width: 55, height: 55).background(goal.kind == .house ? HearthTheme.mint : HearthTheme.raised, in: RoundedRectangle(cornerRadius: 17)); Spacer(); Pill(text: p.shortfall <= 0 ? "On track" : "Building momentum", color: p.shortfall <= 0 ? HearthTheme.forest : HearthTheme.ochre, icon: p.shortfall <= 0 ? "checkmark" : nil) }
+                HStack { Image(systemName: goal.kind.symbol).font(.system(size: 24, weight: .light)).foregroundStyle(HearthTheme.forest).frame(width: 55, height: 55).background(goal.kind == .house ? HearthTheme.mint : HearthTheme.raised, in: RoundedRectangle(cornerRadius: 17)); Spacer(); Pill(text: p.shortfall <= 0 ? "On track" : "Behind target", color: p.shortfall <= 0 ? HearthTheme.forest : HearthTheme.ochre, icon: p.shortfall <= 0 ? "checkmark" : nil) }
                 VStack(alignment: .leading, spacing: 6) { Text(goal.name).font(.system(size: 22, weight: .medium, design: goal.kind == .house ? .serif : .default)); Text(goal.beneficiary.isEmpty ? "By \(hearthMonthLabel(goal.targetDate))" : "For \(goal.beneficiary) · \(hearthMonthLabel(goal.targetDate))").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary) }
                 HStack(alignment: .firstTextBaseline, spacing: 5) { AmountText(amount: p.funded, size: 29); Text("of \(hearthMoney(goal.targetAmount))").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }
                 VStack(spacing: 8) { ProgressView(value: min(1, max(0, p.progress))).tint(HearthTheme.chart); HStack { Text("\(Int(p.progress * 100))% funded"); Spacer(); Text("\(p.monthsRemaining) months to go") }.font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) }
                 Divider().overlay(HearthTheme.line)
                 HStack { VStack(alignment: .leading, spacing: 5) { Eyebrow(text: "Monthly plan"); Text("\(hearthMoney(goal.monthlyContribution)) / mo").font(.system(size: 14, weight: .medium)) }; Spacer(); VStack(alignment: .trailing, spacing: 5) { Eyebrow(text: "Needed for target"); Text("\(hearthMoney(p.monthlyRequired)) / mo").font(.system(size: 14, weight: .medium)).foregroundStyle(HearthTheme.forest) } }
-                HStack { Text("Explore the plan"); Spacer(); Image(systemName: "arrow.right") }.font(.system(size: 11, weight: .semibold))
+                HStack { Text("View plan"); Spacer(); Image(systemName: "arrow.right") }.font(.system(size: 11, weight: .semibold))
             }
         }
     }
@@ -88,7 +88,7 @@ struct GoalEditor: View {
     }
     private var valid: Bool { (kind != .house || [purchase, down, closing, moving, reserves, rate, tax, insurance, hoa].allSatisfy { hearthDecimal($0) != nil }) && !name.isEmpty && draft.targetAmount > 0 && hearthDecimal(contribution) != nil && hearthDecimal(growth) != nil && hearthDecimal(inflation) != nil && allocations.values.allSatisfy { $0.isEmpty || hearthDecimal($0) != nil } }
     var body: some View {
-        EditorFrame(title: goal == nil ? "Give your future a name" : "Shape the next chapter", subtitle: model.activeEnvironment?.name ?? "", saveTitle: "Save goal", canSave: valid, cancel: { dismiss() }, save: save) {
+        EditorFrame(title: goal == nil ? "New goal" : "Edit goal", subtitle: model.activeEnvironment?.name ?? "", saveTitle: "Save goal", canSave: valid, cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 20) {
                 Field(title: "Goal name") { TextField("Our dream home", text: $name) }
                 Picker("Goal type", selection: $kind) { Text("Home").tag(GoalKind.house); Text("Education").tag(GoalKind.education); Text("Emergency").tag(GoalKind.emergency); Text("Something else").tag(GoalKind.custom) }.pickerStyle(.segmented)
@@ -102,7 +102,7 @@ struct GoalEditor: View {
                     }.padding(.top, 10)
                 }.font(.system(size: 12))
                 Divider()
-                SectionHeading(title: "Money already set aside", subtitle: "Reserve existing funds without moving them.")
+                SectionHeading(title: "Money set aside", subtitle: "Reserves funds without moving them")
                 ForEach(model.state?.accounts.filter { !$0.isArchived && !$0.kind.isLiability && (showOtherAccounts || $0.kind.isLiquid || (kind == .education && $0.kind == .education)) } ?? []) { account in
                     HStack { VStack(alignment: .leading, spacing: 4) { Text(account.name).font(.system(size: 12)); if let state = model.state { Text("Balance: \(hearthMoney(FinanceEngine.balance(account, in: state), currency: account.currency))").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) } }; Spacer(); TextField("0", text: Binding(get: { allocations[account.id] ?? "" }, set: { allocations[account.id] = $0 })).textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 120) }
                 }

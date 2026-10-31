@@ -29,7 +29,7 @@ struct TransactionsView: View {
             let rows = filtered(state)
             VStack(alignment: .leading, spacing: 23) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 7) { Text("Every movement, understood.").font(.system(size: 29, weight: .medium)).tracking(-0.8); Text("The small details behind your bigger picture.").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary) }
+                    VStack(alignment: .leading, spacing: 7) { Text("Transactions").font(.system(size: 29, weight: .medium)).tracking(-0.8); Text("\(rows.count) transactions · newest first").font(.system(size: 13)).foregroundStyle(HearthTheme.secondary) }
                     Spacer()
                     Button { model.undoLastChange() } label: { Label("Undo last change", systemImage: "arrow.uturn.backward") }.buttonStyle(HearthButtonStyle())
                 }
@@ -87,7 +87,7 @@ struct TransactionsView: View {
             .sheet(isPresented: $add) { TransactionEditor(transaction: nil) }
             .sheet(isPresented: $moreFilters) { filterEditor(state) }
             .sheet(isPresented: $savingFilter) {
-                EditorFrame(title:"Keep this view close",subtitle:"Saved only in this environment.",saveTitle:"Save view",canSave:!filterName.trimmingCharacters(in:.whitespaces).isEmpty,cancel:{savingFilter=false},save:{model.saveTransactionFilter(currentFilter(name:filterName));savingFilter=false;filterName=""}) {
+                EditorFrame(title:"Save filter view",subtitle:"Saved only in this environment.",saveTitle:"Save view",canSave:!filterName.trimmingCharacters(in:.whitespaces).isEmpty,cancel:{savingFilter=false},save:{model.saveTransactionFilter(currentFilter(name:filterName));savingFilter=false;filterName=""}) {
                     Field(title:"View name") {TextField("For example, family spending",text:$filterName)}
                 }
             }
@@ -112,7 +112,7 @@ struct TransactionsView: View {
     private func currentFilter(name:String)->SavedTransactionFilter{SavedTransactionFilter(name:name,query:search,accountID:account,categoryID:category,kind:kindFilter,status:statusFilter,startDate:startDate,endDate:endDate,owner:ownerFilter,minimumAmount:minimumAmount,maximumAmount:maximumAmount,tag:tagFilter)}
     private func loadFilter(_ f:SavedTransactionFilter){search=f.query;account=f.accountID;category=f.categoryID;kindFilter=f.kind;statusFilter=f.status;startDate=f.startDate;endDate=f.endDate;ownerFilter=f.owner;minimumAmount=f.minimumAmount;maximumAmount=f.maximumAmount;tagFilter=f.tag;selection=[]}
     private func filterEditor(_ state:FinanceState)->some View{
-        EditorFrame(title:"Find what matters",subtitle:"Combine filters to focus your transaction history.",saveTitle:"Apply filters",canSave:(startDate.isEmpty || ImportEngine.isISODate(startDate)) && (endDate.isEmpty || ImportEngine.isISODate(endDate)) && (minimumAmount.isEmpty || hearthDecimal(minimumAmount) != nil) && (maximumAmount.isEmpty || hearthDecimal(maximumAmount) != nil),cancel:{moreFilters=false},save:{moreFilters=false}){
+        EditorFrame(title:"Filters",subtitle:"Combine filters to focus your transaction history.",saveTitle:"Apply filters",canSave:(startDate.isEmpty || ImportEngine.isISODate(startDate)) && (endDate.isEmpty || ImportEngine.isISODate(endDate)) && (minimumAmount.isEmpty || hearthDecimal(minimumAmount) != nil) && (maximumAmount.isEmpty || hearthDecimal(maximumAmount) != nil),cancel:{moreFilters=false},save:{moreFilters=false}){
             VStack(alignment:.leading,spacing:18){
                 HStack{Field(title:"From · YYYY-MM-DD"){TextField("Any date",text:$startDate)};Field(title:"Through · YYYY-MM-DD"){TextField("Any date",text:$endDate)}}
                 HStack{Field(title:"Type"){Picker("Type",selection:$kindFilter){Text("All types").tag("");ForEach(TransactionKind.allCases,id:\.self){Text($0.rawValue.capitalized).tag($0.rawValue)}}.labelsHidden()};Field(title:"Status"){Picker("Status",selection:$statusFilter){Text("All statuses").tag("");Text("Posted").tag("posted");Text("Pending").tag("pending")}.labelsHidden()}}
@@ -155,7 +155,7 @@ struct TransactionEditor: View {
     @State private var splitDrafts: [SplitDraft] = []
     private struct SplitDraft: Identifiable { let id = UUID().uuidString; var category = ""; var amount = "" }
     var body: some View {
-        EditorFrame(title: transaction == nil ? "A new movement" : "The details matter", subtitle: model.activeEnvironment?.name ?? "", saveTitle: transaction == nil ? "Add transaction" : "Save changes", canSave: !merchant.isEmpty && hearthDecimal(amount) != nil && !accountID.isEmpty, cancel: { dismiss() }, save: save) {
+        EditorFrame(title: transaction == nil ? "New transaction" : "Edit transaction", subtitle: model.activeEnvironment?.name ?? "", saveTitle: transaction == nil ? "Add transaction" : "Save changes", canSave: !merchant.isEmpty && hearthDecimal(amount) != nil && !accountID.isEmpty, cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 20) {
                 Picker("Type", selection: $kind) { Text("Spending").tag(TransactionKind.expense); Text("Income").tag(TransactionKind.income); Text("Transfer").tag(TransactionKind.transfer); Text("Adjustment").tag(TransactionKind.adjustment) }.pickerStyle(.segmented)
                 Field(title: "Merchant or description") { TextField("Where did your money go?", text: $merchant) }

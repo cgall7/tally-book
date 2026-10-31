@@ -6,7 +6,7 @@ struct NetWorthBreakdown: View {
     @Environment(\.dismiss) var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            HStack { VStack(alignment: .leading, spacing: 6) { Text("Every number has a story.").font(.system(size: 25, weight: .medium)); Text("Net worth · as of \(hearthToday())").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }; Spacer(); Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.plain) }
+            HStack { VStack(alignment: .leading, spacing: 6) { Text("Net worth").font(.system(size: 25, weight: .medium)); Text("As of \(hearthToday())").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary) }; Spacer(); Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.plain) }
             if let state = model.state {
                 Text("Included asset balances minus liabilities. Investment balances include cash and current holdings once. Each valuation uses its recorded date.").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
                 ScrollView {
@@ -67,8 +67,8 @@ struct BudgetCategoryDetail: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         VStack(alignment: .leading, spacing: 13) {
-                            HStack { Text("WHAT MAKES UP THIS PLAN").font(.system(size:9,weight:.semibold)).tracking(1).foregroundStyle(HearthTheme.secondary); Spacer(); Text("\(drafts.count) line \(drafts.count == 1 ? "item":"items")").font(.system(size:10)).foregroundStyle(HearthTheme.secondary) }
-                            Text("Name each commitment — the mortgage, the car payment, the phone bill. The category total is the sum of these, so editing an amount here changes the plan.").font(.system(size:11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
+                            HStack { Text("LINE ITEMS").font(.system(size:9,weight:.semibold)).tracking(1).foregroundStyle(HearthTheme.secondary); Spacer(); Text("\(drafts.count) line \(drafts.count == 1 ? "item":"items")").font(.system(size:10)).foregroundStyle(HearthTheme.secondary) }
+                            Text("Name each commitment. The category total is the sum of these lines, so editing an amount changes the plan.").font(.system(size:11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
                             VStack(spacing: 8) {
                                 ForEach($drafts) { $draft in
                                     HStack(spacing: 9) {
@@ -88,9 +88,9 @@ struct BudgetCategoryDetail: View {
                         }
                         Divider()
                         VStack(alignment: .leading, spacing: 13) {
-                            Text("POSTED IN THIS CATEGORY").font(.system(size:9,weight:.semibold)).tracking(1).foregroundStyle(HearthTheme.secondary)
+                            Text("POSTED TRANSACTIONS").font(.system(size:9,weight:.semibold)).tracking(1).foregroundStyle(HearthTheme.secondary)
                             let rows=state.transactions.filter{$0.kind == .expense && $0.status == .posted && String($0.date.prefix(7))==month && portion($0) != 0}.sorted{$0.date>$1.date}
-                            if rows.isEmpty { Text("No posted expenses here yet. Once transactions are imported they appear beside the plan they belong to.").font(.system(size:11)).foregroundStyle(HearthTheme.secondary) }
+                            if rows.isEmpty { Text("No posted transactions in this category yet.").font(.system(size:11)).foregroundStyle(HearthTheme.secondary) }
                             ForEach(rows){transaction in HStack{VStack(alignment:.leading,spacing:4){Text(transaction.merchant).font(.system(size:12,weight:.medium));Text(hearthShortDate(transaction.date)+(transaction.splits.isEmpty ? "":" · Split purchase")).font(.system(size:10)).foregroundStyle(HearthTheme.secondary)};Spacer();Text(hearthMoney(portion(transaction),currency:state.accounts.first{$0.id==transaction.accountID}?.currency ?? state.currency,decimals:2)).font(.system(size:13,weight:.medium)).monospacedDigit()}}
                         }
                     }
