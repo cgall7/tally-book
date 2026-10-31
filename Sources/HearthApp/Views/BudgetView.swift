@@ -25,6 +25,7 @@ struct BudgetView: View {
                         budgetMetric("SPENDING", amount: overview.spending, note: "Transfers and card payments excluded", color: HearthTheme.ink)
                         budgetMetric("PLAN REMAINING", amount: overview.budgetRemaining, note: "Of \(hearthMoney(overview.budgetTotal)) planned", color: overview.budgetRemaining >= 0 ? HearthTheme.forest : HearthTheme.coral)
                     }
+                    BudgetOverspendCard(month: month, onSelect: { detailCategory = $0 })
                     HearthCard {
                         VStack(alignment: .leading, spacing: 23) {
                             HStack { SectionHeading(title: "Your monthly plan", subtitle: "What matters gets a place in the plan."); Spacer(); Pill(text: "No automatic rollover", icon: "calendar") }
@@ -83,6 +84,66 @@ struct BudgetView: View {
             }
             Divider().overlay(HearthTheme.line.opacity(0.5))
         }.contentShape(Rectangle()).onTapGesture { detailCategory = cat }.help("View the transactions behind this category")
+    }
+}
+
+struct BudgetOverspendCard: View {
+    let month: String
+    var onSelect: (FinanceCore.Category) -> Void
+    @EnvironmentObject var model: AppModel
+    private var previousMonth: String { String(FinanceDate.addingMonths(-1, to: month + "-01").prefix(7)) }
+    var body: some View {
+        if let state = model.state {
+            let lines = state.budgets.filter { $0.month == previousMonth }
+            let rows = lines.compactMap { line -> (category: FinanceCore.Category, planned: Decimal, spent: Decimal)? in
+                guard let category = state.categories.first(where: { $0.id == line.categoryID }) else { return nil }
+                let spent = FinanceEngine.categorySpending(state, categoryID: line.categoryID, month: previousMonth)
+                guard spent > line.planned else { return nil }
+                return (category, line.planned, spent)
+            }.sorted { ($0.spent - $0.planned) > ($1.spent - $1.planned) }
+            let totalOver = rows.reduce(Decimal(0)) { $0 + ($1.spent - $1.planned) }
+            if !rows.isEmpty {
+                HearthCard {
+                    VStack(alignment: .leading, spacing: 17) {
+                        HStack(alignment: .top) {
+                            SectionHeading(title: "Last month, honestly", subtitle: "\(hearthMonthLabel(previousMonth)) · what you planned against what actually left the account")
+                            Spacer()
+                            Pill(text: "\(rows.count) over", icon: "exclamationmark.triangle")
+                        }
+                        ForEach(rows.prefix(4), id: \.category.id) { row in
+                            Button { onSelect(row.category) } label: {
+                                HStack(spacing: 14) {
+                                    Image(systemName: row.category.icon).font(.system(size: 13)).frame(width: 32, height: 32).background(HearthTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack(spacing: 7) {
+                                            Text(row.category.name).font(.system(size: 12, weight: .medium))
+                                            Text("\(hearthMoney(row.spent - row.planned, currency: state.currency, decimals: 2)) over").font(.system(size: 10, weight: .semibold)).foregroundStyle(HearthTheme.coral)
+                                        }
+                                        GeometryReader { geo in
+                                            let ratio = row.planned > 0 ? min(hearthNumber(row.spent / row.planned), 2) : 1
+                                            let plannedWidth = geo.size.width * (ratio > 1 ? 1 / ratio : 1)
+                                            ZStack(alignment: .leading) {
+                                                Capsule().fill(HearthTheme.raised)
+                                                if ratio > 1 {
+                                                    Capsule().fill(HearthTheme.coral.opacity(0.85)).frame(width: max(2, geo.size.width * (1 - plannedWidth)))
+                                                    Capsule().fill(HearthTheme.chart.opacity(0.8)).frame(width: plannedWidth)
+                                                } else {
+                                                    Capsule().fill(HearthTheme.chart.opacity(0.8)).frame(width: max(2, geo.size.width * ratio))
+                                                }
+                                            }
+                                        }.frame(height: 5)
+                                    }
+                                    Text("\(hearthMoney(row.spent, currency: state.currency, decimals: 0)) of \(hearthMoney(row.planned, currency: state.currency, decimals: 0))").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary).monospacedDigit().frame(width: 130, alignment: .trailing)
+                                }
+                            }.buttonStyle(.plain).help("Open \(row.category.name) to see the line items and the transactions behind it")
+                            Divider().overlay(HearthTheme.line.opacity(0.4))
+                        }
+                        Text("\(hearthMoney(totalOver, currency: state.currency, decimals: 2)) beyond plan last month — the coral is the overshoot, the green is what you planned for. Open a category to see which line items moved.")
+                            .font(.system(size: 10)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
+                    }
+                }
+            }
+        }
     }
 }
 
