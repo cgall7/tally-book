@@ -71,7 +71,10 @@ struct BudgetView: View {
             HStack(spacing: 15) {
                 Image(systemName: cat?.icon ?? "tag").font(.system(size: 15)).frame(width: 37, height: 37).background(HearthTheme.raised, in: RoundedRectangle(cornerRadius: 11))
                 VStack(alignment: .leading, spacing: 7) {
-                    Text(cat?.name ?? "Category").font(.system(size: 13, weight: .medium))
+                    HStack(spacing: 7) {
+                        Text(cat?.name ?? "Category").font(.system(size: 13, weight: .medium))
+                        if line.items.count > 1 { Text("\(line.items.count) items").font(.system(size: 9, weight: .semibold)).foregroundStyle(HearthTheme.secondary).padding(.horizontal, 6).padding(.vertical, 2).background(HearthTheme.raised, in: Capsule()) }
+                    }
                     GeometryReader { geo in ZStack(alignment: .leading) { Capsule().fill(HearthTheme.raised); Capsule().fill(spent > line.planned ? HearthTheme.coral : HearthTheme.chart.opacity(0.7)).frame(width: max(0, geo.size.width * min(line.planned > 0 ? hearthNumber(spent / line.planned) : 0, 1))) } }.frame(height: 4, alignment: .leading).frame(maxWidth: 220)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 AmountText(amount: spent, size: 13).frame(width: 90, alignment: .trailing)
@@ -92,6 +95,7 @@ struct BudgetEditor: View {
     @State private var proposal: BudgetProposal?
     @State private var environmentID = ""
     @State private var originalRevisions: [String: Int] = [:]
+    private func hasBreakdown(_ categoryID: String) -> Bool { (model.state?.budgets.first { $0.month == month && $0.categoryID == categoryID }?.items.count ?? 0) > 1 }
     private var valid: Bool { !amounts.isEmpty && amounts.values.allSatisfy { (hearthDecimal($0) ?? -1) >= 0 } }
     var body: some View {
         EditorFrame(title: useProposal ? "A thoughtful starting point" : "Make the plan yours", subtitle: hearthMonthLabel(month) + " · " + (model.activeEnvironment?.name ?? ""), saveTitle: useProposal ? "Accept this plan" : "Save monthly plan", canSave: valid, cancel: { dismiss() }, save: save) {
@@ -100,8 +104,9 @@ struct BudgetEditor: View {
                 ForEach(proposal?.warnings ?? [], id: \.self) { Text($0).font(.system(size: 11)).foregroundStyle(HearthTheme.coral) }
                 ForEach(model.state?.categories.filter { !$0.isIncome } ?? []) { category in
                     VStack(alignment: .leading, spacing: 5) {
-                        HStack { Label(category.name, systemImage: category.icon).font(.system(size: 12)); Spacer(); TextField("0", text: Binding(get: { amounts[category.id] ?? "0" }, set: { amounts[category.id] = $0 })).textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 120) }
-                        if let explanation = proposal?.lines.first(where: { $0.categoryID == category.id })?.explanation { Text(explanation).font(.system(size: 10)).foregroundStyle(HearthTheme.secondary).lineSpacing(2) }
+                        HStack { Label(category.name, systemImage: category.icon).font(.system(size: 12)); Spacer(); TextField("0", text: Binding(get: { amounts[category.id] ?? "0" }, set: { amounts[category.id] = $0 })).textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 120).disabled(hasBreakdown(category.id)) }
+                        if hasBreakdown(category.id) { Text("Broken into named line items — open this category in the plan to edit them.").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) }
+                        else if let explanation = proposal?.lines.first(where: { $0.categoryID == category.id })?.explanation { Text(explanation).font(.system(size: 10)).foregroundStyle(HearthTheme.secondary).lineSpacing(2) }
                     }
                 }
                 Divider()
@@ -122,7 +127,7 @@ struct BudgetEditor: View {
     private func save() {
         guard environmentID == model.activeEnvironment?.id else { model.error = "Reopen this plan in its original environment."; return }
         model.mutate(label: "Updated \(month) budget") { state in
-            for (category, amount) in amounts {
+            for (category, amount) in amounts where !hasBreakdown(category) {
                 let currentRevision = state.budgets.first { $0.month == month && $0.categoryID == category }?.revision ?? -1
                 guard currentRevision == originalRevisions[category] else { throw FinanceError.invalid("This month’s budget changed while you were editing. Reopen it to review the latest plan.") }
                 guard let value = hearthDecimal(amount) else { throw FinanceError.invalid("Enter a valid amount for every category.") }

@@ -135,6 +135,76 @@ final class AgentRouterTests: XCTestCase {
         XCTAssertFalse(response.success)
         XCTAssertEqual(store.document.state.transactions.first { $0.id == "t" }?.amount, 10)
     }
+    func testAccountToolsCreateSignedBalancesAndEditSafely() throws {
+        let store = try store(); let router = AgentRouter()
+        let card = router.handle(request("create_account", arguments: ["name": .string("Strike"), "kind": .string("checking"), "opening_balance": .string("4200"), "opening_date": .string("2026-10-30"), "institution": .string("Strike"), "idempotency_key": .string("strike")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(card.success, card.error ?? "")
+        let strike = try XCTUnwrap(store.document.state.accounts.first { $0.name == "Strike" })
+        XCTAssertEqual(strike.openingBalance, 4200)
+        XCTAssertEqual(FinanceEngine.balance(strike, in: store.document.state, asOf: "2026-10-31"), 4200)
+        // A liability entered as a positive figure is rejected rather than silently inflating net worth.
+        let wrongSign = router.handle(request("create_account", arguments: ["name": .string("Hood"), "kind": .string("creditCard"), "opening_balance": .string("4000"), "opening_date": .string("2026-10-30"), "idempotency_key": .string("hood-bad")]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(wrongSign.success)
+        XCTAssertTrue(wrongSign.error?.contains("ACCOUNT_BALANCE_SIGN") == true)
+        let owed = router.handle(request("create_account", arguments: ["name": .string("Hood"), "kind": .string("creditCard"), "opening_balance": .string("-4000"), "opening_date": .string("2026-10-30"), "idempotency_key": .string("hood")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(owed.success, owed.error ?? "")
+        let hood = try XCTUnwrap(store.document.state.accounts.first { $0.name == "Hood" })
+        XCTAssertEqual(hood.openingBalance, -4000)
+        XCTAssertEqual(FinanceEngine.overview(store.document.state, asOf: "2026-10-31").liabilities, 4000)
+        // Duplicate active names are refused so a retried create cannot fork an account.
+        let duplicate = router.handle(request("create_account", arguments: ["name": .string("strike"), "kind": .string("checking"), "opening_balance": .string("1"), "opening_date": .string("2026-10-30"), "idempotency_key": .string("strike-dup")]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(duplicate.success)
+        XCTAssertTrue(duplicate.error?.contains("ACCOUNT_NAME_EXISTS") == true)
+        // Fixing a wrong opening date is an ordinary audited edit.
+        let repaired = router.handle(request("update_account", arguments: ["account_id": .string(hood.id), "expected_revision": .number(1), "opening_balance": .string("-6381.52"), "opening_date": .string("2026-01-01"), "idempotency_key": .string("fix-hood")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(repaired.success, repaired.error ?? "")
+        let fixed = try XCTUnwrap(store.document.state.accounts.first { $0.id == hood.id })
+        XCTAssertEqual(fixed.openingBalance, Decimal(string: "-6381.52"))
+        XCTAssertEqual(fixed.openingDate, "2026-01-01")
+        XCTAssertEqual(fixed.revision, 2)
+        // Stale revisions and unknown accounts are refused.
+        let stale = router.handle(request("update_account", arguments: ["account_id": .string(hood.id), "expected_revision": .number(1), "name": .string("Nope"), "idempotency_key": .string("stale")]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(stale.success)
+        XCTAssertTrue(stale.error?.contains("VERSION_CONFLICT") == true)
+        let missing = router.handle(request("update_account", arguments: ["account_id": .string("ghost"), "expected_revision": .number(1), "name": .string("Nope"), "idempotency_key": .string("missing")]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(missing.success)
+        XCTAssertTrue(missing.error?.contains("ACCOUNT_ID_NOT_FOUND") == true)
+    }
+
+    func testAccountToolsRespectReadOnlyAndAccountRestrictedGrants() throws {
+        let readonly = try store(readOnly: true); let router = AgentRouter()
+        let create: [String: JSONValue] = ["name": .string("Strike"), "kind": .string("checking"), "opening_balance": .string("1"), "opening_date": .string("2026-10-30"), "idempotency_key": .string("k")]
+        XCTAssertFalse(router.handle(request("create_account", arguments: create), store: readonly, environmentName: "Latrell").success)
+        XCTAssertFalse(readonly.document.state.accounts.contains { $0.name == "Strike" })
+        let restricted = try store(accountIDs: ["a"])
+        let blocked = router.handle(request("create_account", arguments: create), store: restricted, environmentName: "Latrell")
+        XCTAssertFalse(blocked.success)
+        XCTAssertTrue(blocked.error?.contains("ACCOUNT_RESTRICTED") == true)
+        let hidden = router.handle(request("update_account", arguments: ["account_id": .string("b"), "expected_revision": .number(1), "name": .string("Leak"), "idempotency_key": .string("b")]), store: restricted, environmentName: "Latrell")
+        XCTAssertFalse(hidden.success)
+        XCTAssertTrue(hidden.error?.contains("ACCOUNT_ACCESS_DENIED") == true)
+        // An account-restricted grant may still maintain the accounts it was actually granted.
+        let allowed = router.handle(request("update_account", arguments: ["account_id": .string("a"), "expected_revision": .number(1), "name": .string("Everyday checking"), "idempotency_key": .string("a")]), store: restricted, environmentName: "Latrell")
+        XCTAssertTrue(allowed.success, allowed.error ?? "")
+        XCTAssertEqual(restricted.document.state.accounts.first { $0.id == "a" }?.name, "Everyday checking")
+    }
+
+    func testAccountCreationIsUndoableAndDryRunIsSideEffectFree() throws {
+        let store = try store(); let router = AgentRouter()
+        let args: [String: JSONValue] = ["name": .string("Strike"), "kind": .string("checking"), "opening_balance": .string("4200"), "opening_date": .string("2026-10-30"), "idempotency_key": .string("strike")]
+        var dry: [String: JSONValue] = args; dry["dry_run"] = .bool(true)
+        let preview = router.handle(request("create_account", arguments: dry), store: store, environmentName: "Latrell")
+        XCTAssertTrue(preview.success, preview.error ?? "")
+        XCTAssertFalse(store.document.state.accounts.contains { $0.name == "Strike" })
+        let created = router.handle(request("create_account", arguments: args), store: store, environmentName: "Latrell")
+        XCTAssertTrue(created.success, created.error ?? "")
+        XCTAssertTrue(store.document.state.accounts.contains { $0.name == "Strike" })
+        let changeID = try XCTUnwrap(created.result?["data"]?["changeID"]?.stringValue)
+        let undone = router.handle(request("undo_change", arguments: ["change_id": .string(changeID), "idempotency_key": .string("undo")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(undone.success, undone.error ?? "")
+        XCTAssertFalse(store.document.state.accounts.contains { $0.name == "Strike" })
+    }
+
     func testCategoryRuleAndGoalToolsPersistWithVersionChecks() throws {
         let store = try store(); let router = AgentRouter()
         let created = router.handle(request("create_category", arguments: ["name": .string("Travel"), "idempotency_key": .string("category")]), store: store, environmentName: "Latrell")
@@ -154,6 +224,41 @@ final class AgentRouterTests: XCTestCase {
         let over = router.handle(request("set_goal_allocation", arguments: ["goal_id": .string(goalRecord.id), "expected_revision": .number(2), "account_id": .string("a"), "amount": .string("2000"), "idempotency_key": .string("overfund")]), store: store, environmentName: "Latrell")
         XCTAssertFalse(over.success)
         XCTAssertTrue(over.error?.contains("OVERALLOCATION") == true)
+    }
+
+    func testBudgetLineItemsStayInAgreementWithTheCategoryTotal() throws {
+        let store = try store(); let router = AgentRouter()
+        let items: [JSONValue] = [.object(["name": .string("Rock Mortgage"), "amount": .string("2714.55")]), .object(["name": .string("Tesla payment"), "amount": .string("878.70")])]
+        let created = router.handle(request("update_budget", arguments: ["month": .string("2026-11"), "category_id": .string("food"), "items": .array(items), "idempotency_key": .string("housing-items")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(created.success, created.error ?? "")
+        let line = try XCTUnwrap(store.document.state.budgets.first { $0.month == "2026-11" && $0.categoryID == "food" })
+        XCTAssertEqual(line.planned, Decimal(string: "3593.25"))
+        XCTAssertEqual(line.items.map(\.name), ["Rock Mortgage", "Tesla payment"])
+        // A total that disagrees with the breakdown is refused rather than silently reconciling.
+        let mismatch = router.handle(request("update_budget", arguments: ["month": .string("2026-11"), "category_id": .string("food"), "planned": .string("4000"), "expected_revision": .number(Decimal(line.revision)), "idempotency_key": .string("housing-mismatch")]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(mismatch.success)
+        XCTAssertTrue(mismatch.error?.contains("BUDGET_ITEMS_EXIST") == true)
+        let both = router.handle(request("update_budget", arguments: ["month": .string("2026-11"), "category_id": .string("food"), "planned": .string("4000"), "items": .array(items), "expected_revision": .number(Decimal(line.revision)), "idempotency_key": .string("housing-both")]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(both.success)
+        XCTAssertTrue(both.error?.contains("BUDGET_PLANNED_MISMATCH") == true)
+        // Supplying the same item ids renames and re-amounts in place instead of duplicating rows.
+        let existing = line.items
+        let edited: [JSONValue] = [.object(["id": .string(existing[0].id), "name": .string("First mortgage"), "amount": .string("2800")]), .object(["id": .string(existing[1].id), "name": .string("Tesla"), "amount": .string("878.70")])]
+        let renamed = router.handle(request("update_budget", arguments: ["month": .string("2026-11"), "category_id": .string("food"), "items": .array(edited), "expected_revision": .number(Decimal(line.revision)), "idempotency_key": .string("housing-rename")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(renamed.success, renamed.error ?? "")
+        let updated = try XCTUnwrap(store.document.state.budgets.first { $0.month == "2026-11" && $0.categoryID == "food" })
+        XCTAssertEqual(updated.planned, Decimal(string: "3678.70"))
+        XCTAssertEqual(updated.items.first?.name, "First mortgage")
+        XCTAssertEqual(updated.items.first?.id, existing[0].id)
+        // An empty array collapses the breakdown, and then a plain total is allowed again.
+        let collapsed = router.handle(request("update_budget", arguments: ["month": .string("2026-11"), "category_id": .string("food"), "planned": .string("1000"), "items": .array([]), "expected_revision": .number(Decimal(updated.revision)), "idempotency_key": .string("housing-collapse")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(collapsed.success, collapsed.error ?? "")
+        XCTAssertEqual(store.document.state.budgets.first { $0.month == "2026-11" && $0.categoryID == "food" }?.items.isEmpty, true)
+        // Malformed items are rejected before anything is written.
+        let unnamed = router.handle(request("update_budget", arguments: ["month": .string("2026-12"), "category_id": .string("food"), "items": .array([.object(["name": .string("  "), "amount": .string("10")])]), "idempotency_key": .string("housing-unnamed")]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(unnamed.success)
+        XCTAssertTrue(unnamed.error?.contains("items[0].name") == true)
+        XCTAssertTrue(router.handle(request("get_budget", arguments: ["month": .string("2026-11")]), store: store, environmentName: "Latrell").success)
     }
 
     func testHoldingAndInvestmentActivityToolsUseOneFinancialEngine() throws {

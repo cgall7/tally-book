@@ -80,7 +80,7 @@ public final class AgentRouter {
                 let idempotency=try text("idempotency_key")
                 let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys];let canonical=try encoder.encode(JSONValue.object(args));let fingerprint=ImportEngine.fingerprint(Data((req.tool+String(data:canonical,encoding:.utf8)!).utf8))
                 let actor="Agent:"+grant.id
-                let scopes=["create_transaction":"transactions","update_transaction":"transactions","categorize_transactions":"transactions","update_budget":"budgets","update_goal":"goals","record_valuation":"valuations","commit_import":"imports","create_category":"transactions","update_category":"transactions","create_rule":"transactions","update_rule":"transactions","create_goal":"goals","set_goal_allocation":"goals","record_holding":"valuations","record_investment_activity":"valuations"]
+                let scopes=["create_transaction":"transactions","update_transaction":"transactions","categorize_transactions":"transactions","update_budget":"budgets","update_goal":"goals","record_valuation":"valuations","commit_import":"imports","create_category":"transactions","update_category":"transactions","create_rule":"transactions","update_rule":"transactions","create_goal":"goals","set_goal_allocation":"goals","record_holding":"valuations","record_investment_activity":"valuations","create_account":"transactions","update_account":"transactions"]
                 if req.tool == "undo_change" {
                     guard !grant.readOnly,grant.accountIDs.isEmpty else{throw VaultError.message("ACCESS_DENIED")}
                     let changeID=try text("change_id")
@@ -91,7 +91,7 @@ public final class AgentRouter {
                 } else {
                     guard let scope=scopes[req.tool] else{throw VaultError.message("UNKNOWN_TOOL")}
                     try writeScope(scope)
-                    if ["update_budget","update_goal","create_goal","set_goal_allocation","create_category","update_category","create_rule","update_rule"].contains(req.tool),!grant.accountIDs.isEmpty{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for household plans.")}
+                    if ["update_budget","update_goal","create_goal","set_goal_allocation","create_category","update_category","create_rule","update_rule","create_account"].contains(req.tool),!grant.accountIDs.isEmpty{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for household plans.")}
                 }
                 guard idempotency.count <= 200 else{throw VaultError.message("INVALID_ARGUMENT: idempotency_key is too long")}
                 // Replays are checked before optimistic revisions: a successful first call has already advanced them.
@@ -120,6 +120,55 @@ public final class AgentRouter {
                 }else{
                     var operation:((inout FinanceState)throws->Void)
                     switch req.tool{
+                    case "create_account":
+                        let name=try text("name").trimmingCharacters(in:.whitespacesAndNewlines)
+                        guard !name.isEmpty else{throw VaultError.message("ACCOUNT_NAME_EMPTY: Give the account a name.")}
+                        guard !state.accounts.contains(where:{$0.name.caseInsensitiveCompare(name) == .orderedSame && !$0.isArchived}) else{throw VaultError.message("ACCOUNT_NAME_EXISTS: An active account already uses this name.")}
+                        guard let kind=AccountKind(rawValue:try text("kind")) else{throw VaultError.message("INVALID_KIND: Unsupported account kind.")}
+                        guard let mode=ValuationMode(rawValue:args["valuation_mode"]?.stringValue ?? "ledger") else{throw VaultError.message("INVALID_VALUATION_MODE")}
+                        guard mode != .holdings || kind.isInvestment else{throw VaultError.message("HOLDINGS_MODE_REQUIRES_INVESTMENT_ACCOUNT: Only investment accounts hold positions.")}
+                        let opening=try Self.signedOpeningBalance(try decimal("opening_balance"),kind:kind,creditBalance:args["credit_balance"]?.boolValue ?? false)
+                        let day=try Self.validDate(try text("opening_date"),"opening_date")
+                        let currency=try Self.currencyCode(args["currency"]?.stringValue,fallback:state.currency)
+                        let account=Account(name:name,institution:args["institution"]?.stringValue ?? "",kind:kind,currency:currency,openingBalance:mode == .manual ? 0:opening,openingDate:day,includedInNetWorth:args["included_in_net_worth"]?.boolValue ?? true,owner:args["owner"]?.stringValue ?? "Shared",valuationMode:mode,manualValue:mode == .manual ? opening:nil,valuationDate:mode == .manual ? day:nil,color:args["color"]?.stringValue ?? "forest")
+                        operation={s in
+                            // Mirror the account form: a manual-mode opening figure is a dated valuation, not a ledger balance.
+                            if mode == .manual{s.valuations.append(AccountValuation(accountID:account.id,date:day,value:opening,source:actor))}
+                            s.accounts.append(account)
+                        }
+                    case "update_account":
+                        let id=try text("account_id");try canAccess(id)
+                        guard var account=state.accounts.first(where:{$0.id==id}) else{throw VaultError.message("ACCOUNT_ID_NOT_FOUND")}
+                        try version(account.revision)
+                        if let raw=args["name"]?.stringValue {
+                            let name=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+                            guard !name.isEmpty else{throw VaultError.message("ACCOUNT_NAME_EMPTY: Give the account a name.")}
+                            guard !state.accounts.contains(where:{$0.id != id && $0.name.caseInsensitiveCompare(name) == .orderedSame && !$0.isArchived}) else{throw VaultError.message("ACCOUNT_NAME_EXISTS: An active account already uses this name.")}
+                            account.name=name
+                        }
+                        guard let kind=AccountKind(rawValue:args["kind"]?.stringValue ?? account.kind.rawValue) else{throw VaultError.message("INVALID_KIND: Unsupported account kind.")}
+                        guard let mode=ValuationMode(rawValue:args["valuation_mode"]?.stringValue ?? account.valuationMode.rawValue) else{throw VaultError.message("INVALID_VALUATION_MODE")}
+                        guard mode != .holdings || kind.isInvestment else{throw VaultError.message("HOLDINGS_MODE_REQUIRES_INVESTMENT_ACCOUNT: Only investment accounts hold positions.")}
+                        let priorDate=mode == .manual ? account.valuationDate ?? account.openingDate:account.openingDate
+                        let day=try Self.validDate(args["opening_date"]?.stringValue ?? priorDate,"opening_date")
+                        let prior=mode == .manual ? account.manualValue ?? account.openingBalance:account.openingBalance
+                        let supplied=args["opening_balance"] != nil
+                        let opening=supplied ? try Self.signedOpeningBalance(try decimal("opening_balance"),kind:kind,creditBalance:args["credit_balance"]?.boolValue ?? false):prior
+                        account.kind=kind;account.valuationMode=mode
+                        if mode == .manual{account.manualValue=opening;account.valuationDate=day}else{account.openingBalance=opening;account.openingDate=day}
+                        if let v=args["institution"]?.stringValue{account.institution=v}
+                        if let v=args["owner"]?.stringValue{account.owner=v}
+                        if let v=args["currency"]?.stringValue{account.currency=try Self.currencyCode(v,fallback:account.currency)}
+                        if let v=args["included_in_net_worth"]?.boolValue{account.includedInNetWorth=v}
+                        if let v=args["color"]?.stringValue{account.color=v}
+                        if let v=args["is_archived"]?.boolValue{account.isArchived=v}
+                        let datedValue=mode == .manual && (supplied || args["opening_date"] != nil)
+                        operation={s in
+                            if datedValue{s.valuations.append(AccountValuation(accountID:id,date:day,value:opening,source:actor))}
+                            if let i=s.accounts.firstIndex(where:{$0.id==id}){s.accounts[i]=account}
+                            // An opening balance or method change invalidates any saved reconciliation for this account.
+                            for i in s.reconciliations.indices where s.reconciliations[i].accountID==id{s.reconciliations[i].isStale=true}
+                        }
                     case "create_category":
                         let name=try text("name").trimmingCharacters(in:.whitespacesAndNewlines)
                         guard !name.isEmpty,!state.categories.contains(where:{$0.name.caseInsensitiveCompare(name) == .orderedSame}) else{throw VaultError.message("CATEGORY_NAME_EXISTS_OR_EMPTY")}
@@ -193,9 +242,35 @@ public final class AgentRouter {
                         for id in ids{guard let t=state.transactions.first(where:{$0.id==id})else{throw VaultError.message("RECORD_NOT_FOUND")};try canAccess(t.accountID);if let destination=t.destinationAccountID{try canAccess(destination)};guard versions[id]?.intValue==t.revision else{throw VaultError.message("VERSION_CONFLICT")};guard t.splits.isEmpty else{throw VaultError.message("SPLIT_REVIEW_REQUIRED")}}
                         operation={s in for i in s.transactions.indices where ids.contains(s.transactions[i].id){s.transactions[i].categoryID=category}}
                     case "update_budget":
-                        try writeScope("budgets");guard grant.accountIDs.isEmpty else{throw VaultError.message("Full-environment access is required for budget editing")};let month=try text("month"),category=try text("category_id"),amount=try decimal("planned")
+                        try writeScope("budgets");guard grant.accountIDs.isEmpty else{throw VaultError.message("Full-environment access is required for budget editing")}
+                        let month=try text("month"),category=try text("category_id")
+                        guard FinanceDate.date(month + "-01") != nil else{throw VaultError.message("INVALID_ARGUMENT: month must be a YYYY-MM month.")}
+                        guard state.categories.contains(where:{$0.id==category}) else{throw VaultError.message("CATEGORY_NOT_FOUND: No category has that id.")}
+                        let suppliedItems=args["items"] != nil
+                        var items:[BudgetItem]=[]
+                        if let raw=args["items"] {
+                            guard let list=raw.arrayValue else{throw VaultError.message("INVALID_ARGUMENT: items must be an array of {name, amount} objects.")}
+                            var seen=Set<String>()
+                            for (index,entry) in list.enumerated() {
+                                guard let name=entry["name"]?.stringValue?.trimmingCharacters(in:.whitespacesAndNewlines),!name.isEmpty else{throw VaultError.message("INVALID_ARGUMENT: items[\(index)].name is required.")}
+                                guard let amountText=entry["amount"]?.stringValue ?? entry["amount"].flatMap({if case .number(let n)=$0 {return NSDecimalNumber(decimal:n).stringValue};return nil}),let value=Decimal(string:amountText),value >= 0,!value.isNaN else{throw VaultError.message("INVALID_ARGUMENT: items[\(index)].amount must be a nonnegative decimal string.")}
+                                let id=entry["id"]?.stringValue ?? UUID().uuidString
+                                guard seen.insert(id).inserted else{throw VaultError.message("DUPLICATE_ITEM_ID: Two line items share an id.")}
+                                items.append(BudgetItem(id:id,name:name,amount:value))
+                            }
+                        }
+                        let itemsTotal=items.reduce(Decimal(0)){$0+$1.amount}
                         let old=state.budgets.first{$0.month==month && $0.categoryID==category};if let old{try version(old.revision)}
-                        operation={s in if let i=s.budgets.firstIndex(where:{$0.month==month && $0.categoryID==category}){s.budgets[i].planned=amount}else{s.budgets.append(BudgetLine(month:month,categoryID:category,planned:amount))}}
+                        let amount:Decimal
+                        if args["planned"] != nil {
+                            amount=try decimal("planned")
+                            guard amount >= 0 else{throw VaultError.message("INVALID_ARGUMENT: planned must be nonnegative.")}
+                            if suppliedItems,!items.isEmpty,amount != itemsTotal {throw VaultError.message("BUDGET_PLANNED_MISMATCH: The line items add up to \(itemsTotal) but planned is \(amount). Supply only items, or make the total agree.")}
+                            if !suppliedItems,let existing=old?.items,!existing.isEmpty,amount != existing.reduce(Decimal(0),{$0+$1.amount}) {throw VaultError.message("BUDGET_ITEMS_EXIST: This category is broken into named line items that add up to \(existing.reduce(Decimal(0),{$0+$1.amount})). Supply items so the breakdown and total stay in agreement.")}
+                        } else if suppliedItems { amount=itemsTotal }
+                        else { throw VaultError.message("INVALID_ARGUMENT: planned is required unless items are supplied.") }
+                        let finalItems=suppliedItems ? items : (old?.items ?? [])
+                        operation={s in if let i=s.budgets.firstIndex(where:{$0.month==month && $0.categoryID==category}){s.budgets[i].planned=amount;s.budgets[i].items=finalItems;s.budgets[i].revision += 1}else{s.budgets.append(BudgetLine(month:month,categoryID:category,planned:amount,items:finalItems))}}
                     case "update_goal":
                         try writeScope("goals");let id=try text("goal_id");guard var goal=state.goals.first(where:{$0.id==id})else{throw VaultError.message("RECORD_NOT_FOUND")};try version(goal.revision);for a in goal.allocations{try canAccess(a.accountID)}
                         if let v=args["name"]?.stringValue{goal.name=v};if let v=args["target_date"]?.stringValue{goal.targetDate=v};if args["target_amount"] != nil{goal.targetAmount=try decimal("target_amount")};if args["monthly_contribution"] != nil{goal.monthlyContribution=try decimal("monthly_contribution")}
@@ -237,6 +312,24 @@ public final class AgentRouter {
             }
             return BrokerResponse(success:true,result:.object(["environment_id":.string(store.environmentID),"environment_name":.string(environmentName),"state_revision":.number(Decimal(store.document.revision)),"data":result]),environmentID:store.environmentID)
         }catch{return BrokerResponse(success:false,error:error.localizedDescription,environmentID:req.environmentID)}
+    }
+    /// Agent-facing writes use the ledger sign convention so reads round-trip: negative balances are money owed.
+    private static func signedOpeningBalance(_ value:Decimal,kind:AccountKind,creditBalance:Bool)throws->Decimal {
+        guard kind.isLiability else{return value}
+        if value > 0 && !creditBalance {
+            throw VaultError.message("ACCOUNT_BALANCE_SIGN: A \(kind.rawValue) holds debt as a negative balance, so \(value) owed is recorded as -\(value). Set credit_balance true only when the account is overpaid.")
+        }
+        return creditBalance ? abs(value):-abs(value)
+    }
+    private static func validDate(_ value:String,_ field:String)throws->String {
+        guard FinanceDate.date(value) != nil else{throw VaultError.message("INVALID_ARGUMENT: \(field) must be a valid YYYY-MM-DD date.")}
+        return value
+    }
+    private static func currencyCode(_ value:String?,fallback:String)throws->String {
+        guard let raw=value else{return fallback}
+        let code=raw.trimmingCharacters(in:.whitespacesAndNewlines).uppercased()
+        guard code.count == 3,code.allSatisfy(\.isLetter) else{throw VaultError.message("INVALID_CURRENCY: Use a three-letter currency code.")}
+        return code
     }
     private static func validateUndo(_ changeID:String,document:VaultDocument)throws {
         _ = try VaultStore.previewUndo(changeID:changeID,document:document)

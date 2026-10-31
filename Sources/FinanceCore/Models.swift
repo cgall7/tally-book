@@ -118,9 +118,24 @@ public struct Transaction: Codable, Sendable, Identifiable, Equatable {
     }
     public var signedAmount: Decimal { kind == .expense || kind == .transfer ? -amount : amount }
 }
+public struct BudgetItem: Codable, Sendable, Identifiable, Equatable {
+    public var id: String; public var name: String; public var amount: Decimal
+    public init(id: String = UUID().uuidString, name: String, amount: Decimal) { self.id=id; self.name=name; self.amount=amount }
+}
 public struct BudgetLine: Codable, Sendable, Identifiable, Equatable {
     public var id: String; public var month: String; public var categoryID: String; public var planned: Decimal; public var revision: Int
-    public init(id: String = UUID().uuidString, month: String, categoryID: String, planned: Decimal, revision: Int = 1) { self.id=id; self.month=month; self.categoryID=categoryID; self.planned=planned; self.revision=revision }
+    /// Named line items that make up `planned`. When present, the amounts always sum to `planned`
+    /// so the category total and its breakdown can never disagree.
+    public var items: [BudgetItem]
+    public init(id: String = UUID().uuidString, month: String, categoryID: String, planned: Decimal, revision: Int = 1, items: [BudgetItem] = []) { self.id=id; self.month=month; self.categoryID=categoryID; self.planned=planned; self.revision=revision; self.items=items }
+    public var itemsTotal: Decimal { items.reduce(Decimal(0)) { $0 + $1.amount } }
+    /// True when the amount is a single lump sum with no named breakdown behind it.
+    public var isLumpSum: Bool { items.count <= 1 }
+    enum CodingKeys: String, CodingKey { case id, month, categoryID, planned, revision, items }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(String.self, forKey: .id), month: try c.decode(String.self, forKey: .month), categoryID: try c.decode(String.self, forKey: .categoryID), planned: try c.decode(Decimal.self, forKey: .planned), revision: try c.decodeIfPresent(Int.self, forKey: .revision) ?? 1, items: try c.decodeIfPresent([BudgetItem].self, forKey: .items) ?? [])
+    }
 }
 public struct Holding: Codable, Sendable, Identifiable, Equatable {
     public var id: String; public var accountID: String; public var symbol: String; public var name: String; public var assetClass: String; public var quantity: Decimal; public var price: Decimal; public var priceDate: String; public var snapshotDate: String; public var costBasis: Decimal?; public var revision: Int; public var sourceID: String?; public var importBatchID: String?; public var sourceRow: Int?; public var originalDescription: String?; public var recordedAt: String?

@@ -40,6 +40,11 @@ public enum FinanceEngine {
         for budget in state.budgets {
             guard categories.contains(budget.categoryID), budget.planned >= 0, validMoney(budget.planned), FinanceDate.date(budget.month + "-01") != nil else { throw FinanceError.invalid("Budget category, month, and amount must be valid.") }
             guard monthCategories.insert(budget.month + ":" + budget.categoryID).inserted else { throw FinanceError.invalid("Only one budget amount is allowed per category and month.") }
+            if !budget.items.isEmpty {
+                try unique(budget.items.map(\.id), "budget line item")
+                guard budget.items.allSatisfy({ !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.amount >= 0 && validMoney($0.amount) }) else { throw FinanceError.invalid("Every budget line item needs a name and a nonnegative amount.") }
+                guard budget.itemsTotal == budget.planned else { throw FinanceError.invalid("The line items for this category add up to \(budget.itemsTotal) but the category is planned at \(budget.planned). Change the items or the total so they agree.") }
+            }
         }
         for holding in state.holdings {
             guard accounts[holding.accountID] != nil, holding.quantity >= 0, holding.price >= 0, validMoney(holding.quantity), validMoney(holding.price), validMoney(holding.quantity * holding.price), FinanceDate.date(holding.priceDate) != nil, FinanceDate.date(holding.snapshotDate) != nil else { throw FinanceError.invalid("Holding account, quantity, price, or valuation date is invalid.") }
