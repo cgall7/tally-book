@@ -17,9 +17,12 @@ let package = Package(
             .define("SQLITE_ENABLE_FTS5"), .define("SQLITE_ENABLE_JSON1")
         ], linkerSettings: [.linkedFramework("Security"), .linkedFramework("CoreFoundation")]),
         .target(name: "FinanceCore", dependencies: ["CSQLCipher"], linkerSettings: [.linkedFramework("PDFKit"), .linkedFramework("Vision"), .linkedFramework("Security")]),
-        .executableTarget(name: "HearthApp", dependencies: ["FinanceCore"]),
+        // The one place Hearth is allowed to open a socket: loopback-only calls to
+        // a local AI runtime. See Sources/LocalAI/Policy.swift for the rule.
+        .target(name: "LocalAI"),
+        .executableTarget(name: "HearthApp", dependencies: ["FinanceCore", "LocalAI"]),
         .executableTarget(name: "HearthMCP", dependencies: ["FinanceCore", .product(name: "MCP", package: "swift-sdk")]),
-        .testTarget(name: "FinanceCoreTests", dependencies: ["FinanceCore"])
+        .testTarget(name: "FinanceCoreTests", dependencies: ["FinanceCore", "LocalAI"])
     ],
     swiftLanguageModes: [.v5]
 )

@@ -7,7 +7,7 @@ struct RootView: View {
     @State private var newTransaction = false
     @State private var searchCommand = ""
     @State private var environmentPopover = false
-    private let pages = ["Overview", "Transactions", "Budget", "Accounts", "Portfolio", "Goals", "Reports", "Settings"]
+    private let pages = ["Overview", "Transactions", "Budget", "Accounts", "Portfolio", "Ask", "Goals", "Reports", "Settings"]
     var body: some View {
         HStack(spacing: 0) {
             sidebar
@@ -53,7 +53,7 @@ struct RootView: View {
             }.frame(height:34).fixedSize(horizontal:false,vertical:true).padding(.horizontal, 22).padding(.top, 30).padding(.bottom, compact ? 21:29)
             environmentMenu.padding(.horizontal, 14)
             Eyebrow(text: "Your workspace").padding(.horizontal, 25).padding(.top, compact ? 22:30).padding(.bottom, compact ? 8:11)
-            ForEach(Array(pages.prefix(5)), id: \.self) { sidebarRow($0, compact: compact) }
+            ForEach(Array(pages.prefix(6)), id: \.self) { sidebarRow($0, compact: compact) }
             Eyebrow(text: "Planning").padding(.horizontal, 25).padding(.top, compact ? 18:26).padding(.bottom, compact ? 8:11)
             ForEach(["Goals", "Reports"], id: \.self) { sidebarRow($0, compact: compact) }
             Spacer(minLength: compact ? 8:20)
@@ -151,6 +151,7 @@ struct RootView: View {
         case "Portfolio": PortfolioView()
         case "Goals": GoalsView()
         case "Reports": ReportsView()
+        case "Ask": AskView(ask: model.ask)
         case "Settings": SettingsView()
         default: OverviewView()
         }
@@ -167,7 +168,7 @@ struct RootView: View {
         }.padding(20).frame(width: 460).background(HearthTheme.canvas)
     }
     private func icon(_ page: String) -> String {
-        switch page { case "Overview": "square.grid.2x2"; case "Transactions": "arrow.left.arrow.right"; case "Budget": "chart.bar.xaxis"; case "Accounts": "wallet.bifold"; case "Portfolio": "chart.pie"; case "Goals": "flag"; case "Reports": "chart.xyaxis.line"; default: "gearshape" }
+        switch page { case "Overview": "square.grid.2x2"; case "Transactions": "arrow.left.arrow.right"; case "Budget": "chart.bar.xaxis"; case "Accounts": "wallet.bifold"; case "Portfolio": "chart.pie"; case "Ask": "text.bubble"; case "Goals": "flag"; case "Reports": "chart.xyaxis.line"; default: "gearshape" }
     }
 }
 
