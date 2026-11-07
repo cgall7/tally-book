@@ -54,6 +54,11 @@ so asking about balances on Accounts does not push your transaction questions
 away; only that page's prior turns are sent with a new question. Locking the
 environment clears every thread.
 
+The bar also takes sentences that teach: “anything with parking in the label
+should be transportation”. Those are parsed locally, not by the model, so
+teaching works with Maple closed and cannot invent a category. See
+[RULES.md](RULES.md).
+
 Suggested questions come from the environment's own numbers, not a canned list:
 the largest charge this year, the top merchant, the count of uncategorized
 rows, the account with the oldest balance. They appear when the bar is focused.

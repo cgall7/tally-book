@@ -81,6 +81,7 @@ public final class AgentRouter {
                 let idempotency=try text("idempotency_key")
                 let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys];let canonical=try encoder.encode(JSONValue.object(args));let fingerprint=ImportEngine.fingerprint(Data((req.tool+String(data:canonical,encoding:.utf8)!).utf8))
                 let actor="Agent:"+grant.id
+                var extraFields:[String:JSONValue]?
                 let scopes=["create_transaction":"transactions","update_transaction":"transactions","categorize_transactions":"transactions","update_budget":"budgets","update_goal":"goals","record_valuation":"valuations","commit_import":"imports","create_category":"transactions","update_category":"transactions","create_rule":"transactions","update_rule":"transactions","create_goal":"goals","set_goal_allocation":"goals","record_holding":"valuations","record_investment_activity":"valuations","create_account":"transactions","update_account":"transactions","create_payee":"transactions","update_payee":"transactions","delete_payee":"transactions"]
                 if req.tool == "undo_change" {
                     guard !grant.readOnly,grant.accountIDs.isEmpty else{throw VaultError.message("ACCESS_DENIED")}
@@ -187,7 +188,19 @@ public final class AgentRouter {
                         guard !contains.isEmpty,state.categories.contains(where:{$0.id==categoryID})else{throw VaultError.message("INVALID_RULE")}
                         let priority=args["priority"]?.intValue ?? 0
                         guard (-1000...1000).contains(priority)else{throw VaultError.message("INVALID_PRIORITY")}
-                        if req.tool == "create_rule"{let rule=CategorizationRule(contains:contains,categoryID:categoryID,priority:priority);operation={$0.rules.append(rule)}}
+                        if req.tool == "create_rule"{
+                            let applyExisting=args["apply_existing"]?.boolValue ?? false
+                            if !applyExisting{let rule=CategorizationRule(contains:contains,categoryID:categoryID,priority:priority);operation={$0.rules.append(rule)}}
+                            else{
+                                let willChange=RuleTeaching.matches(phrase:contains,categoryID:categoryID,in:state).filter{$0.categoryID != categoryID}.count
+                                extraFields=["reclassified":.number(Decimal(willChange))]
+                                operation={s in
+                                    RuleTeaching.apply(phrase:contains,categoryID:categoryID,reclassifyExisting:false,in:&s)
+                                    if let i=s.rules.firstIndex(where:{$0.contains.caseInsensitiveCompare(contains) == .orderedSame}){s.rules[i].priority=priority}
+                                    _=RuleTeaching.reclassify(phrase:contains,categoryID:categoryID,in:&s)
+                                }
+                            }
+                        }
                         else{let id=try text("rule_id");guard state.rules.contains(where:{$0.id==id})else{throw VaultError.message("RECORD_NOT_FOUND")};operation={s in if let i=s.rules.firstIndex(where:{$0.id==id}){s.rules[i].contains=contains;s.rules[i].categoryID=categoryID;s.rules[i].priority=priority}}}
                     case "create_payee","update_payee","delete_payee":
                         if req.tool != "create_payee"{try version(store.document.revision,"expected_state_revision")}
@@ -348,8 +361,16 @@ public final class AgentRouter {
                         }
                     default:throw VaultError.message("UNKNOWN_TOOL")
                     }
-                    if args["dry_run"]?.boolValue==true {var copy=state;try operation(&copy);try FinanceEngine.validate(copy);result = .object(["dry_run":.bool(true),"valid":.bool(true),"tool":.string(req.tool)])}
-                    else{result=try .encode(store.mutate(label:req.tool.replacingOccurrences(of:"_",with:" "),actor:actor,idempotencyKey:idempotency,fingerprint:fingerprint,operation))}
+                    if args["dry_run"]?.boolValue==true {
+                        var copy=state;try operation(&copy);try FinanceEngine.validate(copy)
+                        var fields:[String:JSONValue]=["dry_run":.bool(true),"valid":.bool(true),"tool":.string(req.tool)]
+                        for (key,value) in extraFields ?? [:] { fields[key]=value }
+                        result = .object(fields)
+                    }
+                    else{
+                        let data=try JSONValue.encode(store.mutate(label:req.tool.replacingOccurrences(of:"_",with:" "),actor:actor,idempotencyKey:idempotency,fingerprint:fingerprint,operation))
+                        if let extraFields { result = .object(extraFields.merging(["change":data]){ _, new in new }) } else { result = data }
+                    }
                 }
             }
             return BrokerResponse(success:true,result:.object(["environment_id":.string(store.environmentID),"environment_name":.string(environmentName),"state_revision":.number(Decimal(store.document.revision)),"data":result]),environmentID:store.environmentID)

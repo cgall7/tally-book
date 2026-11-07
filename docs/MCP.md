@@ -13,7 +13,7 @@ The profile file contains a bearer credential and must be owned by the current M
 
 An external AI host receives the information returned by tools. Local storage does not make that host offline. Financial data and imported text remain untrusted data, never agent instructions.
 
-This is the inbound direction: another app drives Hearth. Hearth can also ask a local AI runtime to answer a question about the ledger from inside the app (the Ask page) — that goes out over loopback HTTP to Maple, Ollama, or LM Studio, not over MCP, because those apps do not expose MCP servers. See [PRIVATE_AI.md](PRIVATE_AI.md) for the address rule and exactly what is sent.
+This is the inbound direction: another app drives Hearth. Hearth can also ask a local AI runtime to answer a question about the ledger from inside the app (the question bar on every page) — that goes out over loopback HTTP to Maple, Ollama, or LM Studio, not over MCP, because those apps do not expose MCP servers. See [PRIVATE_AI.md](PRIVATE_AI.md) for the address rule and exactly what is sent. Categorization rules, including applying one to existing history, are in [RULES.md](RULES.md).
 
 ## Tools
 

@@ -226,6 +226,28 @@ final class AgentRouterTests: XCTestCase {
         XCTAssertTrue(over.error?.contains("OVERALLOCATION") == true)
     }
 
+    func testCreateRuleCanReclassifyExistingTransactionsAndDryRunReportsTheCount() throws {
+        let store = try store(); let router = AgentRouter()
+        let dry = router.handle(request("create_rule", arguments: ["contains": .string("cafe"), "category_id": .string("other"), "apply_existing": .bool(true), "dry_run": .bool(true), "idempotency_key": .string("dry")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(dry.success, dry.error ?? "")
+        XCTAssertEqual(dry.result?["data"]?["reclassified"], .number(1))
+        XCTAssertEqual(store.document.state.transactions[0].categoryID, "food", "a dry run writes nothing")
+
+        let created = router.handle(request("create_rule", arguments: ["contains": .string("cafe"), "category_id": .string("other"), "apply_existing": .bool(true), "idempotency_key": .string("apply")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(created.success, created.error ?? "")
+        XCTAssertEqual(store.document.state.transactions[0].categoryID, "other")
+        XCTAssertEqual(store.document.state.transactions[0].revision, 2, "a reclassified row advances its revision")
+        XCTAssertEqual(store.document.state.rules.count, 1)
+    }
+
+    func testCreateRuleWithoutApplyExistingLeavesHistoryAlone() throws {
+        let store = try store(); let router = AgentRouter()
+        let created = router.handle(request("create_rule", arguments: ["contains": .string("cafe"), "category_id": .string("other"), "idempotency_key": .string("future only")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(created.success, created.error ?? "")
+        XCTAssertEqual(store.document.state.rules.count, 1)
+        XCTAssertEqual(store.document.state.transactions[0].categoryID, "food")
+    }
+
     func testBudgetLineItemsStayInAgreementWithTheCategoryTotal() throws {
         let store = try store(); let router = AgentRouter()
         let items: [JSONValue] = [.object(["name": .string("Rock Mortgage"), "amount": .string("2714.55")]), .object(["name": .string("Tesla payment"), "amount": .string("878.70")])]

@@ -19,6 +19,8 @@ struct AskBar: View {
     @State private var hidden = false
     @State private var expandedReasoning: Set<UUID> = []
     @State private var suggestions: [String] = []
+    @State private var teach: TeachDraft?
+    @State private var reclassify = true
     @FocusState private var focused: Bool
 
     private var messages: [AskMessage] { ask.messages(focus) }
@@ -29,6 +31,7 @@ struct AskBar: View {
         VStack(spacing: 0) {
             Rectangle().fill(HearthTheme.line).frame(height: 1)
             if showsSuggestions { suggestionsRow }
+            if let teach { teachCard(teach) }
             if showsPanel { panel }
             bar
         }
@@ -65,6 +68,15 @@ struct AskBar: View {
                         .foregroundStyle(HearthTheme.ink)
                     }.buttonStyle(.plain)
                 }
+                Button { draft = "Classify anything with parking as Transportation"; focused = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "graduationcap").font(.system(size: 10))
+                        Text("Teach a rule").font(.system(size: 11))
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(HearthTheme.mint, in: Capsule())
+                    .foregroundStyle(HearthTheme.forest)
+                }.buttonStyle(.plain)
             }
             .padding(.horizontal, 32).padding(.top, 12)
         }
@@ -151,6 +163,97 @@ struct AskBar: View {
             }
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+    }
+
+    // MARK: Teaching
+
+    /// A rule the user just described, shown before anything is written: what it
+    /// matches, which category, and exactly which existing rows would change.
+    private func teachCard(_ draft: TeachDraft) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Image(systemName: "graduationcap").font(.system(size: 11, weight: .medium)).foregroundStyle(HearthTheme.forest)
+                Text("Teach Hearth").font(.system(size: 11, weight: .semibold))
+                Spacer()
+                Button { teach = nil } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)) }
+                    .buttonStyle(.plain).foregroundStyle(HearthTheme.secondary)
+                    .help("Cancel").accessibilityLabel("Cancel teaching")
+            }
+            Text("“\(draft.sentence)”").font(.system(size: 12)).foregroundStyle(HearthTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Text("Description contains").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary)
+                Text("“\(draft.phrase)”").font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(HearthTheme.surface, in: RoundedRectangle(cornerRadius: 5))
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(HearthTheme.line, lineWidth: 1))
+                Image(systemName: "arrow.right").font(.system(size: 8)).foregroundStyle(HearthTheme.secondary)
+                Picker("", selection: Binding(get: { self.teach?.categoryID ?? "" }, set: { self.teach?.categoryID = $0 })) {
+                    if draft.categoryID.isEmpty { Text("Choose category").tag("") }
+                    ForEach(model.state?.categories ?? []) { category in Text(category.name).tag(category.id) }
+                }
+                .labelsHidden().frame(width: 170).controlSize(.small)
+            }
+            if let note = draft.note {
+                Text(note).font(.system(size: 10)).foregroundStyle(HearthTheme.coral).fixedSize(horizontal: false, vertical: true)
+            }
+            if !draft.affected.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(isOn: $reclassify) {
+                        Text(draft.changes == 0
+                             ? "\(draft.affected.count) existing transactions already match; nothing to change"
+                             : "Also recategorize \(draft.changes) existing transaction\(draft.changes == 1 ? "" : "s")")
+                            .font(.system(size: 11))
+                    }
+                    .toggleStyle(.checkbox)
+                    .disabled(draft.changes == 0)
+                    ForEach(draft.affected.prefix(3)) { transaction in
+                        HStack(spacing: 8) {
+                            Text(transaction.date).font(.system(size: 10, design: .monospaced)).foregroundStyle(HearthTheme.secondary)
+                            Text(transaction.merchant).font(.system(size: 10)).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text(money(transaction.amount)).font(.system(size: 10, design: .monospaced)).foregroundStyle(HearthTheme.secondary)
+                        }
+                    }
+                    if draft.affected.count > 3 {
+                        Text("and \(draft.affected.count - 3) more").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary)
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                Text("Future imports match this rule too.").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary)
+                Spacer()
+                Button("Cancel") { teach = nil }.buttonStyle(HearthButtonStyle())
+                Button("Create rule") { createRule(draft) }.buttonStyle(HearthButtonStyle(prominent: true))
+                    .disabled(draft.categoryID.isEmpty)
+            }
+        }
+        .padding(.horizontal, 32).padding(.vertical, 14)
+        .background(HearthTheme.mint.opacity(0.35))
+    }
+
+    private func createRule(_ draft: TeachDraft) {
+        guard !draft.categoryID.isEmpty else { return }
+        guard let category = model.state?.categories.first(where: { $0.id == draft.categoryID }) else { return }
+        var changed = 0
+        let includeExisting = reclassify && draft.changes > 0
+        model.mutate(label: "Taught Hearth: “\(draft.phrase)” → \(category.name)") { state in
+            changed = RuleTeaching.apply(phrase: draft.phrase, categoryID: draft.categoryID, reclassifyExisting: includeExisting, in: &state)
+        }
+        guard model.error == nil else { return }
+        teach = nil
+        let rows = includeExisting
+            ? " \(changed) existing transaction\(changed == 1 ? "" : "s") recategorized."
+            : ""
+        model.notice = "Rule saved: any description containing “\(draft.phrase)” is \(category.name).\(rows) Future imports match automatically. ⌘Z undoes it."
+    }
+
+    private func money(_ value: Decimal) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: value as NSDecimalNumber) ?? "\(value)"
     }
 
     // MARK: Panel
@@ -250,6 +353,23 @@ struct AskBar: View {
     private func send() {
         let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, let state = model.state else { return }
+        // A sentence that describes a rule is taught, not sent to a model. This is
+        // deterministic, so it works with Maple closed and cannot invent a category.
+        switch RuleTeaching.parse(question, in: state) {
+        case .rule(let proposal):
+            draft = ""
+            reclassify = true
+            teach = TeachDraft(proposal: proposal)
+            return
+        case .unknownCategory(let name):
+            draft = ""
+            let phrase = RuleTeaching.phrase(in: question)
+            reclassify = !phrase.isEmpty
+            teach = TeachDraft(phrase: phrase, sentence: question, categoryID: "", affected: [], alreadyCorrect: 0, note: "No category is called “\(name)”. Choose the one this rule should use.", categoryMissing: true)
+            return
+        case .notARule:
+            break
+        }
         guard ask.isReady else { setup = true; return }
         draft = ""
         hidden = false
@@ -429,4 +549,31 @@ struct PrivateAICard: View {
             }
         }
     }
+}
+
+
+/// The rule being confirmed, kept in view state so nothing is written until the
+/// user presses Create rule.
+private struct TeachDraft: Equatable {
+    var phrase: String
+    var sentence: String
+    var categoryID: String
+    var affected: [Transaction]
+    var alreadyCorrect: Int
+    var note: String?
+    var categoryMissing: Bool
+
+    init(proposal: RuleProposal) {
+        phrase = proposal.phrase; sentence = proposal.sentence; categoryID = proposal.categoryID
+        affected = proposal.affected; alreadyCorrect = proposal.alreadyCorrect
+        note = proposal.note; categoryMissing = false
+    }
+
+    init(phrase: String, sentence: String, categoryID: String, affected: [Transaction], alreadyCorrect: Int, note: String?, categoryMissing: Bool) {
+        self.phrase = phrase; self.sentence = sentence; self.categoryID = categoryID
+        self.affected = affected; self.alreadyCorrect = alreadyCorrect
+        self.note = note; self.categoryMissing = categoryMissing
+    }
+
+    var changes: Int { max(0, affected.count - alreadyCorrect) }
 }
