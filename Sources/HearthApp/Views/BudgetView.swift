@@ -8,6 +8,7 @@ struct BudgetView: View {
     @State private var proposal = false
     @State private var editBudget = false
     @State private var detailCategory: FinanceCore.Category?
+    @State private var detailMonth = String(hearthToday().prefix(7))
     var body: some View {
         if let state = model.state {
             let overview = FinanceEngine.overview(state, month: month)
@@ -19,13 +20,21 @@ struct BudgetView: View {
                         Spacer()
                         Button { proposal = true } label: { Label("Build from my spending", systemImage: "sparkles") }.buttonStyle(HearthButtonStyle(prominent: true))
                     }
-                    HStack { Button { changeMonth(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain); Text(hearthMonthLabel(month)).font(.system(size: 16, weight: .medium)).frame(width: 170); Button { changeMonth(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain); Spacer(); Button("Edit monthly plan") { editBudget = true }.buttonStyle(HearthButtonStyle()) }
+                    HStack { Button { changeMonth(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).help("Previous month"); Text(hearthMonthLabel(month)).font(.system(size: 16, weight: .medium)).frame(width: 170, alignment: .leading); Button { changeMonth(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).help("Next month"); if month != String(hearthToday().prefix(7)) { Button("This month") { month = String(hearthToday().prefix(7)) }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(HearthTheme.forest) }; Spacer(); Button("Edit monthly plan") { editBudget = true }.buttonStyle(HearthButtonStyle()) }
+                    if overview.spending == 0, let latest = latestMonthWithSpending(state) {
+                        Button { month = latest } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: "info.circle").font(.system(size: 11))
+                                Text(overview.incomeKnown ? "No expenses recorded in \(hearthMonthLabel(month)) yet. Show \(hearthMonthLabel(latest))." : "No transactions recorded in \(hearthMonthLabel(month)) yet. Show \(hearthMonthLabel(latest)).").font(.system(size: 11))
+                            }.foregroundStyle(HearthTheme.secondary)
+                        }.buttonStyle(.plain).help("Jump to the most recent month with spending")
+                    }
                     HStack(spacing: 18) {
                         budgetMetric("TAKE-HOME INCOME", amount: overview.incomeKnown ? overview.income : nil, note: overview.incomeKnown ? "Recorded this month" : "Add income to complete your plan", color: HearthTheme.forest)
                         budgetMetric("SPENDING", amount: overview.spending, note: "Transfers and card payments excluded", color: HearthTheme.ink)
                         budgetMetric("PLAN REMAINING", amount: overview.budgetRemaining, note: "Of \(hearthMoney(overview.budgetTotal)) planned", color: overview.budgetRemaining >= 0 ? HearthTheme.forest : HearthTheme.coral)
                     }
-                    BudgetOverspendCard(month: month, onSelect: { detailCategory = $0 })
+                    BudgetOverspendCard(month: month, onSelect: { category, cardMonth in detailMonth = cardMonth; detailCategory = category })
                     HearthCard {
                         VStack(alignment: .leading, spacing: 23) {
                             HStack { SectionHeading(title: "Monthly plan", subtitle: "Planned and spent by category"); Spacer(); Pill(text: "No rollover", icon: "calendar") }
@@ -33,6 +42,21 @@ struct BudgetView: View {
                             else {
                                 HStack { Text("CATEGORY").frame(maxWidth: .infinity, alignment: .leading); Text("SPENT").frame(width: 90, alignment: .trailing); Text("PLANNED").frame(width: 90, alignment: .trailing); Text("REMAINING").frame(width: 100, alignment: .trailing) }.font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HearthTheme.secondary)
                                 ForEach(lines.sorted { $0.planned > $1.planned }) { line in budgetRow(line, state: state) }
+                                let unplanned = state.categories.filter { category in
+                                    !lines.contains { $0.categoryID == category.id } && FinanceEngine.categorySpending(state, categoryID: category.id, month: month) > 0
+                                }
+                                if !unplanned.isEmpty {
+                                    Divider().padding(.vertical, 4)
+                                    HStack { Text("SPENT WITHOUT A PLAN").frame(maxWidth: .infinity, alignment: .leading); Text("SPENT").frame(width: 90, alignment: .trailing) }.font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HearthTheme.secondary)
+                                    ForEach(unplanned) { category in
+                                        let spent = FinanceEngine.categorySpending(state, categoryID: category.id, month: month)
+                                        HStack(spacing: 15) {
+                                            Image(systemName: category.icon).font(.system(size: 13)).frame(width: 37, height: 37).background(HearthTheme.raised, in: RoundedRectangle(cornerRadius: 11))
+                                            VStack(alignment: .leading, spacing: 5) { Text(category.name).font(.system(size: 13, weight: .medium)); Text("No plan this month").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) }.frame(maxWidth: .infinity, alignment: .leading)
+                                            AmountText(amount: spent, size: 13).frame(width: 90, alignment: .trailing)
+                                        }.padding(.vertical, 2).contentShape(Rectangle()).onTapGesture { detailMonth = month; detailCategory = category }.help("View the transactions and set a plan for this category")
+                                    }
+                                }
                             }
                         }
                     }
@@ -58,10 +82,15 @@ struct BudgetView: View {
                         }.frame(width: 295)
                     }
                 }.padding(32)
-            }.sheet(item: $detailCategory) { BudgetCategoryDetail(category: $0, month: month) }.sheet(isPresented: $proposal) { BudgetEditor(month: month, useProposal: true) }.sheet(isPresented: $editBudget) { BudgetEditor(month: month, useProposal: false) }
+            }.sheet(item: $detailCategory) { BudgetCategoryDetail(category: $0, month: $detailMonth) }.sheet(isPresented: $proposal) { BudgetEditor(month: month, useProposal: true) }.sheet(isPresented: $editBudget) { BudgetEditor(month: month, useProposal: false) }
         }
     }
     private func changeMonth(_ offset: Int) { month = String(FinanceDate.addingMonths(offset, to: month + "-01").prefix(7)) }
+    /// The newest month at or before now that actually has posted spending.
+    private func latestMonthWithSpending(_ state: FinanceState) -> String? {
+        let months = Set(state.transactions.filter { $0.kind == .expense && $0.status == .posted }.map { String($0.date.prefix(7)) })
+        return months.filter { $0 <= String(hearthToday().prefix(7)) }.max()
+    }
     private func budgetMetric(_ label: String, amount: Decimal?, note: String, color: Color) -> some View {
         HearthCard { VStack(alignment: .leading, spacing: 12) { Eyebrow(text: label); if let amount { AmountText(amount: amount, size: 30, weight: .medium).foregroundStyle(color) } else { Text("Not yet known").font(.system(size: 24, weight: .medium)).foregroundStyle(HearthTheme.secondary) }; Text(note).font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) } }
     }
@@ -83,13 +112,13 @@ struct BudgetView: View {
                 AmountText(amount: line.planned - spent, size: 13).foregroundStyle(spent > line.planned ? HearthTheme.coral : HearthTheme.forest).frame(width: 100, alignment: .trailing)
             }
             Divider().overlay(HearthTheme.line.opacity(0.5))
-        }.contentShape(Rectangle()).onTapGesture { detailCategory = cat }.help("View the transactions behind this category")
+        }.contentShape(Rectangle()).onTapGesture { detailMonth = month; detailCategory = cat }.help("View the transactions behind this category")
     }
 }
 
 struct BudgetOverspendCard: View {
     let month: String
-    var onSelect: (FinanceCore.Category) -> Void
+    var onSelect: (FinanceCore.Category, String) -> Void
     @EnvironmentObject var model: AppModel
     private var previousMonth: String { String(FinanceDate.addingMonths(-1, to: month + "-01").prefix(7)) }
     var body: some View {
@@ -111,7 +140,7 @@ struct BudgetOverspendCard: View {
                             Pill(text: "\(rows.count) categories over", icon: "exclamationmark.triangle")
                         }
                         ForEach(rows.prefix(4), id: \.category.id) { row in
-                            Button { onSelect(row.category) } label: {
+                            Button { onSelect(row.category, previousMonth) } label: {
                                 HStack(spacing: 14) {
                                     Image(systemName: row.category.icon).font(.system(size: 13)).frame(width: 32, height: 32).background(HearthTheme.raised, in: RoundedRectangle(cornerRadius: 10))
                                     VStack(alignment: .leading, spacing: 6) {

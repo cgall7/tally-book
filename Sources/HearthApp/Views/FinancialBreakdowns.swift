@@ -37,17 +37,22 @@ struct BudgetItemDraft: Identifiable, Equatable {
 
 struct BudgetCategoryDetail: View {
     let category: FinanceCore.Category
-    let month: String
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
+    @Binding var month: String
     @State private var drafts: [BudgetItemDraft] = []
+    @State private var loadedDrafts: [BudgetItemDraft] = []
     @State private var plannedRevision = -1
-    @State private var loaded = false
+    @State private var loadedMonth = ""
     @State private var environmentID = ""
+    @State private var queuedMonth: String?
+    @State private var confirmSwitch = false
+    /// What this category owes on the transaction, honouring splits.
     private func portion(_ transaction: Transaction) -> Decimal {
         if !transaction.splits.isEmpty { return transaction.splits.filter{$0.categoryID==category.id}.reduce(Decimal(0)){$0+$1.amount} }
         return transaction.categoryID==category.id ? transaction.amount:0
     }
+    private var dirty: Bool { drafts != loadedDrafts }
     private var draftTotal: Decimal { drafts.reduce(Decimal(0)) { $0 + (hearthDecimal($1.amount) ?? 0) } }
     private var namedDrafts: [BudgetItemDraft] { drafts.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (hearthDecimal($0.amount) ?? 0) != 0 } }
     /// A row is fine either way: a row with a name needs a valid amount, an unnamed row must be empty.
@@ -59,54 +64,129 @@ struct BudgetCategoryDetail: View {
         }
     }
     var body: some View {
-        VStack(alignment:.leading,spacing:20){
-            HStack{VStack(alignment:.leading,spacing:6){Text(category.name).font(.system(size:25,weight:.medium));Text(hearthMonthLabel(month)).font(.system(size:12)).foregroundStyle(HearthTheme.secondary)};Spacer();Button{dismiss()}label:{Image(systemName:"xmark")}.buttonStyle(.plain)}
-            if let state=model.state{
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(category.name).font(.system(size: 25, weight: .medium))
+                    Text("Plan and transactions for this category").font(.system(size: 12)).foregroundStyle(HearthTheme.secondary)
+                }
+                Spacer()
+                Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
+            }
+            HStack(spacing: 10) {
+                Button { switchMonth(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).help("Previous month")
+                Text(hearthMonthLabel(month)).font(.system(size: 15, weight: .medium)).frame(width: 150, alignment: .leading)
+                Button { switchMonth(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).help("Next month")
+                if month != String(hearthToday().prefix(7)) {
+                    Button("This month") { goTo(String(hearthToday().prefix(7))) }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(HearthTheme.forest).padding(.leading, 6)
+                }
+                Spacer()
+            }.padding(.top, 16)
+            if let state = model.state {
                 let line = state.budgets.first { $0.month == month && $0.categoryID == category.id }
                 let spent = FinanceEngine.categorySpending(state, categoryID: category.id, month: month)
+                Divider().padding(.vertical, 16)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        VStack(alignment: .leading, spacing: 13) {
-                            HStack { Text("LINE ITEMS").font(.system(size:9,weight:.semibold)).tracking(1).foregroundStyle(HearthTheme.secondary); Spacer(); Text("\(drafts.count) line \(drafts.count == 1 ? "item":"items")").font(.system(size:10)).foregroundStyle(HearthTheme.secondary) }
-                            Text("Name each commitment. The category total is the sum of these lines, so editing an amount changes the plan.").font(.system(size:11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
-                            VStack(spacing: 8) {
-                                ForEach($drafts) { $draft in
-                                    HStack(spacing: 9) {
-                                        TextField("Line item name", text: $draft.name).textFieldStyle(.plain).font(.system(size:12)).padding(.horizontal, 9).padding(.vertical, 7).background(HearthTheme.raised, in: RoundedRectangle(cornerRadius: 8))
-                                        TextField("0.00", text: $draft.amount).textFieldStyle(.plain).font(.system(size:12)).monospacedDigit().multilineTextAlignment(.trailing).padding(.horizontal, 9).padding(.vertical, 7).background(HearthTheme.raised, in: RoundedRectangle(cornerRadius: 8)).frame(width: 105)
-                                        Button { drafts.removeAll { $0.id == draft.id } } label: { Image(systemName: "minus.circle").font(.system(size:12)) }.buttonStyle(.plain).foregroundStyle(HearthTheme.secondary).help("Remove this line item").disabled(drafts.count <= 1)
-                                    }
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack { Text("LINE ITEMS").font(.system(size:9,weight:.semibold)).tracking(1).foregroundStyle(HearthTheme.secondary); Spacer(); Text("\(drafts.count) line \(drafts.count == 1 ? "item":"items")").font(.system(size:10)).foregroundStyle(HearthTheme.secondary) }
+                        Text("The category total is the sum of these lines. Editing an amount changes the plan.").font(.system(size:11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
+                        VStack(spacing: 8) {
+                            ForEach($drafts) { $draft in
+                                HStack(spacing: 9) {
+                                    TextField("Line item name", text: $draft.name).textFieldStyle(.plain).font(.system(size:12)).padding(.horizontal, 9).padding(.vertical, 7).background(HearthTheme.raised, in: RoundedRectangle(cornerRadius: 8))
+                                    TextField("0.00", text: $draft.amount).textFieldStyle(.plain).font(.system(size:12)).monospacedDigit().multilineTextAlignment(.trailing).padding(.horizontal, 9).padding(.vertical, 7).background(HearthTheme.raised, in: RoundedRectangle(cornerRadius: 8)).frame(width: 105)
+                                    Button { drafts.removeAll { $0.id == draft.id } } label: { Image(systemName: "minus.circle").font(.system(size:12)) }.buttonStyle(.plain).foregroundStyle(HearthTheme.secondary).help("Remove this line item").disabled(drafts.count <= 1)
                                 }
                             }
-                            Button { drafts.append(BudgetItemDraft(id: UUID().uuidString, name: "", amount: "")) } label: { Label("Add line item", systemImage: "plus") }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(HearthTheme.forest)
                         }
-                        Divider()
-                        VStack(alignment: .leading, spacing: 15) {
-                            HStack { Text("PLANNED").frame(maxWidth: .infinity, alignment: .leading); Text("ACTUAL").frame(width: 90, alignment: .trailing) }.font(.system(size:9,weight:.semibold)).tracking(1).foregroundStyle(HearthTheme.secondary)
-                            HStack { Text("This category").font(.system(size:12,weight:.medium)).frame(maxWidth: .infinity, alignment: .leading); AmountText(amount: draftTotal, size: 13).frame(width: 90, alignment: .trailing); AmountText(amount: spent, size: 13).frame(width: 90, alignment: .trailing) }
-                            if line?.planned != nil && line?.planned != draftTotal { Text("Saving moves this category from \(hearthMoney(line?.planned ?? 0, currency: state.currency, decimals: 2)) to \(hearthMoney(draftTotal, currency: state.currency, decimals: 2)).").font(.system(size:10)).foregroundStyle(HearthTheme.coral) }
-                        }
-                        Divider()
-                        VStack(alignment: .leading, spacing: 13) {
-                            Text("POSTED TRANSACTIONS").font(.system(size:9,weight:.semibold)).tracking(1).foregroundStyle(HearthTheme.secondary)
-                            let rows=state.transactions.filter{$0.kind == .expense && $0.status == .posted && String($0.date.prefix(7))==month && portion($0) != 0}.sorted{$0.date>$1.date}
-                            if rows.isEmpty { Text("No posted transactions in this category yet.").font(.system(size:11)).foregroundStyle(HearthTheme.secondary) }
-                            ForEach(rows){transaction in HStack{VStack(alignment:.leading,spacing:4){Text(transaction.merchant).font(.system(size:12,weight:.medium));Text(hearthShortDate(transaction.date)+(transaction.splits.isEmpty ? "":" · Split purchase")).font(.system(size:10)).foregroundStyle(HearthTheme.secondary)};Spacer();Text(hearthMoney(portion(transaction),currency:state.accounts.first{$0.id==transaction.accountID}?.currency ?? state.currency,decimals:2)).font(.system(size:13,weight:.medium)).monospacedDigit()}}
-                        }
+                        Button { drafts.append(BudgetItemDraft(id: UUID().uuidString, name: "", amount: "")) } label: { Label("Add line item", systemImage: "plus") }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(HearthTheme.forest)
+                        HStack { Text("Planned total").font(.system(size:12,weight:.medium)); Spacer(); AmountText(amount: draftTotal, size: 13).frame(width: 105, alignment: .trailing) }
+                        let actual = FinanceEngine.categorySpending(state, categoryID: category.id, month: month)
+                        HStack { Text("Spent").font(.system(size:12,weight:.medium)); Spacer(); AmountText(amount: actual, size: 13).frame(width: 105, alignment: .trailing) }
+                        if line?.planned != nil && line?.planned != draftTotal { Text("Saving moves this category from \(hearthMoney(line?.planned ?? 0, currency: state.currency, decimals: 2)) to \(hearthMoney(draftTotal, currency: state.currency, decimals: 2)).").font(.system(size:10)).foregroundStyle(HearthTheme.coral) }
                     }
-                }.frame(maxHeight: 430)
+                }.frame(maxHeight: 240)
+                Divider().padding(.vertical, 16)
+                transactions(state: state, spent: spent)
             }
-            HStack{
-                Button("Open transactions"){model.selectedPage="Transactions";dismiss()}.buttonStyle(HearthButtonStyle())
+            Spacer(minLength: 12)
+            HStack {
+                Button("Open transactions") { model.selectedPage = "Transactions"; dismiss() }.buttonStyle(HearthButtonStyle())
                 Spacer()
-                Button("Cancel"){dismiss()}.buttonStyle(HearthButtonStyle())
-                Button("Save breakdown"){save()}.buttonStyle(HearthButtonStyle(prominent:true)).disabled(!canSave || !loaded).keyboardShortcut(.defaultAction)
+                Button("Cancel") { dismiss() }.buttonStyle(HearthButtonStyle())
+                Button("Save breakdown") { save() }.buttonStyle(HearthButtonStyle(prominent: true)).disabled(!canSave || loadedMonth != month).keyboardShortcut(.defaultAction)
             }
-        }.padding(28).frame(width:600).background(HearthTheme.canvas).onAppear(perform: load)
+        }
+        .padding(28)
+        .frame(width: 620, height: 660)
+        .background(HearthTheme.canvas)
+        .task(id: month) { load() }
+        .alert("Discard unsaved line items?", isPresented: $confirmSwitch) {
+            Button("Discard changes", role: .destructive) { if let target = queuedMonth { applyMonth(target) }; queuedMonth = nil }
+            Button("Keep editing", role: .cancel) { queuedMonth = nil }
+        } message: {
+            Text("Switching months reloads the line items for that month.")
+        }
     }
+    @ViewBuilder private func transactions(state: FinanceState, spent: Decimal) -> some View {
+        let posted = state.transactions.filter { $0.kind == .expense && $0.status == .posted && String($0.date.prefix(7)) == month && portion($0) != 0 }.sorted { $0.date > $1.date }
+        let pending = state.transactions.filter { $0.kind == .expense && $0.status != .posted && String($0.date.prefix(7)) == month && portion($0) != 0 }.sorted { $0.date > $1.date }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("TRANSACTIONS").font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HearthTheme.secondary)
+                Spacer()
+                Text(posted.isEmpty ? "None" : "\(posted.count) · \(hearthMoney(spent, currency: state.currency, decimals: 2))").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary)
+            }
+            if posted.isEmpty && pending.isEmpty {
+                Text("No transactions in this category for \(hearthMonthLabel(month)).").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary)
+                if let other = nearbyMonthWithSpend(state: state) {
+                    Button("Show \(hearthMonthLabel(other))") { goTo(other) }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(HearthTheme.forest)
+                }
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(posted) { transaction in row(transaction, state: state, pending: false) }
+                        ForEach(pending) { transaction in row(transaction, state: state, pending: true) }
+                    }
+                }.frame(maxHeight: 200)
+                if !pending.isEmpty { Text("Pending transactions are not counted in spending until they post.").font(.system(size: 10)).foregroundStyle(HearthTheme.secondary) }
+            }
+        }
+    }
+    private func row(_ transaction: Transaction, state: FinanceState, pending: Bool) -> some View {
+        let currency = state.accounts.first { $0.id == transaction.accountID }?.currency ?? state.currency
+        return VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(transaction.merchant).font(.system(size: 12, weight: .medium))
+                        if pending { Text("Pending").font(.system(size: 9, weight: .semibold)).foregroundStyle(HearthTheme.secondary).padding(.horizontal, 5).padding(.vertical, 1).background(HearthTheme.raised, in: Capsule()) }
+                    }
+                    Text(hearthShortDate(transaction.date) + (transaction.splits.isEmpty ? "" : " · Split purchase") + " · " + (state.accounts.first { $0.id == transaction.accountID }?.name ?? "")).font(.system(size: 10)).foregroundStyle(HearthTheme.secondary)
+                }
+                Spacer()
+                Text(hearthMoney(portion(transaction), currency: currency, decimals: 2)).font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(pending ? HearthTheme.secondary : HearthTheme.ink)
+            }.padding(.vertical, 8)
+            Divider().overlay(HearthTheme.line.opacity(0.4))
+        }
+    }
+    private func nearbyMonthWithSpend(state: FinanceState) -> String? {
+        for offset in [-1, -2, -3, 1] {
+            let candidate = String(FinanceDate.addingMonths(offset, to: month + "-01").prefix(7))
+            let has = state.transactions.contains { $0.kind == .expense && $0.status == .posted && String($0.date.prefix(7)) == candidate && portion($0) != 0 }
+            if has { return candidate }
+        }
+        return nil
+    }
+    private func switchMonth(_ offset: Int) { goTo(String(FinanceDate.addingMonths(offset, to: month + "-01").prefix(7))) }
+    private func goTo(_ target: String) {
+        guard target != month else { return }
+        if dirty { queuedMonth = target; confirmSwitch = true } else { applyMonth(target) }
+    }
+    private func applyMonth(_ target: String) { month = target; loadedMonth = "" }
     private func load() {
-        guard !loaded, let state = model.state else { return }
-        environmentID = model.activeEnvironment?.id ?? ""
+        guard let state = model.state else { return }
+        environmentID = model.activeEnvironment?.id ?? environmentID
         let line = state.budgets.first { $0.month == month && $0.categoryID == category.id }
         plannedRevision = line?.revision ?? -1
         let items = line?.items ?? []
@@ -116,7 +196,8 @@ struct BudgetCategoryDetail: View {
         } else {
             drafts = items.map { BudgetItemDraft(id: $0.id, name: $0.name, amount: Money.exactString($0.amount)) }
         }
-        loaded = true
+        loadedDrafts = drafts
+        loadedMonth = month
     }
     private func save() {
         guard environmentID == model.activeEnvironment?.id else { model.error = "Reopen this category in its original environment."; return }

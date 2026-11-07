@@ -26,6 +26,8 @@ Use the account’s reconciliation action to compare its calculated balance with
 
 In Budget, choose **Build from my spending**. The proposal explains its observed history and uses completed months. Adjust the category amounts and accept the plan. Missing income is displayed as unknown; it is never inferred from credit-card spending. Add or confirm recurring items in Settings to support the cash forecast.
 
+The month control above the plan moves one month at a time and defaults to the current month; **This month** returns to it. When a month has no imported activity yet, the page offers the most recent month that does. Select any category row to open it: the sheet opens on the month you were viewing, lets you step through months, and lists every posted transaction behind the amount, newest first, with the count and total. Spending in categories that have no plan line appears under **Spent without a plan** and opens the same sheet.
+
 Use Transactions to search, sort, filter, tag, split, edit, or bulk-categorize your history. Saved views belong to the current environment. A credit-card payment is a transfer between your accounts. A refund is negative spending. For a mortgage payment, record principal as a transfer to the mortgage account and interest as an expense.
 
 ## Plan for your family
