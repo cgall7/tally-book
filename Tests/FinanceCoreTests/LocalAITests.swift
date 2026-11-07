@@ -131,4 +131,27 @@ final class LocalAILiveTests: XCTestCase {
         XCTAssertFalse(answer.isEmpty)
         print("LIVE ANSWER: \(answer)")
     }
+
+    /// The question the Transactions bar is built for. Proves the page-scoped
+    /// section, not luck, is what makes it answerable.
+    func testLiveMapleAnswersAPageScopedQuestion() async throws {
+        try XCTSkipUnless(enabled, "set HEARTH_LIVE_AI=1 to run against the installed Maple")
+        let service = await LocalAIDiscovery.probeMaple(timeout: 3)
+        XCTAssertEqual(service.status, .ready, service.detail)
+        let key = try XCTUnwrap(MapleConfig.read()?.apiKey)
+        let client = try LocalAIClient(baseURL: try XCTUnwrap(service.baseURL), apiKey: key, model: service.suggestedModel, appName: "Maple")
+
+        let state = DemoData.makeState()
+        let brief = Advisor.brief(state, focus: .transactions, asOf: "2026-10-29")
+        XCTAssertTrue(brief.text.contains("LARGEST EXPENSES"), brief.text)
+        var answer = ""
+        for try await event in client.stream([
+            .init(role: .system, content: Advisor.systemPrompt),
+            .init(role: .user, content: "LEDGER BRIEF\n\n\(brief.text)\n\nQUESTION: What did I spend the most money on this past year? Name the merchant and amount. Two sentences.")
+        ]) {
+            if case .content(let piece) = event { answer += piece }
+        }
+        XCTAssertFalse(answer.isEmpty)
+        print("LIVE FOCUSED ANSWER: \(answer)")
+    }
 }

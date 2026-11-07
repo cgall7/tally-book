@@ -1,9 +1,11 @@
 # Private AI (Ask)
 
 Hearth can send a read-only summary of your ledger to an AI runtime running
-on the same Mac, and show the answer in the Ask page. This document explains
-exactly what is sent, where it goes, and why this is not the same thing as
-sending your finances to a cloud service.
+on the same Mac, and show the answer right where you asked. There is no
+separate Ask tab: a question bar sits at the bottom of every financial page
+and asks about *that* page. This document explains exactly what is sent, where
+it goes, and why this is not the same thing as sending your finances to a
+cloud service.
 
 ## Why this is HTTP and not MCP
 
@@ -18,6 +20,43 @@ ship an MCP server; it ships an OpenAI-compatible HTTP API on loopback
 (`127.0.0.1:8080/v1`, `/health`, `/v1/models`, `/v1/chat/completions`, SSE
 streaming). So Hearth uses that. "MCP both ways" is not possible as-is; what
 you get instead is MCP inbound and loopback HTTP outbound.
+
+## One bar per page
+
+The bar is wired once, in `RootView`, under the page content:
+
+```swift
+if let focus = AskFocus.page(model.selectedPage) { AskBar(ask: model.ask, focus: focus) }
+```
+
+`AskFocus` (`Sources/FinanceCore/AskFocus.swift`) maps a page to a scope and
+`AdvisorBrief.brief(_:focus:)` adds exactly one extra section to the same
+brief, so the general summary and the page detail never disagree:
+
+| Page | Extra section in the brief |
+| --- | --- |
+| Transactions | largest expenses, top merchants over 12 months, spend by month |
+| Budget | plan vs spent across four months, biggest overruns, line items |
+| Accounts | every balance with its date, reconciliations, stale balances |
+| Portfolio | holdings, market value, cost basis, unrealized, prices older than a month |
+| Goals | funded %, months left, what each goal needs per month |
+| Reports | monthly totals, category totals, net worth history |
+| Overview | none — the plain brief |
+
+The page section is **required**, not optional: it is inserted near the top and
+counted against the ceiling so it survives when recent transactions or goals
+get dropped. It is capped at 6,000 characters, and a cut section ends with
+`- (section truncated to fit)` so the model never mistakes the cut for the end
+of the data.
+
+Each page keeps its own conversation (`AskModel.threads: [AskFocus: AskThread]`),
+so asking about balances on Accounts does not push your transaction questions
+away; only that page's prior turns are sent with a new question. Locking the
+environment clears every thread.
+
+Suggested questions come from the environment's own numbers, not a canned list:
+the largest charge this year, the top merchant, the count of uncategorized
+rows, the account with the oldest balance. They appear when the bar is focused.
 
 ## The loopback rule
 
@@ -44,7 +83,8 @@ Exactly one request per question:
 1. A fixed system prompt (`Advisor.systemPrompt`) that forbids inventing
    numbers and states that the model cannot change anything.
 2. Up to six prior turns of this conversation, so follow-ups work.
-3. The ledger brief (`Sources/FinanceCore/AdvisorBrief.swift`) — deterministic
+3. The ledger brief (`Sources/FinanceCore/AdvisorBrief.swift`), including the
+   page-scoped section — deterministic
    plain text built from the same figures the app displays: household, net
    worth, balances with valuation dates, budget vs actual, recent months,
    spending by category, the 80 most recent transactions (newest first),
@@ -59,8 +99,8 @@ transactions…") always matches what was actually sent.
 
 ## Telling the user Maple needs to be open
 
-The Ask page probes every local runtime it knows about and reports one
-sentence per runtime:
+The bar probes every local runtime it knows about and reports one sentence per
+runtime:
 
 | Provider | Address | How Hearth knows it is ready |
 | --- | --- | --- |
@@ -93,8 +133,8 @@ client.
 ## Verifying it
 
 ```sh
-swift test                                        # includes LocalAITests
-HEARTH_LIVE_AI=1 swift test --filter LocalAILiveTests   # hits the real Maple
+swift test                                              # includes AskFocusTests and LocalAITests
+HEARTH_LIVE_AI=1 swift test --filter LocalAITests       # hits the real Maple
 ```
 
 The live test is opt-in because it needs Maple installed and running.

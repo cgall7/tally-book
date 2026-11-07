@@ -7,7 +7,9 @@ struct RootView: View {
     @State private var newTransaction = false
     @State private var searchCommand = ""
     @State private var environmentPopover = false
-    private let pages = ["Overview", "Transactions", "Budget", "Accounts", "Portfolio", "Ask", "Goals", "Reports", "Settings"]
+    private let workspacePages = ["Overview", "Transactions", "Budget", "Accounts", "Portfolio"]
+    private let planningPages = ["Goals", "Reports"]
+    private var pages: [String] { workspacePages + planningPages + ["Settings"] }
     var body: some View {
         HStack(spacing: 0) {
             sidebar
@@ -23,7 +25,13 @@ struct RootView: View {
                 } else if model.state == nil {
                     EmptyState(icon: "lock", title: "Locked", detail: "Unlock \(model.activeEnvironment?.name ?? "your environment") to see your finances. Everything stays on this Mac.", action: "Unlock environment", perform: { if let id = model.activeEnvironment?.id { model.unlockEnvironment(id: id) } })
                 } else {
-                    pageContent.id(model.activeEnvironment?.id)
+                    VStack(spacing: 0) {
+                        pageContent.id(model.activeEnvironment?.id)
+                        // One question bar, on every page, scoped to that page.
+                        if let focus = AskFocus.page(model.selectedPage) {
+                            AskBar(ask: model.ask, focus: focus)
+                        }
+                    }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).background(HearthTheme.canvas)
         }
@@ -53,9 +61,9 @@ struct RootView: View {
             }.frame(height:34).fixedSize(horizontal:false,vertical:true).padding(.horizontal, 22).padding(.top, 30).padding(.bottom, compact ? 21:29)
             environmentMenu.padding(.horizontal, 14)
             Eyebrow(text: "Your workspace").padding(.horizontal, 25).padding(.top, compact ? 22:30).padding(.bottom, compact ? 8:11)
-            ForEach(Array(pages.prefix(6)), id: \.self) { sidebarRow($0, compact: compact) }
+            ForEach(workspacePages, id: \.self) { sidebarRow($0, compact: compact) }
             Eyebrow(text: "Planning").padding(.horizontal, 25).padding(.top, compact ? 18:26).padding(.bottom, compact ? 8:11)
-            ForEach(["Goals", "Reports"], id: \.self) { sidebarRow($0, compact: compact) }
+            ForEach(planningPages, id: \.self) { sidebarRow($0, compact: compact) }
             Spacer(minLength: compact ? 8:20)
             if model.activeEnvironment?.isDemo == true && !compact {
                 VStack(alignment: .leading, spacing: 7) {
@@ -151,7 +159,6 @@ struct RootView: View {
         case "Portfolio": PortfolioView()
         case "Goals": GoalsView()
         case "Reports": ReportsView()
-        case "Ask": AskView(ask: model.ask)
         case "Settings": SettingsView()
         default: OverviewView()
         }
@@ -168,7 +175,7 @@ struct RootView: View {
         }.padding(20).frame(width: 460).background(HearthTheme.canvas)
     }
     private func icon(_ page: String) -> String {
-        switch page { case "Overview": "square.grid.2x2"; case "Transactions": "arrow.left.arrow.right"; case "Budget": "chart.bar.xaxis"; case "Accounts": "wallet.bifold"; case "Portfolio": "chart.pie"; case "Ask": "text.bubble"; case "Goals": "flag"; case "Reports": "chart.xyaxis.line"; default: "gearshape" }
+        switch page { case "Overview": "square.grid.2x2"; case "Transactions": "arrow.left.arrow.right"; case "Budget": "chart.bar.xaxis"; case "Accounts": "wallet.bifold"; case "Portfolio": "chart.pie"; case "Goals": "flag"; case "Reports": "chart.xyaxis.line"; default: "gearshape" }
     }
 }
 

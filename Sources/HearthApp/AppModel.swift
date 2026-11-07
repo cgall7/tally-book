@@ -88,8 +88,8 @@ import FinanceCore
     }
     private func cancelUnlock(_ id:String){unlockRequests.removeValue(forKey:id);unlockContexts.removeValue(forKey:id)?.invalidate();isBusy = !unlockRequests.isEmpty}
     private func cancelAllUnlocks(){for context in unlockContexts.values{context.invalidate()};unlockContexts.removeAll();unlockRequests.removeAll();isBusy=false}
-    func lockCurrent(){guard let id=activeEnvironment?.id else{return};cancelUnlock(id);stores.removeValue(forKey:id);router.previews=router.previews.filter{$0.value.environmentID != id};state=nil;savedFilters=[];recentChanges=[];agentEnabled=false;agentGrants=[];agentConfiguration=nil;notice=nil}
-    func lockAll(){cancelAllUnlocks();stores.removeAll();router.previews.removeAll();state=nil;savedFilters=[];recentChanges=[];agentEnabled=false;agentGrants=[];agentConfiguration=nil;notice=nil;ask.clear()}
+    func lockCurrent(){guard let id=activeEnvironment?.id else{return};cancelUnlock(id);stores.removeValue(forKey:id);router.previews=router.previews.filter{$0.value.environmentID != id};state=nil;savedFilters=[];recentChanges=[];agentEnabled=false;agentGrants=[];agentConfiguration=nil;notice=nil;ask.clearAll()}
+    func lockAll(){cancelAllUnlocks();stores.removeAll();router.previews.removeAll();state=nil;savedFilters=[];recentChanges=[];agentEnabled=false;agentGrants=[];agentConfiguration=nil;notice=nil;ask.clearAll()}
     func createEnvironment(name:String,demo:Bool){
         error=nil;let name=name.trimmingCharacters(in:.whitespacesAndNewlines);guard !name.isEmpty else{error="Give this environment a name.";return}
         cancelAllUnlocks()

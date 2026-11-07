@@ -3,7 +3,7 @@ import AppKit
 import FinanceCore
 import LocalAI
 
-/// One turn in the Ask panel.
+/// One turn in an Ask panel.
 struct AskMessage: Identifiable, Equatable {
     enum Role: Equatable { case question, answer }
     var id = UUID()
@@ -19,20 +19,26 @@ struct AskMessage: Identifiable, Equatable {
     var disclosure = ""
 }
 
-/// Drives the Ask panel: which local runtime is available, which model it should
-/// use, and the conversation. Nothing here writes to the vault.
+/// One page's conversation. Each page keeps its own, so asking about balances
+/// does not push transaction questions out of view.
+struct AskThread {
+    var messages: [AskMessage] = []
+    var streaming = false
+}
+
+/// Drives Ask: which local runtime is available, which model it should use, and
+/// one conversation per page. Nothing here writes to the vault.
 @MainActor final class AskModel: ObservableObject {
     @Published var services: [LocalAIService] = []
     @Published var checking = false
     @Published var provider: LocalAIProvider = .maple
     @Published var model = ""
     @Published var customAddress = ""
-    @Published var messages: [AskMessage] = []
-    @Published var streaming = false
+    @Published private(set) var threads: [AskFocus: AskThread] = [:]
     @Published var lastChecked: Date?
     @Published var openingApp = false
 
-    private var task: Task<Void, Never>?
+    private var tasks: [AskFocus: Task<Void, Never>] = [:]
     private let defaults = UserDefaults.standard
     private static let providerKey = "hearth.privateAI.provider"
     private static let modelKey = "hearth.privateAI.model"
@@ -81,6 +87,34 @@ struct AskMessage: Identifiable, Equatable {
 
     /// Everything Hearth probed, in a stable order, for the setup panel.
     var detected: [LocalAIService] { services }
+
+    // MARK: Conversation per page
+
+    func messages(_ focus: AskFocus) -> [AskMessage] { threads[focus]?.messages ?? [] }
+
+    func isStreaming(_ focus: AskFocus) -> Bool { threads[focus]?.streaming ?? false }
+
+    /// True when any page is mid-answer, for a quiet global indicator.
+    var anyStreaming: Bool { threads.values.contains { $0.streaming } }
+
+    /// Pages that hold a conversation, for the sidebar count.
+    func hasConversation(_ focus: AskFocus) -> Bool { !messages(focus).isEmpty }
+
+    private func update(_ focus: AskFocus, _ change: (inout AskThread) -> Void) {
+        var thread = threads[focus] ?? AskThread()
+        change(&thread)
+        threads[focus] = thread
+    }
+
+    func clear(_ focus: AskFocus) {
+        stop(focus)
+        threads[focus] = nil
+    }
+
+    func clearAll() {
+        for focus in Array(threads.keys) { stop(focus) }
+        threads = [:]
+    }
 
     // MARK: Discovery
 
@@ -135,116 +169,115 @@ struct AskMessage: Identifiable, Equatable {
 
     // MARK: Asking
 
-    func ask(_ question: String, state: FinanceState, environmentName: String) {
+    func ask(_ question: String, focus: AskFocus, state: FinanceState, environmentName: String) {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let service = readyService, let baseURL = service.baseURL else { return }
         let key = service.provider == .maple ? MapleConfig.read()?.apiKey : nil
         let chosen = selectedModel
 
-        messages.append(AskMessage(role: .question, text: trimmed))
         var answer = AskMessage(role: .answer, isStreaming: true)
         answer.providerName = service.provider.displayName
         answer.modelName = chosen
-        messages.append(answer)
         let answerID = answer.id
+        update(focus) { thread in
+            thread.messages.append(AskMessage(role: .question, text: trimmed))
+            thread.messages.append(answer)
+            thread.streaming = true
+        }
 
         let client: LocalAIClient
         do {
             client = try LocalAIClient(baseURL: baseURL, apiKey: key, model: chosen, appName: service.provider.displayName)
         } catch {
-            finish(answerID, error: error.localizedDescription)
+            finish(focus, answerID, error: error.localizedDescription)
             return
         }
 
-        streaming = true
         let started = Date()
-        task = Task { @MainActor [weak self] in
-            // Building the brief reads the whole ledger, so it runs off the main actor.
-            let brief = await Task.detached(priority: .userInitiated) { Advisor.brief(state, asOf: FinanceDate.today) }.value
-            guard let self else { return }
-            if let index = self.messages.firstIndex(where: { $0.id == answerID }) {
-                self.messages[index].disclosure = brief.disclosure
-            }
+        // Prior turns come from this page's conversation only.
+        let history = messages(focus).dropLast(2).suffix(6).filter { !$0.text.isEmpty }
+        let priorTurns: [LocalAIMessage] = history.map {
+            LocalAIMessage(role: $0.role == .question ? .user : .assistant, content: $0.text)
+        }
 
-            var history: [LocalAIMessage] = [LocalAIMessage(role: .system, content: Advisor.systemPrompt)]
-            for message in self.messages.dropLast(2).suffix(6) where !message.text.isEmpty {
-                history.append(LocalAIMessage(role: message.role == .question ? .user : .assistant, content: message.text))
-            }
-            history.append(LocalAIMessage(role: .user, content: "LEDGER BRIEF for \(environmentName)\n\n\(brief.text)\n\nQUESTION: \(trimmed)"))
+        tasks[focus] = Task { @MainActor [weak self] in
+            // Building the brief reads the whole ledger, so it runs off the main actor.
+            let brief = await Task.detached(priority: .userInitiated) {
+                Advisor.brief(state, focus: focus, asOf: FinanceDate.today)
+            }.value
+            guard let self else { return }
+            self.setDisclosure(focus, answerID, brief.disclosure)
+
+            var messages: [LocalAIMessage] = [LocalAIMessage(role: .system, content: Advisor.systemPrompt)]
+            messages += priorTurns
+            messages.append(LocalAIMessage(role: .user, content: "LEDGER BRIEF for \(environmentName)\n\n\(brief.text)\n\nQUESTION: \(trimmed)"))
 
             do {
-                for try await event in client.stream(history) {
+                for try await event in client.stream(messages) {
                     switch event {
                     case .reasoning(let piece):
-                        self.appendReasoning(answerID, piece)
+                        self.appendReasoning(focus, answerID, piece)
                     case .content(let piece):
-                        self.appendContent(answerID, piece)
+                        self.appendContent(focus, answerID, piece)
                     }
                 }
-                self.finish(answerID, error: nil, seconds: Date().timeIntervalSince(started))
+                self.finish(focus, answerID, error: nil, seconds: Date().timeIntervalSince(started))
             } catch let error as LocalAIError where error == .cancelled {
-                self.finish(answerID, error: nil, seconds: Date().timeIntervalSince(started), stopped: true)
+                self.finish(focus, answerID, error: nil, seconds: Date().timeIntervalSince(started), stopped: true)
             } catch {
-                self.finish(answerID, error: error.localizedDescription, seconds: Date().timeIntervalSince(started))
+                self.finish(focus, answerID, error: error.localizedDescription, seconds: Date().timeIntervalSince(started))
             }
         }
     }
 
-    func stop() {
-        task?.cancel()
-        task = nil
+    func stop(_ focus: AskFocus) {
+        tasks[focus]?.cancel()
+        tasks[focus] = nil
+        update(focus) { $0.streaming = false }
     }
 
-    func clear() {
-        stop()
-        messages = []
+    func stopAll() {
+        for focus in Array(tasks.keys) { stop(focus) }
     }
 
-    private func appendContent(_ id: UUID, _ piece: String) {
-        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
-        messages[index].text += piece
+    private func setDisclosure(_ focus: AskFocus, _ id: UUID, _ text: String) {
+        update(focus) { thread in
+            guard let index = thread.messages.firstIndex(where: { $0.id == id }) else { return }
+            thread.messages[index].disclosure = text
+        }
     }
 
-    private func appendReasoning(_ id: UUID, _ piece: String) {
-        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
-        messages[index].reasoning += piece
+    private func appendContent(_ focus: AskFocus, _ id: UUID, _ piece: String) {
+        update(focus) { thread in
+            guard let index = thread.messages.firstIndex(where: { $0.id == id }) else { return }
+            thread.messages[index].text += piece
+        }
     }
 
-    private func finish(_ id: UUID, error: String?, seconds: Double = 0, stopped: Bool = false) {
-        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
-        messages[index].isStreaming = false
-        messages[index].seconds = seconds
-        if let error { messages[index].error = error }
-        if stopped && messages[index].text.isEmpty { messages[index].text = "Stopped." }
-        streaming = false
-        task = nil
+    private func appendReasoning(_ focus: AskFocus, _ id: UUID, _ piece: String) {
+        update(focus) { thread in
+            guard let index = thread.messages.firstIndex(where: { $0.id == id }) else { return }
+            thread.messages[index].reasoning += piece
+        }
+    }
+
+    private func finish(_ focus: AskFocus, _ id: UUID, error: String?, seconds: Double = 0, stopped: Bool = false) {
+        update(focus) { thread in
+            guard let index = thread.messages.firstIndex(where: { $0.id == id }) else { return }
+            thread.messages[index].isStreaming = false
+            thread.messages[index].seconds = seconds
+            if let error { thread.messages[index].error = error }
+            if stopped && thread.messages[index].text.isEmpty { thread.messages[index].text = "Stopped." }
+            thread.streaming = false
+        }
+        tasks[focus] = nil
     }
 
     // MARK: Suggested questions
 
-    /// Questions built from this environment's own numbers, so the empty state
-    /// asks something Hearth can actually answer from the brief.
-    func suggestions(for state: FinanceState) -> [String] {
-        let month = Advisor.focusMonth(state, asOf: FinanceDate.today)
-        var out: [String] = []
-        let over = state.budgets.filter { $0.month == month }.filter {
-            FinanceEngine.categorySpending(state, categoryID: $0.categoryID, month: month) > $0.planned
-        }
-        if let worst = over.max(by: { a, b in
-            (FinanceEngine.categorySpending(state, categoryID: a.categoryID, month: month) - a.planned) <
-            (FinanceEngine.categorySpending(state, categoryID: b.categoryID, month: month) - b.planned)
-        }) {
-            out.append("Why did \(FinanceEngine.categoryName(worst.categoryID, in: state)) go over budget this month?")
-        }
-        out.append("What changed in my net worth over the past three months?")
-        let uncategorized = state.transactions.filter { $0.kind == .expense && $0.categoryID == nil && $0.splits.isEmpty }
-        if uncategorized.count > 0 {
-            out.append("Which \(uncategorized.count) uncategorized transactions matter most?")
-        }
-        out.append("Where can I cut spending without touching fixed costs?")
-        if !state.goals.isEmpty {
-            out.append("Am I on pace for \(state.goals[0].name.lowercased())?")
-        }
-        return Array(out.prefix(4))
+    /// Questions built from this page and this environment's own numbers, so the
+    /// empty state asks something the brief can actually answer.
+    func suggestions(for state: FinanceState, focus: AskFocus) -> [String] {
+        focus.suggestions(state, asOf: FinanceDate.today)
     }
 }
