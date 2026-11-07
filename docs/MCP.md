@@ -37,7 +37,20 @@ Amounts, quantities, and rates use exact decimal strings. Transaction expenses a
 
 Mutation requests require `idempotency_key`. Retry an uncertain request with exactly the same payload and key. The result is durably recorded with the mutation; changing the payload under the same key is rejected. Authentication and permissions are rechecked before a receipt is returned.
 
-`record_valuation` appends a dated observation to an account already configured for manual valuation. It preserves historical values and does not convert a ledger or portfolio account. Backdated entries advance the account revision without replacing the current value.
+`record_valuation` appends a dated observation to an account already configured for manual valuation. It preserves historical values and does not convert a ledger or portfolio account. Backdated entries advance the account revision without replacing the current value. Pass `source` to record where the number came from — `"Zillow Zestimate"`, `"Appraisal 2026-10"`, `"County record"` — and it is stored with the value; without it the agent's own name is used, so no observation is unattributable.
+
+Property values are the one figure Hearth cannot derive: no statement contains a home's worth. Hearth itself makes no outbound network requests, so an agent that can reach the web does the lookup and writes the result back. A workable exchange:
+
+1. Read the property account with `list_accounts` and keep its `revision`.
+2. Look the address up outside Hearth and take the estimate and its date.
+3. `record_valuation` with `account_id`, `expected_revision`, `value`, `as_of`, and `source`.
+
+```
+{ "account_id": "…", "expected_revision": 3, "value": "612400",
+  "as_of": "2026-11-06", "source": "Zillow Zestimate" }
+```
+
+Every write lands in the change history and can be undone, so a bad estimate is one undo away.
 
 Record edits require `expected_revision`. Category/rule edits use the response envelope's `state_revision` as `expected_state_revision`. Read the current record after a conflict before creating a new mutation. A retry of a completed mutation succeeds even though its original expected revision has since advanced.
 

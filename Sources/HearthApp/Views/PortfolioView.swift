@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import Charts
 import FinanceCore
 
@@ -95,29 +96,85 @@ struct HoldingEditor: View {
     @State private var basis = ""
     @State private var date = Date()
     @State private var environmentID = ""
+    @State private var copiedRequest = false
+    private var isProperty: Bool { assetClass == "Real estate" }
+    /// Property has no ticker or share count, so the symbol is derived from its name.
+    private var propertySymbol: String {
+        let letters = name.uppercased().filter { $0.isLetter || $0.isNumber }
+        return letters.isEmpty ? "PROPERTY" : String(letters.prefix(12))
+    }
     var body: some View {
-        EditorFrame(title: holding == nil ? "New holding" : "Edit holding", subtitle: "Record a dated position and valuation.", saveTitle: "Save holding", canSave: model.state?.accounts.contains(where:{$0.id==accountID && $0.kind.isInvestment && $0.valuationMode == .holdings}) == true && !symbol.isEmpty && !name.isEmpty && (hearthDecimal(quantity) ?? -1) >= 0 && (hearthDecimal(price) ?? -1) >= 0 && (basis.isEmpty || (hearthDecimal(basis) ?? -1) >= 0), cancel: { dismiss() }, save: save) {
+        EditorFrame(title: holding == nil ? (isProperty ? "New property" : "New holding") : (isProperty ? "Edit property" : "Edit holding"), subtitle: isProperty ? "Record what the property is worth on a date." : "Record a dated position and valuation.", saveTitle: isProperty ? "Save property" : "Save holding", canSave: canSave, cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 19) {
-                Field(title: "Investment account") { Picker("Account", selection: $accountID) { Text("Choose an account").tag(""); ForEach(model.state?.accounts.filter { $0.kind.isInvestment && $0.valuationMode == .holdings && !$0.isArchived } ?? []) { Text($0.name).tag($0.id) } }.labelsHidden() }
+                Field(title: isProperty ? "Account" : "Investment account") { Picker("Account", selection: $accountID) { Text("Choose an account").tag(""); ForEach(model.state?.accounts.filter { $0.kind.isInvestment && $0.valuationMode == .holdings && !$0.isArchived } ?? []) { Text($0.name).tag($0.id) } }.labelsHidden() }
                 if accountID.isEmpty { Text("In Accounts, add an investment account valued as Investment cash + holdings. Enter opening cash separately from positions.").font(.system(size:11)).foregroundStyle(HearthTheme.secondary) }
-                HStack(spacing: 15) { Field(title: "Symbol") { TextField("VTI", text: $symbol) }; Field(title: "Asset class") { Picker("Class", selection: $assetClass) { ForEach(["Equity", "Fixed income", "Crypto", "Real estate", "Other"], id: \.self) { Text($0) } }.labelsHidden() } }
-                Field(title: "Name") { TextField("Total stock market", text: $name) }
-                HStack(spacing: 15) { Field(title: "Quantity") { TextField("0", text: $quantity) }; Field(title: "Price per unit") { TextField("0.00", text: $price) } }
-                HStack(spacing: 15) { Field(title: "Total cost basis · optional") { TextField("Unknown", text: $basis) }; Field(title: "Valuation date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() } }
-                if let q = hearthDecimal(quantity), let p = hearthDecimal(price) { HStack { Text("Market value").font(.system(size: 13)); Spacer(); AmountText(amount: q * p, size: 25) }.padding(18).background(HearthTheme.mint.opacity(0.5), in: RoundedRectangle(cornerRadius: 12)) }
-                Text("A new dated snapshot replaces the prior position anchor for this symbol. Investment cash stays separate.").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
+                if isProperty {
+                    Field(title: "Property") { TextField("Street address or name", text: $name) }
+                    HStack(spacing: 15) { Field(title: "Estimated value") { TextField("0.00", text: $price) }; Field(title: "Value as of") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() } }
+                    Field(title: "Purchase price · optional") { TextField("What you paid", text: $basis) }
+                    if let value = hearthDecimal(price) { HStack { Text("Recorded value").font(.system(size: 13)); Spacer(); AmountText(amount: value, size: 25) }.padding(18).background(HearthTheme.mint.opacity(0.5), in: RoundedRectangle(cornerRadius: 12)) }
+                    Text("A home is one dated value, so there is no ticker, share count, or share price. Enter the estimate you trust — a Zestimate, an appraisal, or your own figure — and the date it applies to. Every earlier value stays in history.")
+                        .font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Button { copyValuationRequest() } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: copiedRequest ? "checkmark" : "doc.on.doc").font(.system(size: 10))
+                                Text(copiedRequest ? "Request copied" : "Copy a Zillow request for your agent").font(.system(size: 11, weight: .medium))
+                            }.foregroundStyle(HearthTheme.forest)
+                        }.buttonStyle(.plain).help("Copies a prompt you can paste into an agent connected to Hearth over MCP")
+                        Text("Hearth makes no network requests. An agent you connect over MCP can look the address up and record the figure with its source.")
+                            .font(.system(size: 10)).foregroundStyle(HearthTheme.secondary).lineSpacing(2)
+                    }
+                } else {
+                    HStack(spacing: 15) { Field(title: "Symbol") { TextField("VTI", text: $symbol) }; Field(title: "Asset class") { assetClassPicker } }
+                    Field(title: "Name") { TextField("Total stock market", text: $name) }
+                    HStack(spacing: 15) { Field(title: "Quantity") { TextField("0", text: $quantity) }; Field(title: "Price per unit") { TextField("0.00", text: $price) } }
+                    HStack(spacing: 15) { Field(title: "Total cost basis · optional") { TextField("Unknown", text: $basis) }; Field(title: "Valuation date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() } }
+                    if let q = hearthDecimal(quantity), let p = hearthDecimal(price) { HStack { Text("Market value").font(.system(size: 13)); Spacer(); AmountText(amount: q * p, size: 25) }.padding(18).background(HearthTheme.mint.opacity(0.5), in: RoundedRectangle(cornerRadius: 12)) }
+                    Text("A new dated snapshot replaces the prior position anchor for this symbol. Investment cash stays separate.").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
+                }
             }
         }.onAppear { environmentID=model.activeEnvironment?.id ?? ""; accountID=holding?.accountID ?? model.state?.accounts.first { $0.kind.isInvestment && $0.valuationMode == .holdings && !$0.isArchived }?.id ?? ""; if let h = holding { symbol=h.symbol; name=h.name; assetClass=h.assetClass; quantity=Money.exactString(h.quantity); price=Money.exactString(h.price); basis=h.costBasis.map(Money.exactString) ?? ""; date=hearthDate(h.priceDate) } }
     }
+    private var assetClassPicker: some View {
+        Picker("Class", selection: $assetClass) { ForEach(["Equity", "Fixed income", "Crypto", "Real estate", "Other"], id: \.self) { Text($0) } }.labelsHidden().onChange(of: assetClass) { _, new in
+            if new == "Real estate" { quantity = "1"; if symbol.isEmpty { symbol = propertySymbol } }
+        }
+    }
+    /// Hearth never leaves the Mac, so a Zestimate has to come back through an agent that can browse.
+    /// Hand the user a ready-made request instead of pretending the app can fetch it.
+    private func copyValuationRequest() {
+        let address = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let place = address.isEmpty ? "my property" : address
+        let accountName = model.state?.accounts.first { $0.id == accountID }?.name ?? "the property account"
+        let prompt = """
+        Look up the current Zillow Zestimate for \(place). Then record it in Hearth on the \(accountName) account with record_valuation: pass value, as_of set to the estimate date, and source "Zillow Zestimate". Call list_accounts first to get that account's revision for expected_revision.
+        """
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(prompt, forType: .string)
+        copiedRequest = true
+        Task { try? await Task.sleep(nanoseconds: 2_500_000_000); copiedRequest = false }
+    }
+
+    private var canSave: Bool {
+        guard model.state?.accounts.contains(where: { $0.id == accountID && $0.kind.isInvestment && $0.valuationMode == .holdings }) == true else { return false }
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard (hearthDecimal(price) ?? -1) >= 0 else { return false }
+        guard basis.isEmpty || (hearthDecimal(basis) ?? -1) >= 0 else { return false }
+        return isProperty || !symbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (hearthDecimal(quantity) ?? -1) >= 0
+    }
     private func save() {
         guard environmentID == model.activeEnvironment?.id else { model.error = "Reopen this holding in its original environment."; return }
-        guard let q = hearthDecimal(quantity), let p = hearthDecimal(price) else { return }
-        model.mutate(label: "Updated holding \(symbol)") { state in
+        guard let typed = hearthDecimal(price) else { return }
+        let q = isProperty ? Decimal(1) : (hearthDecimal(quantity) ?? 0)
+        let p = typed
+        let ticker = isProperty ? (holding?.symbol ?? propertySymbol) : symbol.uppercased()
+        model.mutate(label: isProperty ? "Recorded \(name) at \(hearthMoney(p, decimals: 2)) on \(hearthISODate(date))" : "Updated holding \(ticker)") { state in
             if let original = holding {
                 guard let current = FinanceEngine.currentHoldings(state).first(where: { $0.accountID == original.accountID && $0.symbol == original.symbol }), current == original else { throw FinanceError.invalid("This holding changed while you were editing. Reopen it to review the latest version.") }
             }
             guard state.accounts.contains(where:{$0.id==accountID && $0.kind.isInvestment && $0.valuationMode == .holdings}) else{throw FinanceError.invalid("Configure this account as Investment cash + holdings with opening cash only before adding positions.")}
-            var h = Holding(accountID: accountID, symbol: symbol.uppercased(), name: name, assetClass: assetClass, quantity: q, price: p, priceDate: hearthISODate(date), costBasis: hearthDecimal(basis))
+            var h = Holding(accountID: accountID, symbol: ticker, name: name, assetClass: assetClass, quantity: q, price: p, priceDate: hearthISODate(date), costBasis: hearthDecimal(basis))
             h.revision = (state.holdings.filter { $0.accountID == accountID && $0.symbol == h.symbol && $0.snapshotDate == h.snapshotDate }.map(\.revision).max() ?? 0) + 1
             state.holdings.append(h)
             if let i = state.accounts.firstIndex(where: { $0.id == accountID }) { state.accounts[i].valuationMode = .holdings }

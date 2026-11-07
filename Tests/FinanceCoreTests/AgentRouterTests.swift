@@ -358,6 +358,19 @@ final class AgentRouterTests: XCTestCase {
         XCTAssertEqual(store.document.state.valuations.filter { $0.accountID == "home" }.count, 3)
     }
 
+    func testValuationRecordsWhereTheNumberCameFrom() throws {
+        let store = try store(); let router = AgentRouter()
+        try store.mutate(label: "Manual asset") { $0.accounts.append(Account(id: "home", name: "Home", kind: .asset, valuationMode: .manual, manualValue: 100, valuationDate: "2026-01-01")) }
+        let zillow = router.handle(request("record_valuation", arguments: ["account_id": .string("home"), "expected_revision": .number(1), "value": .string("612400"), "as_of": .string("2026-11-06"), "source": .string("Zillow Zestimate"), "idempotency_key": .string("zestimate")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(zillow.success, zillow.error ?? "")
+        XCTAssertEqual(store.document.state.valuations.last?.source, "Zillow Zestimate")
+        XCTAssertEqual(store.document.state.valuations.last?.value, Decimal(612400))
+        // Without a source the agent's own name is used, so nothing is untraceable.
+        let plain = router.handle(request("record_valuation", arguments: ["account_id": .string("home"), "expected_revision": .number(2), "value": .string("600000"), "as_of": .string("2026-09-01"), "idempotency_key": .string("plain")]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(plain.success, plain.error ?? "")
+        XCTAssertEqual(store.document.state.valuations.first { $0.date == "2026-09-01" }?.source, "Agent:agent")
+    }
+
     func testNestedFinancialValuesAreAllExactStrings() throws {
         let house = HousePlan(mortgageRate: Decimal(string: "6.125")!, annualTax: Decimal(string: "1234.56")!, annualInsurance: Decimal(string: "200.17")!, monthlyHOA: Decimal(string: "42.17")!)
         let goal = Goal(name: "House", kind: .house, targetAmount: 250000, targetDate: "2030-10-01", housePlan: house)

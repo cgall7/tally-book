@@ -16,6 +16,8 @@ In Accounts, enter each account’s opening balance and date. The opening balanc
 
 For brokerage accounts, choose **Investment cash + holdings** and enter only the uninvested cash as the opening balance. Import holdings separately. For a house or other manually valued asset, record dated valuations. Do not enter the same asset in two different accounts.
 
+A property is one dated value, not shares. Choose **Real estate** when adding or editing a holding and the form asks only for the address or name, the estimated value, the date that value applies to, and an optional purchase price; ticker, quantity, and price per unit disappear. Hearth keeps every earlier value in history. It also never contacts Zillow, Redfin, or a county record, so a Zestimate has to be brought in from outside: **Copy a Zillow request for your agent** in the property form puts a ready prompt on the clipboard, and an agent connected over MCP records the answer with `record_valuation` and `source: "Zillow Zestimate"`. See [MCP.md](MCP.md).
+
 ## Import and reconcile
 
 Use **Import** or ⌘I. Select the destination account, choose a local CSV, OFX, QFX, or PDF, and review the rows. Adjust column mappings and amount signs when your institution uses different conventions. Correct or exclude uncertain rows; PDF/OCR candidates always need review. Importing the same file again does not create duplicate transactions.

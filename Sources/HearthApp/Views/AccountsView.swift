@@ -68,6 +68,7 @@ struct AccountEditor: View {
     @State private var balance = "0"
     @State private var date = Date()
     @State private var included = true
+    @State private var valueSource = "Manual"
     @State private var environmentID = ""
     private var hasFinancialHistory: Bool {
         guard let account,let state=model.state else{return false}
@@ -86,6 +87,7 @@ struct AccountEditor: View {
                 if hasFinancialHistory { Text("Currency is fixed once an account has financial history. Use a separate account for another currency.").font(.system(size:10)).foregroundStyle(HearthTheme.secondary) }
                 Field(title: "How this account is valued") { Picker("Valuation", selection: $mode) { Text("Opening balance + transactions").tag(ValuationMode.ledger).disabled(!modeAllowed(.ledger)); Text("Dated manual valuation").tag(ValuationMode.manual).disabled(!modeAllowed(.manual)); Text("Investment cash + holdings").tag(ValuationMode.holdings).disabled(!modeAllowed(.holdings)) }.labelsHidden() }
                 HStack(spacing: 16) { Field(title: kind.isLiability ? (isCreditBalance ? "Credit balance (overpaid)" : "Amount owed") : mode == .manual ? "Current valuation" : mode == .holdings ? "Opening investment cash" : "Opening balance") { TextField("0.00", text: $balance) }; Field(title: mode == .manual ? "Valuation date" : "Opening date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() } }
+                if mode == .manual { Field(title: "Where this value came from · optional") { TextField("Zillow Zestimate, appraisal, county record", text: $valueSource) } }
                 if kind.isLiability { Toggle("This account has a credit balance (overpaid)", isOn: $isCreditBalance).font(.system(size: 12)) }
                 Text(kind.isLiability ? "Enter the amount owed as a positive number. Hearth counts debt as a liability and subtracts it from net worth." : mode == .holdings ? "Enter cash only. Your holdings are valued separately and added once." : "The opening balance is the starting point before later transactions. Choose the date carefully when importing history.").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
                 Toggle("Include in net worth", isOn: $included).font(.system(size: 12))
@@ -93,7 +95,7 @@ struct AccountEditor: View {
         }.onAppear {
             environmentID = model.activeEnvironment?.id ?? ""
             currency = model.state?.currency ?? "USD"
-            if let a = account { name=a.name; institution=a.institution; owner=a.owner; currency=a.currency; kind=a.kind; mode=a.valuationMode; balance=Money.exactString(a.valuationMode == .manual ? a.manualValue ?? a.openingBalance : a.openingBalance); date=hearthDate(a.valuationMode == .manual ? a.valuationDate ?? a.openingDate : a.openingDate); included=a.includedInNetWorth; if a.kind.isLiability, let stored = hearthDecimal(balance) { isCreditBalance = stored > 0; balance = Money.exactString(abs(stored)) } }
+            if let a = account { valueSource = model.state?.valuations.last { $0.accountID == a.id }?.source ?? "Manual"; name=a.name; institution=a.institution; owner=a.owner; currency=a.currency; kind=a.kind; mode=a.valuationMode; balance=Money.exactString(a.valuationMode == .manual ? a.manualValue ?? a.openingBalance : a.openingBalance); date=hearthDate(a.valuationMode == .manual ? a.valuationDate ?? a.openingDate : a.openingDate); included=a.includedInNetWorth; if a.kind.isLiability, let stored = hearthDecimal(balance) { isCreditBalance = stored > 0; balance = Money.exactString(abs(stored)) } }
         }
     }
     private func save() {
@@ -106,7 +108,7 @@ struct AccountEditor: View {
             }
             var a = account ?? Account(name: name)
             a.name=name; a.institution=institution; a.owner=owner; a.kind=kind; a.currency=currency.uppercased(); a.valuationMode=mode; a.includedInNetWorth=included; a.revision += 1
-            if mode == .manual { a.manualValue=value; a.valuationDate=hearthISODate(date); state.valuations.append(AccountValuation(accountID: a.id, date: hearthISODate(date), value: value)) }
+            if mode == .manual { a.manualValue=value; a.valuationDate=hearthISODate(date); state.valuations.append(AccountValuation(accountID: a.id, date: hearthISODate(date), value: value, source: String(valueSource.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)).isEmpty ? "Manual" : String(valueSource.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)))) }
             else { a.openingBalance=value; a.openingDate=hearthISODate(date) }
             if let i = state.accounts.firstIndex(where: { $0.id == a.id }) { state.accounts[i]=a } else { state.accounts.append(a) }
             for i in state.reconciliations.indices where state.reconciliations[i].accountID == a.id { state.reconciliations[i].isStale = true }

@@ -73,9 +73,9 @@ struct BudgetCategoryDetail: View {
                 Spacer()
                 Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button { switchMonth(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).help("Previous month")
-                Text(hearthMonthLabel(month)).font(.system(size: 15, weight: .medium)).frame(width: 150, alignment: .leading)
+                Text(hearthMonthLabel(month)).font(.system(size: 15, weight: .medium)).frame(width: 120)
                 Button { switchMonth(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).help("Next month")
                 if month != String(hearthToday().prefix(7)) {
                     Button("This month") { goTo(String(hearthToday().prefix(7))) }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(HearthTheme.forest).padding(.leading, 6)

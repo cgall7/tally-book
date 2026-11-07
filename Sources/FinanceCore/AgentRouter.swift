@@ -334,6 +334,7 @@ public final class AgentRouter {
                         try writeScope("valuations");let id=try text("account_id");try canAccess(id);guard let a=state.accounts.first(where:{$0.id==id})else{throw VaultError.message("RECORD_NOT_FOUND")};try version(a.revision)
                         guard a.valuationMode == .manual else{throw VaultError.message("MANUAL_MODE_REQUIRED: Configure this account for manual valuation in Hearth first.")}
                         let amount=try decimal("value"),day=try text("as_of")
+                        let source=(args["source"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap{$0.isEmpty ? nil : $0} ?? actor
                         guard FinanceDate.date(day) != nil else{throw VaultError.message("INVALID_ARGUMENT: as_of must be a valid date.")}
                         operation={s in
                             guard let i=s.accounts.firstIndex(where:{$0.id==id})else{throw VaultError.message("RECORD_NOT_FOUND")}
@@ -341,7 +342,7 @@ public final class AgentRouter {
                             if let previous=a.manualValue,let date=a.valuationDate,!s.valuations.contains(where:{$0.accountID==id && $0.date==date && $0.value==previous}) {
                                 s.valuations.append(AccountValuation(accountID:id,date:date,value:previous,source:"Previous manual value"))
                             }
-                            s.valuations.append(AccountValuation(accountID:id,date:day,value:amount,source:actor))
+                            s.valuations.append(AccountValuation(accountID:id,date:day,value:amount,source:String(source.prefix(80))))
                             let latestDate=s.valuations.filter{$0.accountID==id}.map(\.date).max()
                             if latestDate==day {s.accounts[i].manualValue=amount;s.accounts[i].valuationDate=day}
                             // Backdated observations still advance optimistic concurrency for this account.
