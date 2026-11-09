@@ -3,6 +3,7 @@ import AppKit
 import LocalAuthentication
 import UniformTypeIdentifiers
 import FinanceCore
+import BankBridge
 
 @MainActor final class AppModel:ObservableObject {
     @Published var environments:[EnvironmentInfo] = []
@@ -26,6 +27,10 @@ import FinanceCore
     /// never written through `mutate`: a receipt is not financial state.
     @Published var egress:[EgressRecord] = []
     @Published var connectionSeen:[String:StatementObservation] = [:]
+    /// The opt-in SimpleFIN bridge record, read from its own protected file so
+    /// the credential never enters the vault document or a backup.
+    @Published var bridge:BridgeSettings?
+    @Published var bridgeBusy=false
     /// The folder statements are dropped into, per environment.
     @Published var inboxPath:String?
     @Published var inboxSummary:String?
@@ -165,11 +170,12 @@ import FinanceCore
         guard let store=currentStore else{return}
         do{egress=try store.appendEgress(record)}catch{self.error=error.localizedDescription}
     }
-    func refresh(){egress=currentStore?.document.egress ?? [];connectionSeen=currentStore?.document.connectionSeen ?? [:];state=currentStore?.document.state;savedFilters=currentStore?.document.savedFilters ?? [];recentChanges=currentStore?.document.history.reversed().map{$0} ?? [];agentEnabled=currentStore?.document.grants.contains{!$0.isRevoked} ?? false;agentGrants=currentStore?.document.grants ?? [];inboxPath=activeEnvironment.flatMap{UserDefaults.standard.string(forKey:inboxKey($0.id))}}
+    func refresh(){egress=currentStore?.document.egress ?? [];connectionSeen=currentStore?.document.connectionSeen ?? [:];bridge=activeEnvironment.flatMap{bridgeStore.read($0.id)};state=currentStore?.document.state;savedFilters=currentStore?.document.savedFilters ?? [];recentChanges=currentStore?.document.history.reversed().map{$0} ?? [];agentEnabled=currentStore?.document.grants.contains{!$0.isRevoked} ?? false;agentGrants=currentStore?.document.grants ?? [];inboxPath=activeEnvironment.flatMap{UserDefaults.standard.string(forKey:inboxKey($0.id))}}
     private func vaultURL(_ id:String)->URL{root.appendingPathComponent("Environments",isDirectory:true).appendingPathComponent(id,isDirectory:true).appendingPathComponent("vault.db")}
-    func handleAgent(_ request:BrokerRequest)->BrokerResponse{
+    func handleAgent(_ request:BrokerRequest) async -> BrokerResponse{
         guard let env=registry.environments.first(where:{$0.id==request.environmentID && !$0.archived})else{return BrokerResponse(success:false,error:"ACCESS_DENIED")}
         guard let store=stores[env.id]else{return BrokerResponse(success:false,error:"ENVIRONMENT_LOCKED",environmentID:env.id)}
+        if request.tool.hasPrefix("bridge_"){return await handleBridge(request,store:store,env:env)}
         let previousRevision=store.document.revision
         let response=router.handle(request,store:store,environmentName:env.name)
         if response.success,store.document.revision != previousRevision,activeEnvironment?.id==env.id{refresh()}
@@ -326,4 +332,166 @@ import FinanceCore
         do{try store.recordSeen(StatementObservation(connectionID:connection.id,fileName:file.lastPathComponent,outcome:outcome))}
         catch{failures.append("\(file.lastPathComponent): \(error.localizedDescription)")}
     }
+    // MARK: - SimpleFIN bridge (opt-in)
+
+    private var bridgeStore:BridgeSettingsStore{BridgeSettingsStore(directory:root.appendingPathComponent("Bridges",isDirectory:true))}
+
+    /// Turns the connector on. Two requests happen here and both are receipted:
+    /// redeeming the setup token, then reading the account list so you can say
+    /// where each one goes. No transactions are imported until you press sync.
+    func enableBridge(setupToken:String) async {
+        error=nil
+        guard let env=activeEnvironment,currentStore != nil else{error="Unlock this environment first.";return}
+        let token=setupToken.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !token.isEmpty else{error="Paste the setup token SimpleFIN gave you.";return}
+        guard let state else{return}
+        bridgeBusy=true;defer{bridgeBusy=false}
+        let started=Date()
+        do{
+            let accessURL=try await SimpleFINClient.claim(setupToken:token)
+            guard let access=SimpleFINAccess(accessURL:accessURL) else{throw SimpleFINError.credentialsMissing}
+            logBridge(action:"Link a SimpleFIN bridge", request:"POST https://bridge.simplefin.org/simplefin/create · setup token (not recorded)", response:"Access to \(SimpleFINPolicy.label(for:accessURL)) confirmed", started:started)
+            let client=SimpleFINClient(access:access)
+            let start=Self.bridgeDefaultStart
+            let payload=try await client.accounts(startDate:start,pending:false)
+            logBridge(action:"Read the account list from the bridge", request:client.requestDescription(startDate:start), response:"\(payload.accounts.count) accounts", started:Date())
+            var settings=BridgeSettings(enabled:true,accessURL:accessURL.absoluteString,linkedAt:FinanceDate.timestamp())
+            settings.accounts=payload.accounts.map{account in
+                BridgeAccountLink(id:account.id,name:account.name,organization:account.org?.name ?? "",currency:account.currency ?? state.currency,balance:account.balance ?? "",accountID:Self.suggestedAccount(for:account,in:state))
+            }
+            try bridgeStore.write(settings,for:env.id)
+            bridge=settings
+            notice=payload.accounts.isEmpty ? "The bridge is linked but reports no accounts yet." : "SimpleFIN is on. Choose where each of the \(payload.accounts.count) accounts imports, then sync."
+        }catch{
+            logBridge(action:"Link a SimpleFIN bridge", request:"POST https://bridge.simplefin.org/simplefin/create · setup token (not recorded)", response:"", outcome:"failed", detail:error.localizedDescription, started:started)
+            self.error=error.localizedDescription
+        }
+    }
+
+    /// Reads statements from the bridge and imports them through the ordinary
+    /// preview, review, and commit path, so provenance and deduplication are the
+    /// same as for a downloaded file.
+    @discardableResult
+    func syncBridge() async -> BridgeSyncResult? {
+        error=nil
+        guard let env=activeEnvironment,let store=currentStore else{error="Unlock this environment first.";return nil}
+        guard var settings=bridgeStore.read(env.id),settings.enabled,let access=settings.access else{error="SimpleFIN is not turned on for this environment.";return nil}
+        guard !settings.linkedAccounts.isEmpty else{error="Choose a Hearth account for at least one SimpleFIN account first.";return nil}
+        bridgeBusy=true;defer{bridgeBusy=false}
+        let start=Self.bridgeStartDate(settings)
+        let end=FinanceDate.today
+        let client=SimpleFINClient(access:access)
+        let started=Date()
+        do{
+            let payload=try await client.accounts(startDate:start,pending:false)
+            logBridge(action:"Read statements from the SimpleFIN bridge", request:client.requestDescription(startDate:start), response:"\(payload.accounts.count) accounts · \(payload.accounts.reduce(0){$0+$1.transactions.count}) transactions", started:started)
+            var result=BridgeSyncResult()
+            for account in payload.accounts {
+                guard let link=settings.link(for:account.id),link.isLinked else{continue}
+                guard !account.transactions.isEmpty else{continue}
+                let text=SimpleFINStatement.ofx(account:account,transactions:account.transactions,startDate:start,endDate:end)
+                let fileName=SimpleFINStatement.fileName(account:account,startDate:start,endDate:end)
+                var preview=try ImportEngine.previewOFX(text:text,fileName:fileName,accountID:link.accountID,environmentID:env.id)
+                preview=ImportEngine.review(preview,in:store.document.state)
+                guard preview.canCommit else{result.needsReview+=1;continue}
+                var commit:ImportCommitResult?
+                try store.mutate(label:"Import "+fileName,attachment:StoredAttachment(fileName:fileName,data:Data(text.utf8))){state in
+                    commit=try ImportEngine.commit(preview,into:&state,environmentID:env.id)
+                }
+                result.accounts+=1
+                result.imported+=commit?.added ?? 0
+                result.updated+=commit?.updated ?? 0
+                result.skipped+=commit?.skipped ?? 0
+            }
+            settings.lastSyncAt=FinanceDate.timestamp();settings.lastError=""
+            for account in payload.accounts {
+                guard let index=settings.accounts.firstIndex(where:{$0.id==account.id}) else{continue}
+                if !account.name.isEmpty{settings.accounts[index].name=account.name}
+                if let balance=account.balance{settings.accounts[index].balance=balance}
+            }
+            try bridgeStore.write(settings,for:env.id)
+            refresh()
+            let parts=[result.imported>0 ? "\(result.imported) new" : nil,result.updated>0 ? "\(result.updated) updated" : nil,result.needsReview>0 ? "\(result.needsReview) need review" : nil].compactMap{$0}
+            notice=parts.isEmpty ? "The bridge had nothing new." : "Synced \(result.accounts) \(result.accounts==1 ? "account" : "accounts") · "+parts.joined(separator:" · ")
+            return result
+        }catch{
+            settings.lastError=error.localizedDescription
+            try? bridgeStore.write(settings,for:env.id)
+            bridge=settings
+            logBridge(action:"Read statements from the SimpleFIN bridge", request:client.requestDescription(startDate:start), response:"", outcome:"failed", detail:error.localizedDescription, started:started)
+            self.error=error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Remembers which Hearth account a bridge account imports into.
+    func linkBridgeAccount(_ bridgeAccountID:String,to accountID:String){
+        guard let env=activeEnvironment,var settings=bridgeStore.read(env.id) else{return}
+        settings.assign(accountID,to:bridgeAccountID)
+        do{try bridgeStore.write(settings,for:env.id);bridge=settings;notice=accountID.isEmpty ? "That bridge account will be skipped." : "Saved where that bridge account imports."}catch{self.error=error.localizedDescription}
+    }
+
+    /// Forgets the credential file. Imported transactions and their provenance stay.
+    func disableBridge(){
+        guard let env=activeEnvironment else{return}
+        do{try bridgeStore.remove(env.id);bridge=nil;notice="SimpleFIN turned off and its credential deleted. Imported transactions are untouched."}catch{self.error=error.localizedDescription}
+    }
+
+    private static var bridgeDefaultStart:String{FinanceDate.string(Date().addingTimeInterval(-90*86_400))}
+
+    /// A sync re-reads a week before the last one, so a transaction that posted
+    /// late still arrives; identity deduplication keeps the repeat harmless.
+    private static func bridgeStartDate(_ settings:BridgeSettings)->String{
+        guard settings.lastSyncAt.count>=10,let last=FinanceDate.date(String(settings.lastSyncAt.prefix(10))),let earlier=FinanceDate.calendar.date(byAdding:.day,value:-7,to:last) else{return bridgeDefaultStart}
+        return FinanceDate.string(earlier)
+    }
+
+    /// Name matching only goes as far as an exact normalized match. Anything
+    /// less certain is left for you to assign, so a sync cannot post one bank's
+    /// transactions into another account.
+    private static func suggestedAccount(for account:SimpleFINPayload.Account,in state:FinanceState)->String{
+        let target=normalized(account.name)
+        guard !target.isEmpty else{return ""}
+        return state.accounts.first{!$0.isArchived && normalized($0.name)==target}?.id ?? ""
+    }
+    private static func normalized(_ value:String)->String{value.lowercased().filter{$0.isLetter||$0.isNumber}}
+
+    private func logBridge(action:String,request:String,response:String="",outcome:String="ok",detail:String="",started:Date){
+        let settings=activeEnvironment.flatMap{bridgeStore.read($0.id)}
+        let record=EgressRecord(destination:settings?.destination ?? "bridge.simplefin.org",provider:"SimpleFIN bridge",model:"read-only token",question:action,request:request,response:response,outcome:outcome,detail:detail,requestBytes:request.utf8.count,seconds:Date().timeIntervalSince(started),sensitiveNumbers:EgressLedger.sensitiveNumberRuns(in:request))
+        appendEgress(record)
+    }
+
+    /// Agent surface for the connector. Reading status is allowed to any grant;
+    /// syncing needs write access to imports and full-environment access.
+    private func handleBridge(_ request:BrokerRequest,store:VaultStore,env:EnvironmentInfo) async -> BrokerResponse{
+        guard store.document.grants.contains(where:{$0.authenticates(request.token)}) else{return BrokerResponse(success:false,error:"ACCESS_DENIED")}
+        switch request.tool {
+        case "bridge_status":
+            let settings=bridgeStore.read(env.id)
+            var fields:[String:JSONValue]=["enabled":.bool(settings?.enabled ?? false),"destination":.string(settings?.destination ?? "bridge.simplefin.org"),"linked_at":.string(settings?.linkedAt ?? ""),"last_sync_at":.string(settings?.lastSyncAt ?? ""),"last_error":.string(settings?.lastError ?? "")]
+            fields["accounts"]=(try? JSONValue.encode(settings?.accounts ?? [])) ?? .array([])
+            return BrokerResponse(success:true,result:.object(["environment_id":.string(env.id),"environment_name":.string(env.name),"data":.object(fields)]),environmentID:env.id)
+        case "sync_bridge":
+            guard let grant=store.document.grants.first(where:{$0.authenticates(request.token)}) else{return BrokerResponse(success:false,error:"ACCESS_DENIED")}
+            guard !grant.readOnly,grant.scopes.contains("imports"),grant.accountIDs.isEmpty else{return BrokerResponse(success:false,error:"READ_ONLY_OR_SCOPE_DENIED")}
+            guard activeEnvironment?.id==env.id else{return BrokerResponse(success:false,error:"ENVIRONMENT_LOCKED")}
+            if request.arguments["dry_run"]?.boolValue==true{
+                let settings=bridgeStore.read(env.id)
+                let data:[String:JSONValue]=["dry_run":.bool(true),"enabled":.bool(settings?.enabled ?? false),"linked_accounts":.number(Decimal(settings?.linkedAccounts.count ?? 0)),"destination":.string(settings?.destination ?? "bridge.simplefin.org")]
+                return BrokerResponse(success:true,result:.object(["environment_id":.string(env.id),"environment_name":.string(env.name),"data":.object(data)]),environmentID:env.id)
+            }
+            let result=await syncBridge()
+            guard let result else{return BrokerResponse(success:false,error:self.error ?? "The bridge sync did not run.")}
+            let data:[String:JSONValue]=["imported":.number(Decimal(result.imported)),"updated":.number(Decimal(result.updated)),"skipped":.number(Decimal(result.skipped)),"needs_review":.number(Decimal(result.needsReview)),"accounts":.number(Decimal(result.accounts)),"state_revision":.number(Decimal(store.document.revision))]
+            return BrokerResponse(success:true,result:.object(["environment_id":.string(env.id),"environment_name":.string(env.name),"data":.object(data)]),environmentID:env.id)
+        default:
+            return BrokerResponse(success:false,error:"UNKNOWN_TOOL")
+        }
+    }
+}
+
+/// What one sync did, for the interface and for the agent's receipt.
+struct BridgeSyncResult {
+    var accounts=0,imported=0,updated=0,skipped=0,needsReview=0
 }

@@ -71,6 +71,7 @@ struct SettingsView: View {
                     }
                 }
                 StatementsCard()
+                BankBridgeCard()
                 PrivateAICard(ask: model.ask)
                 EgressLedgerCard()
                 HearthCard {

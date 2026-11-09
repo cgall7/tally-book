@@ -41,6 +41,8 @@ not a financial change. It never creates an audit entry, bumps the revision, or
 appears in undo. It exists so the app can say a matching file is sitting in the
 folder and still needs you, which is more useful than reporting silence.
 
+If you would rather not download a file at all, the optional [SimpleFIN bridge](SIMPLEFIN.md) fetches read-only transactions and converts them into an OFX statement, so they take the same review, deduplication, and provenance path described above.
+
 ## Duplicates and provenance
 
 Stable institution IDs are used where available. Otherwise a file-content hash plus source row/page keeps repeat imports stable while preserving two separate identical purchases in the same statement. Potential overlaps across different files are warnings, not automatic deletion. Exact pending records can be upgraded to posted records while preserving manual categories, notes, merchant corrections, and transaction type when no explicit new classification is supplied. Exact repeated institution IDs within one file are excluded. Conflicting rows with one institution ID remain selected with a blocking issue: choose the correct row, exclude the conflicts, or export a corrected file. A review checkbox alone cannot resolve an identity conflict. Ambiguous matches to multiple existing records and changed details under a posted institution ID require correcting the existing records or excluding the incoming row.

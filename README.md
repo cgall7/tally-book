@@ -12,11 +12,11 @@ open dist/Hearth.app
 ./scripts/test.sh
 ```
 
-The supplied bundle targets Apple Silicon and is locally signed, not notarized for public distribution. The source can be rebuilt with the available Mac toolchain. No Apple developer membership, bank account integration, Python runtime, Node runtime, or Homebrew installation is required to use the packaged app. The native bundle includes its helper at `Hearth.app/Contents/MacOS/hearth-mcp`.
+The supplied bundle targets Apple Silicon and is locally signed, not notarized for public distribution. Run `./scripts/signing-setup.sh` once before building: it creates a stable self-signed identity so macOS stops asking for your login password to unlock the vault after each rebuild. Without it, `build.sh` falls back to ad-hoc signing and prints a warning. The source can be rebuilt with the available Mac toolchain. No Apple developer membership, bank account integration, Python runtime, Node runtime, or Homebrew installation is required to use the packaged app. The native bundle includes its helper at `Hearth.app/Contents/MacOS/hearth-mcp`.
 
 The default store is `~/Library/Application Support/Hearth`. `HEARTH_DATA_DIR` can select a separate directory for development/tests. Do not point tests at a real store.
 
-Start with [the quick-start walkthrough](docs/QUICKSTART.md), [import format notes](docs/IMPORTS.md), and [agent setup](docs/MCP.md).
+Start with [the quick-start walkthrough](docs/QUICKSTART.md), [import format notes](docs/IMPORTS.md), [agent setup](docs/MCP.md), and [the optional SimpleFIN bridge](docs/SIMPLEFIN.md).
 
 ## First use
 
@@ -46,7 +46,7 @@ Separate vaults protect against accidental mixing and enforce app/agent permissi
 
 ## Scope and evidence
 
-Hearth has no required backend, telemetry, cloud AI, or live quote feed. Valuations can be imported or entered manually with dates. Universal PDF parsing, bank synchronization, tax filing, trading, multi-device sync, and cross-environment consolidation are outside this release.
+Hearth has no required backend, telemetry, cloud AI, or live quote feed. Valuations can be imported or entered manually with dates. Universal PDF parsing, direct bank-login synchronization, tax filing, trading, multi-device sync, and cross-environment consolidation are outside this release. The one optional exception is the read-only [SimpleFIN bridge](docs/SIMPLEFIN.md): it is off until you paste a setup token, talks only to `*.simplefin.org`, and every request it makes appears in the egress ledger.
 
 Reporting currency is USD; foreign account valuations use dated stored exchange rates. Cross-currency transfers are rejected. Budget income comes from recorded transactions; confirmed recurring plans support forecasts.
 

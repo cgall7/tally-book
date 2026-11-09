@@ -9,7 +9,7 @@ cloud service.
 
 ## Why this is HTTP and not MCP
 
-Hearth is already an MCP **server**: it exposes 35 tools over
+Hearth is already an MCP **server**: it exposes its tools over
 `~/Library/Application Support/Hearth/broker.sock`, and the bundled
 `hearth-mcp` binary adapts that socket to stdio for any MCP client. So the
 direction *some other app → Hearth* is already MCP, and works today.
@@ -65,7 +65,7 @@ rows, the account with the oldest balance. They appear when the bar is focused.
 
 ## The loopback rule
 
-This is the only networking code in Hearth. It is deliberately narrow:
+This is the only networking code Hearth runs without an explicit decision from you. It is deliberately narrow:
 
 * `Sources/LocalAI/Policy.swift` — `LocalAIPolicy.permits(_:)` accepts only
   `http`/`https` URLs whose host is exactly `127.0.0.1`, `localhost`, or `::1`.
@@ -75,8 +75,12 @@ This is the only networking code in Hearth. It is deliberately narrow:
   question. The `URLSession` is ephemeral, with `connectionProxyDictionary`
   emptied (so no system proxy can carry the request off the Mac), no cookie
   storage, no URL cache, and `waitsForConnectivity = false`.
-* Nothing else in the app has networking code. There is no telemetry, no
-  crash reporting, no update check.
+* Nothing else in the app has networking code, with one exception you have to
+  turn on: the optional read-only SimpleFIN bridge (`Sources/BankBridge`), which
+  speaks https only to `*.simplefin.org` over a session configured the same way.
+  It is off until you paste a setup token in Settings; see
+  [SIMPLEFIN.md](SIMPLEFIN.md). There is no telemetry, no crash reporting, and
+  no update check.
 
 If you point Hearth at an address that is not loopback, it refuses before
 opening a socket and says so in plain language.

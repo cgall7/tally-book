@@ -20,7 +20,11 @@ let package = Package(
         // The one place Hearth is allowed to open a socket: loopback-only calls to
         // a local AI runtime. See Sources/LocalAI/Policy.swift for the rule.
         .target(name: "LocalAI"),
-        .executableTarget(name: "HearthApp", dependencies: ["FinanceCore", "LocalAI"]),
+        // The single exception to loopback-only networking: an opted-in
+        // read-only bank bridge. See Sources/BankBridge/SimpleFIN.swift.
+        .target(name: "BankBridge"),
+        .testTarget(name: "BankBridgeTests", dependencies: ["BankBridge", "FinanceCore"]),
+        .executableTarget(name: "HearthApp", dependencies: ["FinanceCore", "LocalAI", "BankBridge"]),
         .executableTarget(name: "HearthMCP", dependencies: ["FinanceCore", .product(name: "MCP", package: "swift-sdk")]),
         .testTarget(name: "FinanceCoreTests", dependencies: ["FinanceCore", "LocalAI"])
     ],
