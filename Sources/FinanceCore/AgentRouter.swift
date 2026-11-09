@@ -38,7 +38,7 @@ public final class AgentRouter {
                 }
             }
             let result:JSONValue
-            let reads:Set<String>=["get_status","get_overview","get_net_worth","list_accounts","list_categories","list_rules","search_transactions","get_budget","get_portfolio","list_goals","get_change_history","list_payees"]
+            let reads:Set<String>=["get_status","get_overview","get_net_worth","list_accounts","list_categories","list_rules","search_transactions","get_budget","get_portfolio","list_goals","get_change_history","list_payees","list_connections","list_egress"]
             if reads.contains(req.tool){
                 switch req.tool{
                 case "get_status":result = .object(["connected":.bool(true),"locked":.bool(false),"read_only":.bool(grant.readOnly),"scopes":try .encode(grant.scopes)])
@@ -61,6 +61,16 @@ public final class AgentRouter {
                     let activities=scoped.investmentActivities.sorted{$0.date==$1.date ? $0.id<$1.id:$0.date>$1.date}
                     result = .object(["holdings":try .encode(Array(holdings.dropFirst(offset).prefix(limit)).map{h in var copy=h;copy.originalDescription=nil;return copy}),"activities":try .encode(Array(activities.dropFirst(offset).prefix(limit)).map{a in var copy=a;copy.originalDescription=nil;return copy}),"holdings_total":.number(Decimal(holdings.count)),"activities_total":.number(Decimal(activities.count)),"next_offset":offset+limit<max(holdings.count,activities.count) ? .number(Decimal(offset+limit)):.null,"as_of":.string(FinanceDate.today)])
                 case "list_goals":guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for goals.")};result = .array(try scoped.goals.map{g in .object(["goal":try .encode(g),"projection":try .encode(FinanceEngine.goalProjection(g,in:scoped))])})
+                case "list_connections":
+                    guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for statement connections.")}
+                    result = .array(try state.connections.map{c in .object(["connection":try .encode(c),"status":try .encode(Connections.status(c,state:state)),"account_name":.string(state.accounts.first{$0.id==c.accountID}?.name ?? "")])})
+                case "list_egress":
+                    guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for the egress ledger.")}
+                    let limit=min(100,max(1,args["limit"]?.intValue ?? 20))
+                    let records=store.document.egress.suffix(limit).reversed().map{r in
+                        JSONValue.object(["id":.string(r.id),"date":.string(r.date),"destination":.string(r.destination),"provider":.string(r.provider),"model":.string(r.model),"question":.string(r.question),"request":.string(r.request),"response":.string(r.response),"outcome":.string(r.outcome),"detail":.string(r.detail),"request_bytes":.number(Decimal(r.requestBytes)),"seconds":.number(Decimal(r.seconds)),"sensitive_numbers":.number(Decimal(r.sensitiveNumbers)),"body_pruned":.bool(r.bodyPruned)])
+                    }
+                    result = .object(["summary":try .encode(EgressLedger.summary(store.document.egress)),"records":.array(Array(records))])
                 default:
                     guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for the audit log.")}
                     result = .array(store.document.history.suffix(min(100,max(1,args["limit"]?.intValue ?? 20))).reversed().map{.object(["id":.string($0.id),"date":.string($0.date),"actor":.string($0.actor),"label":.string($0.label),"undone":.bool($0.undone)])})
@@ -82,7 +92,7 @@ public final class AgentRouter {
                 let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys];let canonical=try encoder.encode(JSONValue.object(args));let fingerprint=ImportEngine.fingerprint(Data((req.tool+String(data:canonical,encoding:.utf8)!).utf8))
                 let actor="Agent:"+grant.id
                 var extraFields:[String:JSONValue]?
-                let scopes=["create_transaction":"transactions","update_transaction":"transactions","categorize_transactions":"transactions","update_budget":"budgets","update_goal":"goals","record_valuation":"valuations","commit_import":"imports","create_category":"transactions","update_category":"transactions","create_rule":"transactions","update_rule":"transactions","create_goal":"goals","set_goal_allocation":"goals","record_holding":"valuations","record_investment_activity":"valuations","create_account":"transactions","update_account":"transactions","create_payee":"transactions","update_payee":"transactions","delete_payee":"transactions"]
+                let scopes=["create_transaction":"transactions","update_transaction":"transactions","categorize_transactions":"transactions","update_budget":"budgets","update_goal":"goals","record_valuation":"valuations","commit_import":"imports","create_category":"transactions","update_category":"transactions","create_rule":"transactions","update_rule":"transactions","create_goal":"goals","set_goal_allocation":"goals","record_holding":"valuations","record_investment_activity":"valuations","create_account":"transactions","update_account":"transactions","create_payee":"transactions","update_payee":"transactions","delete_payee":"transactions","create_connection":"imports","update_connection":"imports","delete_connection":"imports"]
                 if req.tool == "undo_change" {
                     guard !grant.readOnly,grant.accountIDs.isEmpty else{throw VaultError.message("ACCESS_DENIED")}
                     let changeID=try text("change_id")
@@ -93,7 +103,7 @@ public final class AgentRouter {
                 } else {
                     guard let scope=scopes[req.tool] else{throw VaultError.message("UNKNOWN_TOOL")}
                     try writeScope(scope)
-                    if ["update_budget","update_goal","create_goal","set_goal_allocation","create_category","update_category","create_rule","update_rule","create_account","create_payee","update_payee","delete_payee"].contains(req.tool),!grant.accountIDs.isEmpty{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for household plans.")}
+                    if ["update_budget","update_goal","create_goal","set_goal_allocation","create_category","update_category","create_rule","update_rule","create_account","create_payee","update_payee","delete_payee","create_connection","update_connection","delete_connection"].contains(req.tool),!grant.accountIDs.isEmpty{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for household plans.")}
                 }
                 guard idempotency.count <= 200 else{throw VaultError.message("INVALID_ARGUMENT: idempotency_key is too long")}
                 // Replays are checked before optimistic revisions: a successful first call has already advanced them.
@@ -360,6 +370,31 @@ public final class AgentRouter {
                                 }
                             }
                         }
+                    case "create_connection":
+                        try writeScope("imports");guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for statement connections.")}
+                        let accountID=try text("account_id")
+                        guard state.accounts.contains(where:{$0.id==accountID}) else{throw VaultError.message("ACCOUNT_NOT_FOUND: No account has that id.")}
+                        let name=try text("name"),statementsURL=try AgentRouter.webAddress(args["statements_url"]?.stringValue),day=try AgentRouter.connectionDay(args["expected_day"]?.intValue)
+                        let note=String((args["note"]?.stringValue ?? "").prefix(200))
+                        operation={s in s.connections.append(AccountConnection(name:name,accountID:accountID,statementsURL:statementsURL,expectedDay:day,note:note))}
+                    case "update_connection":
+                        try writeScope("imports");guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for statement connections.")}
+                        let connectionID=try text("connection_id")
+                        guard var connection=state.connections.first(where:{$0.id==connectionID}) else{throw VaultError.message("RECORD_NOT_FOUND")}
+                        try version(connection.revision)
+                        if let v=args["name"]?.stringValue{let trimmed=v.trimmingCharacters(in:.whitespacesAndNewlines);guard !trimmed.isEmpty else{throw VaultError.message("INVALID_ARGUMENT: name cannot be empty. Use delete_connection to remove it.")};connection.name=trimmed}
+                        if let v=args["account_id"]?.stringValue{guard state.accounts.contains(where:{$0.id==v}) else{throw VaultError.message("ACCOUNT_NOT_FOUND: No account has that id.")};connection.accountID=v}
+                        if args["statements_url"] != nil{connection.statementsURL=try AgentRouter.webAddress(args["statements_url"]?.stringValue)}
+                        if let v=args["expected_day"]?.intValue{connection.expectedDay=try AgentRouter.connectionDay(v)}
+                        if let v=args["note"]?.stringValue{connection.note=String(v.prefix(200))}
+                        connection.revision += 1
+                        operation={s in if let i=s.connections.firstIndex(where:{$0.id==connectionID}){s.connections[i]=connection}}
+                    case "delete_connection":
+                        try writeScope("imports");guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for statement connections.")}
+                        let connectionID=try text("connection_id")
+                        guard let connection=state.connections.first(where:{$0.id==connectionID}) else{throw VaultError.message("RECORD_NOT_FOUND")}
+                        try version(connection.revision)
+                        operation={s in s.connections.removeAll{$0.id==connectionID}}
                     default:throw VaultError.message("UNKNOWN_TOOL")
                     }
                     if args["dry_run"]?.boolValue==true {
@@ -384,6 +419,17 @@ public final class AgentRouter {
             throw VaultError.message("ACCOUNT_BALANCE_SIGN: A \(kind.rawValue) holds debt as a negative balance, so \(value) owed is recorded as -\(value). Set credit_balance true only when the account is overpaid.")
         }
         return creditBalance ? abs(value):-abs(value)
+    }
+    /// A statements page is stored, never fetched, so only web addresses are accepted.
+    private static func webAddress(_ value:String?)throws->String {
+        guard let raw=value?.trimmingCharacters(in:.whitespacesAndNewlines),!raw.isEmpty else{return ""}
+        guard let url=URL(string:raw),let scheme=url.scheme?.lowercased(),scheme=="https" || scheme=="http",url.host?.isEmpty==false else{throw VaultError.message("INVALID_ARGUMENT: statements_url must be an http or https address.")}
+        return raw
+    }
+    private static func connectionDay(_ value:Int?)throws->Int {
+        guard let value else{return 1}
+        guard Connections.expectedDayRange.contains(value) else{throw VaultError.message("INVALID_ARGUMENT: expected_day must be between 1 and 28, so every month has that day.")}
+        return value
     }
     private static func validDate(_ value:String,_ field:String)throws->String {
         guard FinanceDate.date(value) != nil else{throw VaultError.message("INVALID_ARGUMENT: \(field) must be a valid YYYY-MM-DD date.")}

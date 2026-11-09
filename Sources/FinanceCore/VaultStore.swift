@@ -99,8 +99,10 @@ public struct VaultDocument:Codable,Sendable {
     public var attachments:[StoredAttachment] = []
     public var importMappings:[String:CSVMapping] = [:]
     public var savedFilters:[SavedTransactionFilter] = []
+    /// Requests Hearth has sent off this Mac. Not financial state: no revisions, no undo.
+    public var egress:[EgressRecord] = []
     public init(environmentID:String,state:FinanceState){self.environmentID=environmentID;self.state=state}
-    private enum CodingKeys: String, CodingKey { case environmentID, revision, state, history, grants, receipts, attachments, importMappings, savedFilters }
+    private enum CodingKeys: String, CodingKey { case environmentID, revision, state, history, grants, receipts, attachments, importMappings, savedFilters, egress }
     public init(from decoder:Decoder) throws {
         let c=try decoder.container(keyedBy:CodingKeys.self)
         environmentID=try c.decode(String.self,forKey:.environmentID)
@@ -112,6 +114,7 @@ public struct VaultDocument:Codable,Sendable {
         attachments=try c.decodeIfPresent([StoredAttachment].self,forKey:.attachments) ?? []
         importMappings=try c.decodeIfPresent([String:CSVMapping].self,forKey:.importMappings) ?? [:]
         savedFilters=try c.decodeIfPresent([SavedTransactionFilter].self,forKey:.savedFilters) ?? []
+        egress=try c.decodeIfPresent([EgressRecord].self,forKey:.egress) ?? []
     }
 
 }
@@ -164,6 +167,14 @@ public final class VaultStore {
             bytes.withUnsafeBytes { raw in _=sqlite3_bind_blob(s,1,raw.baseAddress,Int32(raw.count),sqliteTransient) }
             guard sqlite3_step(s)==SQLITE_DONE else{throw error()};try execute("COMMIT");document=next
         }catch{try? execute("ROLLBACK");throw error}
+    }
+    /// Records one outbound request. Deliberately outside `mutate`: the ledger is
+    /// not financial state, so it never enters change history or undo.
+    @discardableResult public func appendEgress(_ record:EgressRecord)throws->[EgressRecord]{
+        var next=document
+        next.egress=EgressLedger.appending(record,to:next.egress)
+        try save(next)
+        return next.egress
     }
     public func replaceMetadata(_ body:(inout VaultDocument)throws->Void)throws{var next=document;try body(&next);guard next.environmentID==environmentID else{throw VaultError.message("ENVIRONMENT_MISMATCH")};guard next.state==document.state else{throw VaultError.message("Financial changes must use an audited domain command.")};try save(next)}
     @discardableResult public func mutate(label:String,actor:String="You",idempotencyKey:String?=nil,fingerprint:String="",attachment:StoredAttachment?=nil,mappingKey:String?=nil,mapping:CSVMapping?=nil,_ body:(inout FinanceState)throws->Void)throws->MutationResult {

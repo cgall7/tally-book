@@ -70,7 +70,9 @@ struct SettingsView: View {
                         Text("Hearth imports a file only when it recognizes the layout and every row is already classified. Anything uncertain stays in the folder for the import review.").font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
                     }
                 }
+                StatementsCard()
                 PrivateAICard(ask: model.ask)
+                EgressLedgerCard()
                 HearthCard {
                     VStack(alignment: .leading, spacing: 20) {
                         HStack { SectionHeading(title: "Agent access", subtitle: "Connections belong only to \(model.activeEnvironment?.name ?? "this environment")."); Spacer(); Pill(text: model.agentEnabled ? "Access enabled" : "Access disabled", color: model.agentEnabled ? HearthTheme.forest : HearthTheme.secondary, icon: "link") }

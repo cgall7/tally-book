@@ -17,6 +17,8 @@ struct AskMessage: Identifiable, Equatable {
     var modelName = ""
     var seconds: Double = 0
     var disclosure = ""
+    /// The egress ledger row for this answer, so the footer can show what left.
+    var egressID: String?
 }
 
 /// One page's conversation. Each page keeps its own, so asking about balances
@@ -43,6 +45,10 @@ struct AskThread {
     private static let providerKey = "hearth.privateAI.provider"
     private static let modelKey = "hearth.privateAI.model"
     private static let addressKey = "hearth.privateAI.address"
+
+    /// Where an egress ledger row goes. Set by AppModel: the ledger lives in the
+    /// encrypted vault for this environment, which AskModel does not own.
+    var recordEgress: ((EgressRecord) -> Void)?
 
     init() {
         if let raw = defaults.string(forKey: Self.providerKey), let value = LocalAIProvider(rawValue: raw) {
@@ -212,6 +218,13 @@ struct AskThread {
             messages += priorTurns
             messages.append(LocalAIMessage(role: .user, content: "LEDGER BRIEF for \(environmentName)\n\n\(brief.text)\n\nQUESTION: \(trimmed)"))
 
+            // The exact bytes Hearth is about to hand over, kept verbatim so the
+            // ledger can show what left rather than describe it.
+            let destination = LocalAIPolicy.label(for: baseURL)
+            let requestText = messages
+                .map { "\($0.role.rawValue.uppercased()):\n\($0.content)" }
+                .joined(separator: "\n\n")
+
             do {
                 for try await event in client.stream(messages) {
                     switch event {
@@ -221,10 +234,13 @@ struct AskThread {
                         self.appendContent(focus, answerID, piece)
                     }
                 }
+                self.logEgress(focus, answerID, destination: destination, service: service, model: chosen, question: trimmed, request: requestText, outcome: "ok", detail: "", started: started)
                 self.finish(focus, answerID, error: nil, seconds: Date().timeIntervalSince(started))
             } catch let error as LocalAIError where error == .cancelled {
+                self.logEgress(focus, answerID, destination: destination, service: service, model: chosen, question: trimmed, request: requestText, outcome: "stopped", detail: "", started: started)
                 self.finish(focus, answerID, error: nil, seconds: Date().timeIntervalSince(started), stopped: true)
             } catch {
+                self.logEgress(focus, answerID, destination: destination, service: service, model: chosen, question: trimmed, request: requestText, outcome: "failed", detail: error.localizedDescription, started: started)
                 self.finish(focus, answerID, error: error.localizedDescription, seconds: Date().timeIntervalSince(started))
             }
         }
@@ -273,9 +289,32 @@ struct AskThread {
         tasks[focus] = nil
     }
 
-    // MARK: Suggested questions
+    /// Records one request in the egress ledger. Called once per answer, whether
+    /// it succeeded, failed, or was stopped, so the ledger never quietly drops the
+    /// attempts that did not go the way you hoped.
+    private func logEgress(_ focus: AskFocus, _ id: UUID, destination: String, service: LocalAIService, model: String, question: String, request: String, outcome: String, detail: String, started: Date) {
+        let response = messages(focus).first { $0.id == id }?.text ?? ""
+        let record = EgressRecord(
+            destination: destination,
+            provider: service.provider.displayName,
+            model: model,
+            question: question,
+            request: request,
+            response: response,
+            outcome: outcome,
+            detail: detail,
+            requestBytes: request.utf8.count,
+            seconds: Date().timeIntervalSince(started),
+            sensitiveNumbers: EgressLedger.sensitiveNumberRuns(in: request)
+        )
+        recordEgress?(record)
+        update(focus) { thread in
+            guard let index = thread.messages.firstIndex(where: { $0.id == id }) else { return }
+            thread.messages[index].egressID = record.id
+        }
+    }
 
-    /// Questions built from this page and this environment's own numbers, so the
+    // MARK: Suggested questions
     /// empty state asks something the brief can actually answer.
     func suggestions(for state: FinanceState, focus: AskFocus) -> [String] {
         focus.suggestions(state, asOf: FinanceDate.today)

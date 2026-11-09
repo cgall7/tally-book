@@ -21,6 +21,7 @@ struct AskBar: View {
     @State private var suggestions: [String] = []
     @State private var teach: TeachDraft?
     @State private var reclassify = true
+    @State private var inspecting: EgressRecord?
     @FocusState private var focused: Bool
 
     private var messages: [AskMessage] { ask.messages(focus) }
@@ -37,6 +38,7 @@ struct AskBar: View {
         }
         .background(HearthTheme.canvas)
         .sheet(isPresented: $setup) { AskSetupSheet(ask: ask) }
+        .sheet(item: $inspecting) { EgressRecordDetail(record: $0) }
         .task(id: focus) {
             if ask.lastChecked == nil { await ask.refresh() }
             buildSuggestions()
@@ -316,7 +318,16 @@ struct AskBar: View {
                     Button("Stop") { ask.stop(focus) }.buttonStyle(.plain)
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(HearthTheme.coral)
                 } else {
-                    Text(message.providerName).font(.system(size: 9, weight: .semibold)).tracking(0.3).foregroundStyle(HearthTheme.secondary)
+                    if let id = message.egressID, let record = model.egress.first(where: { $0.id == id }) {
+                        Button { inspecting = record } label: {
+                            Text("Sent to \(record.provider) · \(hearthBytes(record.requestBytes)) · View")
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(HearthTheme.forest)
+                        }.buttonStyle(.plain)
+                        .help("See the exact text Hearth sent and what came back")
+                    } else {
+                        Text(message.providerName).font(.system(size: 9, weight: .semibold)).tracking(0.3).foregroundStyle(HearthTheme.secondary)
+                    }
                     if message.seconds > 0 { Text(String(format: "%.1fs", message.seconds)).font(.system(size: 9)).foregroundStyle(HearthTheme.secondary) }
                     if !message.disclosure.isEmpty { Text(message.disclosure).font(.system(size: 9)).foregroundStyle(HearthTheme.secondary).lineLimit(1) }
                     Spacer()

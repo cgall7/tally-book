@@ -24,6 +24,12 @@ Use **Import** or ⌘I. Select the destination account, choose a local CSV, OFX,
 
 Use the account’s reconciliation action to compare its calculated balance with the statement’s closing balance. Later edits can mark an earlier reconciliation stale. Retained source files can be exported from the statement library in Settings.
 
+## Know which statement is missing
+
+In Settings, **Statements** lists every institution you import from. A connection holds a name, the account it belongs to, the page you download from, and the day of the month the statement usually arrives. Hearth never contacts the bank: **Open page** hands the saved link to your browser, where you are already signed in. The status comes from imports already in this environment, so a connection reads **Current** once a statement for that account has been imported since its due day, and **Expected** when the day has passed with nothing new. An agent connected over MCP can do the same work with `create_connection`, `update_connection`, `delete_connection`, and `list_connections`.
+
+Under **What left this Mac** in Settings, Hearth keeps a receipt for every request it has sent off the Mac. Each row shows the destination, the provider and model, the size of the request, and how it ended; opening a row shows the exact text Hearth sent and what came back. The one network path in Hearth is the local AI app on this Mac, so the destination count staying at one is the point. The newest 200 receipts are kept and the text of all but the newest 50 is pruned to a summary. Nothing in the ledger is editable, and it never enters change history or undo.
+
 ## Shape your plan
 
 In Budget, choose **Build from my spending**. The proposal explains its observed history and uses completed months. Adjust the category amounts and accept the plan. Missing income is displayed as unknown; it is never inferred from credit-card spending. Add or confirm recurring items in Settings to support the cash forecast.

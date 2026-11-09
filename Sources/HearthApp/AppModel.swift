@@ -22,6 +22,9 @@ import FinanceCore
     @Published var agentConfiguration:String?
     var agentStatus:String {agentEnabled ? "Agent access is enabled for this environment" : "Agent access is disabled"}
     @Published var recentChanges:[AuditEntry] = []
+    /// Requests Hearth has sent off this Mac, newest last. Read from the vault,
+    /// never written through `mutate`: a receipt is not financial state.
+    @Published var egress:[EgressRecord] = []
     /// The folder statements are dropped into, per environment.
     @Published var inboxPath:String?
     @Published var inboxSummary:String?
@@ -41,6 +44,7 @@ import FinanceCore
     var socketPath:String{root.appendingPathComponent("broker.sock").path}
     init(){
         root=ProcessInfo.processInfo.environment["HEARTH_DATA_DIR"].map{URL(fileURLWithPath:$0)} ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Hearth",isDirectory:true)
+        ask.recordEgress = { [weak self] record in self?.appendEgress(record) }
         do {
             registry=try EnvironmentRegistry.read(at:root);environments=registry.environments.filter{!$0.archived};archivedEnvironments=registry.environments.filter{$0.archived}
             activeEnvironment=environments.first{$0.id==registry.selectedID} ?? environments.first
@@ -154,7 +158,13 @@ import FinanceCore
         mutate(label:"Forget payee \(payee.displayName)"){$0.payees.removeAll{$0.id==payee.id}}
     }
     func undoLastChange(){error=nil;guard let store=currentStore,let change=store.document.history.last(where:{!$0.undone && $0.undoOf==nil})else{return};do{try store.undo(changeID:change.id);refresh();notice="Change undone"}catch{self.error=error.localizedDescription}}
-    func refresh(){state=currentStore?.document.state;savedFilters=currentStore?.document.savedFilters ?? [];recentChanges=currentStore?.document.history.reversed().map{$0} ?? [];agentEnabled=currentStore?.document.grants.contains{!$0.isRevoked} ?? false;agentGrants=currentStore?.document.grants ?? [];inboxPath=activeEnvironment.flatMap{UserDefaults.standard.string(forKey:inboxKey($0.id))}}
+    /// Adds one egress row. The ledger must never break an answer, so a write
+    /// failure is swallowed rather than surfaced over the conversation.
+    func appendEgress(_ record:EgressRecord){
+        guard let store=currentStore else{return}
+        do{egress=try store.appendEgress(record)}catch{self.error=error.localizedDescription}
+    }
+    func refresh(){egress=currentStore?.document.egress ?? [];state=currentStore?.document.state;savedFilters=currentStore?.document.savedFilters ?? [];recentChanges=currentStore?.document.history.reversed().map{$0} ?? [];agentEnabled=currentStore?.document.grants.contains{!$0.isRevoked} ?? false;agentGrants=currentStore?.document.grants ?? [];inboxPath=activeEnvironment.flatMap{UserDefaults.standard.string(forKey:inboxKey($0.id))}}
     private func vaultURL(_ id:String)->URL{root.appendingPathComponent("Environments",isDirectory:true).appendingPathComponent(id,isDirectory:true).appendingPathComponent("vault.db")}
     func handleAgent(_ request:BrokerRequest)->BrokerResponse{
         guard let env=registry.environments.first(where:{$0.id==request.environmentID && !$0.archived})else{return BrokerResponse(success:false,error:"ACCESS_DENIED")}

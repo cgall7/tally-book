@@ -358,6 +358,80 @@ final class AgentRouterTests: XCTestCase {
         XCTAssertEqual(store.document.state.valuations.filter { $0.accountID == "home" }.count, 3)
     }
 
+    func testAgentCanCreateAndUpdateAStatementConnection() throws {
+        let store = try store(); let router = AgentRouter()
+        let create = router.handle(request("create_connection", arguments: [
+            "name": .string("Checking statements"),
+            "account_id": .string("a"),
+            "statements_url": .string("https://example.com/statements"),
+            "expected_day": .number(5),
+            "idempotency_key": .string("conn-1")
+        ]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(create.success, create.error ?? "")
+        let connection = try XCTUnwrap(store.document.state.connections.first)
+        XCTAssertEqual(connection.accountID, "a")
+        XCTAssertEqual(connection.expectedDay, 5)
+        XCTAssertEqual(connection.statementsURL, "https://example.com/statements")
+
+        let list = router.handle(request("list_connections"), store: store, environmentName: "Latrell")
+        XCTAssertTrue(list.success, list.error ?? "")
+
+        let update = router.handle(request("update_connection", arguments: [
+            "connection_id": .string(connection.id),
+            "expected_revision": .number(Decimal(connection.revision)),
+            "expected_day": .number(12),
+            "idempotency_key": .string("conn-2")
+        ]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(update.success, update.error ?? "")
+        XCTAssertEqual(store.document.state.connections.first?.expectedDay, 12)
+        XCTAssertEqual(store.document.state.connections.first?.revision, connection.revision + 1)
+    }
+
+    func testConnectionRejectsANonWebAddressAndAnImpossibleDay() throws {
+        let store = try store(); let router = AgentRouter()
+        let script = router.handle(request("create_connection", arguments: [
+            "name": .string("Bad"),
+            "account_id": .string("a"),
+            "statements_url": .string("javascript:alert(1)"),
+            "idempotency_key": .string("conn-bad-url")
+        ]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(script.success)
+        XCTAssertTrue(store.document.state.connections.isEmpty)
+
+        let day = router.handle(request("create_connection", arguments: [
+            "name": .string("Bad day"),
+            "account_id": .string("a"),
+            "expected_day": .number(31),
+            "idempotency_key": .string("conn-bad-day")
+        ]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(day.success)
+        XCTAssertTrue(store.document.state.connections.isEmpty)
+    }
+
+    func testConnectionWritesRequireImportScope() throws {
+        let store = try store(readOnly: true); let router = AgentRouter()
+        let result = router.handle(request("create_connection", arguments: [
+            "name": .string("Checking statements"),
+            "account_id": .string("a"),
+            "idempotency_key": .string("conn-read-only")
+        ]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(result.success)
+        XCTAssertEqual(result.error, "READ_ONLY_OR_SCOPE_DENIED")
+    }
+
+    func testAgentCanReadTheEgressLedgerButNotWriteIt() throws {
+        let store = try store()
+        _ = try store.appendEgress(EgressRecord(destination: "127.0.0.1:8080", provider: "Maple", model: "gpt-oss-120b", question: "What is my rent?", request: "REQUEST", response: "ANSWER", requestBytes: 7))
+        let router = AgentRouter()
+        let read = router.handle(request("list_egress"), store: store, environmentName: "Latrell")
+        XCTAssertTrue(read.success, read.error ?? "")
+        XCTAssertTrue(read.result.debugDescription.contains("127.0.0.1:8080"))
+        // No tool edits the ledger: it is a record, not state.
+        let write = router.handle(request("update_egress", arguments: ["idempotency_key": .string("egress-1")]), store: store, environmentName: "Latrell")
+        XCTAssertFalse(write.success)
+        XCTAssertEqual(store.document.egress.count, 1)
+    }
+
     func testValuationRecordsWhereTheNumberCameFrom() throws {
         let store = try store(); let router = AgentRouter()
         try store.mutate(label: "Manual asset") { $0.accounts.append(Account(id: "home", name: "Home", kind: .asset, valuationMode: .manual, manualValue: 100, valuationDate: "2026-01-01")) }
