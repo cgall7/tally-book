@@ -41,18 +41,26 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
     -addext "basicConstraints=critical,CA:false" \
     -addext "keyUsage=critical,digitalSignature" \
     -addext "extendedKeyUsage=critical,codeSigning" >/dev/null 2>&1
+# A non-empty passphrase for the intermediate PKCS#12 file: macOS refuses an
+# empty one with "MAC verification failed". It is deleted a few lines later.
 openssl pkcs12 -export -legacy -out "$work/identity.p12" \
     -inkey "$work/key.pem" -in "$work/cert.pem" \
-    -name "$identity" -passout pass: >/dev/null 2>&1
+    -name "$identity" -passout pass:hearth >/dev/null 2>&1
 
 # An empty password here is deliberate: the keychain only holds a throwaway
 # self-signed identity and must be usable from a non-interactive build.
 if [[ -f "$keychain" ]]; then security delete-keychain "$keychain" 2>/dev/null || true; fi
 security create-keychain -p "" "$keychain"
-security set-keychain-settings -ut 0 "$keychain"
+security set-keychain-settings -lut 21600 "$keychain"
 security unlock-keychain -p "" "$keychain"
-security import "$work/identity.p12" -k "$keychain" -P "" \
+security import "$work/identity.p12" -k "$keychain" -P "hearth" \
     -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+# A self-signed certificate is untrusted until you say otherwise, and codesign
+# will not use an untrusted identity. This grants trust for this one local
+# certificate in your user trust settings; undo with:
+#   security find-certificate -p -c "Hearth Local Signing" <keychain> > cert.pem
+#   security remove-trusted-cert cert.pem
+security add-trusted-cert -r trustRoot -k "$keychain" "$work/cert.pem"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" "$keychain" >/dev/null
 chmod 600 "$keychain"
 security lock-keychain "$keychain"

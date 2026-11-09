@@ -12,7 +12,7 @@ open dist/Hearth.app
 ./scripts/test.sh
 ```
 
-The supplied bundle targets Apple Silicon and is locally signed, not notarized for public distribution. Run `./scripts/signing-setup.sh` once before building: it creates a stable self-signed identity so macOS stops asking for your login password to unlock the vault after each rebuild. Without it, `build.sh` falls back to ad-hoc signing and prints a warning. The source can be rebuilt with the available Mac toolchain. No Apple developer membership, bank account integration, Python runtime, Node runtime, or Homebrew installation is required to use the packaged app. The native bundle includes its helper at `Hearth.app/Contents/MacOS/hearth-mcp`.
+The supplied bundle targets Apple Silicon and is locally signed, not notarized for public distribution. Run `./scripts/signing-setup.sh` once before building: it creates a stable self-signed identity (and trusts that one certificate locally) so macOS stops asking for your login password to unlock the vault after each rebuild. Without it, `build.sh` falls back to ad-hoc signing and prints a warning. The source can be rebuilt with the available Mac toolchain. No Apple developer membership, bank account integration, Python runtime, Node runtime, or Homebrew installation is required to use the packaged app. The native bundle includes its helper at `Hearth.app/Contents/MacOS/hearth-mcp`.
 
 The default store is `~/Library/Application Support/Hearth`. `HEARTH_DATA_DIR` can select a separate directory for development/tests. Do not point tests at a real store.
 

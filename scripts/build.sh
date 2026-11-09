@@ -23,12 +23,16 @@ chmod 755 "$app/Contents/MacOS/Hearth" "$app/Contents/MacOS/hearth-mcp" dist/hea
 # after each build. Run scripts/signing-setup.sh once to create the identity.
 identity="Hearth Local Signing"
 keychain="$HOME/Library/Application Support/Hearth/Signing/hearth-signing.keychain-db"
+original_keychains=("${(@f)$(security list-keychains -d user | sed -e 's/^[[:space:]]*//' -e 's/"//g')}")
 stable_signing=0
 if [[ -f "$keychain" ]] \
     && security unlock-keychain -p "" "$keychain" 2>/dev/null \
     && security find-identity -v -p codesigning "$keychain" 2>/dev/null | grep -q "$identity"; then
-    signing=(--force --sign "$identity" --keychain "$keychain" --timestamp=none)
+    signing=(--force --sign "$identity" --timestamp=none)
     stable_signing=1
+    # codesign only searches the keychain search list, so lend it ours for the
+    # two signatures and put the list back exactly as it was.
+    security list-keychains -d user -s "$keychain" "${original_keychains[@]}"
 else
     signing=(--force --sign -)
     print -u2 "warning: signing ad-hoc. macOS may ask for your login password to unlock the vault after this build."
@@ -36,5 +40,8 @@ else
 fi
 codesign "${signing[@]}" "$app/Contents/MacOS/hearth-mcp"
 codesign "${signing[@]}" "$app"
-if (( stable_signing )); then security lock-keychain "$keychain"; fi
+if (( stable_signing )); then
+    security list-keychains -d user -s "${original_keychains[@]}"
+    security lock-keychain "$keychain"
+fi
 print "Built $app"
