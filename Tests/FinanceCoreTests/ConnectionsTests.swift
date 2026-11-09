@@ -67,4 +67,88 @@ final class ConnectionsTests: XCTestCase {
         let december = AccountConnection(name: "Year end", accountID: "a", expectedDay: 20)
         XCTAssertEqual(Connections.expectedDate(december, today: "2026-12-21"), "2027-01-20")
     }
+
+    // MARK: - Recipes: which file belongs to which connection
+
+    func testWildcardPatternCoversEveryMonth() {
+        XCTAssertTrue(Connections.matches(pattern: "chase-sapphire-*.pdf", fileName: "Chase-Sapphire-2026-10.pdf"))
+        XCTAssertTrue(Connections.matches(pattern: "chase-sapphire-*.pdf", fileName: "chase-sapphire-2026-11.pdf"))
+        XCTAssertFalse(Connections.matches(pattern: "chase-sapphire-*.pdf", fileName: "chase-freedom-2026-10.pdf"))
+    }
+
+    func testPatternWithoutWildcardsMatchesAsASubstring() {
+        XCTAssertTrue(Connections.matches(pattern: "sapphire", fileName: "Statement_SAPPHIRE_October.pdf"))
+        XCTAssertFalse(Connections.matches(pattern: "sapphire", fileName: "freedom-2026-10.pdf"))
+    }
+
+    func testQuestionMarkMatchesExactlyOneCharacter() {
+        XCTAssertTrue(Connections.matches(pattern: "stmt-2026-1?.pdf", fileName: "stmt-2026-11.pdf"))
+        XCTAssertFalse(Connections.matches(pattern: "stmt-2026-1?.pdf", fileName: "stmt-2026-110.pdf"))
+    }
+
+    func testEmptyPatternClaimsNothing() {
+        XCTAssertFalse(Connections.matches(pattern: "", fileName: "anything.pdf"))
+        XCTAssertFalse(Connections.matches(pattern: "   ", fileName: "anything.pdf"))
+    }
+
+    func testOnlyOneConnectionCanOwnAFile() {
+        let only = FinanceState(connections: [
+            AccountConnection(id: "c1", name: "Sapphire", accountID: "a", filePattern: "sapphire-*.pdf"),
+            AccountConnection(id: "c2", name: "Freedom", accountID: "b", filePattern: "freedom-*.pdf")
+        ])
+        XCTAssertEqual(Connections.owner(of: "sapphire-2026-10.pdf", in: only)?.id, "c1")
+        XCTAssertNil(Connections.owner(of: "statement.pdf", in: only))
+
+        // Two connections claiming one file is ambiguous, so neither wins and the
+        // import wizard decides instead of Hearth guessing.
+        let ambiguous = FinanceState(connections: [
+            AccountConnection(id: "c1", name: "A", accountID: "a", filePattern: "*.pdf"),
+            AccountConnection(id: "c2", name: "B", accountID: "b", filePattern: "sapphire*")
+        ])
+        XCTAssertNil(Connections.owner(of: "sapphire-2026-10.pdf", in: ambiguous))
+    }
+
+    // MARK: - What the inbox last saw
+
+    func testAFileWaitingForADecisionBeatsAMissingStatement() {
+        let waiting = StatementObservation(connectionID: "c", fileName: "sapphire-2026-11.pdf", seenAt: "2026-11-08", outcome: .waiting)
+        let status = Connections.status(connection, state: state(batches: []), today: "2026-11-08", observation: waiting)
+        XCTAssertEqual(status.state, .waiting)
+        XCTAssertEqual(status.label, "Waiting to import")
+        XCTAssertEqual(status.lastFileName, "sapphire-2026-11.pdf")
+    }
+
+    func testAnOlderObservationDoesNotOverrideANewerStatement() {
+        let batches = [ImportBatch(id: "b1", fileName: "card.pdf", fileHash: "h", accountID: "a", createdAt: "2026-11-06")]
+        let stale = StatementObservation(connectionID: "c", fileName: "old.pdf", seenAt: "2026-10-01", outcome: .waiting)
+        let status = Connections.status(connection, state: state(batches: batches), today: "2026-11-08", observation: stale)
+        XCTAssertEqual(status.state, .current)
+        XCTAssertEqual(status.lastFileName, "card.pdf")
+    }
+
+    func testAnImportedObservationDoesNotChangeTheState() {
+        let batches = [ImportBatch(id: "b1", fileName: "sapphire-2026-10.pdf", fileHash: "h", accountID: "a", createdAt: "2026-11-06")]
+        let done = StatementObservation(connectionID: "c", fileName: "sapphire-2026-10.pdf", seenAt: "2026-11-06", outcome: .imported)
+        let status = Connections.status(connection, state: state(batches: batches), today: "2026-11-08", observation: done)
+        XCTAssertEqual(status.state, .current)
+        XCTAssertEqual(status.lastFileName, "sapphire-2026-10.pdf")
+    }
+
+    func testObservationForAnotherConnectionIsIgnored() {
+        let other = StatementObservation(connectionID: "different", fileName: "x.pdf", seenAt: "2026-11-08", outcome: .waiting)
+        let status = Connections.status(connection, state: state(batches: []), today: "2026-11-08", observation: other)
+        XCTAssertEqual(status.state, .noStatement)
+    }
+
+    // MARK: - Older vaults
+
+    func testAConnectionStoredBeforeRecipesStillDecodes() throws {
+        let legacy = """
+        {"id":"c","name":"Bank","accountID":"a","statementsURL":"https://example.com","expectedDay":5,"note":"Joint","revision":3}
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(AccountConnection.self, from: legacy)
+        XCTAssertEqual(decoded.filePattern, "")
+        XCTAssertEqual(decoded.revision, 3)
+        XCTAssertEqual(decoded.note, "Joint")
+    }
 }

@@ -16,6 +16,31 @@ Files are limited to 25 MB; PDFs to 100 pages; tabular imports to 100,000 rows. 
 
 Signed import amounts mean account inflows (+) and outflows (−). Credit-card exports frequently use a different convention; review and use the invert-sign setting when needed. A positive credit-card payment cannot silently become income. Choose transfer, refund, or adjustment explicitly. Transfers need the other account. Refunds reduce expenses, and transactions with incomplete financial fields cannot be committed.
 
+## The statement inbox and file recipes
+
+A folder you approve in Settings is scanned on request. Hearth reads the files it
+already knows how to read and leaves anything needing a decision to the import
+wizard. A file already recorded, by content hash and account, is skipped rather
+than imported twice.
+
+A file reaches the right account in one of two ways. The exact file name you
+imported last time is remembered, which handles a bank that names its export the
+same way every month. When the name changes, a connection's **file pattern**
+decides: `chase-sapphire-*.pdf` claims every month's Sapphire statement, `?`
+matches exactly one character, and a pattern with no wildcard matches as a
+substring. Matching is case-insensitive and only ever applies to a file name, so
+a pattern cannot name a path.
+
+Two connections claiming one file is ambiguous, so neither wins and the wizard
+asks. Patterns are also how a first import becomes automatic: after one manual
+import of a layout, that account's next statement imports without a visit to the
+wizard, because the remembered mapping is applied to the same file kind.
+
+The last file the inbox saw for a connection is remembered as an observation,
+not a financial change. It never creates an audit entry, bumps the revision, or
+appears in undo. It exists so the app can say a matching file is sitting in the
+folder and still needs you, which is more useful than reporting silence.
+
 ## Duplicates and provenance
 
 Stable institution IDs are used where available. Otherwise a file-content hash plus source row/page keeps repeat imports stable while preserving two separate identical purchases in the same statement. Potential overlaps across different files are warnings, not automatic deletion. Exact pending records can be upgraded to posted records while preserving manual categories, notes, merchant corrections, and transaction type when no explicit new classification is supplied. Exact repeated institution IDs within one file are excluded. Conflicting rows with one institution ID remain selected with a blocking issue: choose the correct row, exclude the conflicts, or export a corrected file. A review checkbox alone cannot resolve an identity conflict. Ambiguous matches to multiple existing records and changed details under a posted institution ID require correcting the existing records or excluding the incoming row.

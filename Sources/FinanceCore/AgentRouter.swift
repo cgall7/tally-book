@@ -63,7 +63,16 @@ public final class AgentRouter {
                 case "list_goals":guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for goals.")};result = .array(try scoped.goals.map{g in .object(["goal":try .encode(g),"projection":try .encode(FinanceEngine.goalProjection(g,in:scoped))])})
                 case "list_connections":
                     guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for statement connections.")}
-                    result = .array(try state.connections.map{c in .object(["connection":try .encode(c),"status":try .encode(Connections.status(c,state:state)),"account_name":.string(state.accounts.first{$0.id==c.accountID}?.name ?? "")])})
+                    result = .array(try state.connections.map{c in
+                        let seen=store.document.connectionSeen[c.id]
+                        var fields:[String:JSONValue]=[
+                            "connection":try .encode(c),
+                            "status":try .encode(Connections.status(c,state:state,observation:seen)),
+                            "account_name":.string(state.accounts.first{$0.id==c.accountID}?.name ?? ""),
+                            "recipe":.string(Connections.recipeDescription(c))]
+                        if let seen{fields["last_seen"]=try .encode(seen)}
+                        return .object(fields)
+                    })
                 case "list_egress":
                     guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for the egress ledger.")}
                     let limit=min(100,max(1,args["limit"]?.intValue ?? 20))
@@ -374,9 +383,9 @@ public final class AgentRouter {
                         try writeScope("imports");guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for statement connections.")}
                         let accountID=try text("account_id")
                         guard state.accounts.contains(where:{$0.id==accountID}) else{throw VaultError.message("ACCOUNT_NOT_FOUND: No account has that id.")}
-                        let name=try text("name"),statementsURL=try AgentRouter.webAddress(args["statements_url"]?.stringValue),day=try AgentRouter.connectionDay(args["expected_day"]?.intValue)
+                        let name=try text("name"),statementsURL=try AgentRouter.webAddress(args["statements_url"]?.stringValue),day=try AgentRouter.connectionDay(args["expected_day"]?.intValue),pattern=AgentRouter.filePattern(args["file_pattern"]?.stringValue)
                         let note=String((args["note"]?.stringValue ?? "").prefix(200))
-                        operation={s in s.connections.append(AccountConnection(name:name,accountID:accountID,statementsURL:statementsURL,expectedDay:day,note:note))}
+                        operation={s in s.connections.append(AccountConnection(name:name,accountID:accountID,statementsURL:statementsURL,expectedDay:day,filePattern:pattern,note:note))}
                     case "update_connection":
                         try writeScope("imports");guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for statement connections.")}
                         let connectionID=try text("connection_id")
@@ -386,6 +395,7 @@ public final class AgentRouter {
                         if let v=args["account_id"]?.stringValue{guard state.accounts.contains(where:{$0.id==v}) else{throw VaultError.message("ACCOUNT_NOT_FOUND: No account has that id.")};connection.accountID=v}
                         if args["statements_url"] != nil{connection.statementsURL=try AgentRouter.webAddress(args["statements_url"]?.stringValue)}
                         if let v=args["expected_day"]?.intValue{connection.expectedDay=try AgentRouter.connectionDay(v)}
+                        if args["file_pattern"] != nil{connection.filePattern=AgentRouter.filePattern(args["file_pattern"]?.stringValue)}
                         if let v=args["note"]?.stringValue{connection.note=String(v.prefix(200))}
                         connection.revision += 1
                         operation={s in if let i=s.connections.firstIndex(where:{$0.id==connectionID}){s.connections[i]=connection}}
@@ -425,6 +435,12 @@ public final class AgentRouter {
         guard let raw=value?.trimmingCharacters(in:.whitespacesAndNewlines),!raw.isEmpty else{return ""}
         guard let url=URL(string:raw),let scheme=url.scheme?.lowercased(),scheme=="https" || scheme=="http",url.host?.isEmpty==false else{throw VaultError.message("INVALID_ARGUMENT: statements_url must be an http or https address.")}
         return raw
+    }
+    /// A file name pattern for the inbox: text, `*`, and `?` only. Kept short and
+    /// free of path separators so it can only ever describe a file name.
+    private static func filePattern(_ value:String?)->String {
+        let raw=(value ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+        return String(raw.replacingOccurrences(of:"/",with:"").prefix(120))
     }
     private static func connectionDay(_ value:Int?)throws->Int {
         guard let value else{return 1}

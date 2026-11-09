@@ -25,6 +25,7 @@ import FinanceCore
     /// Requests Hearth has sent off this Mac, newest last. Read from the vault,
     /// never written through `mutate`: a receipt is not financial state.
     @Published var egress:[EgressRecord] = []
+    @Published var connectionSeen:[String:StatementObservation] = [:]
     /// The folder statements are dropped into, per environment.
     @Published var inboxPath:String?
     @Published var inboxSummary:String?
@@ -164,7 +165,7 @@ import FinanceCore
         guard let store=currentStore else{return}
         do{egress=try store.appendEgress(record)}catch{self.error=error.localizedDescription}
     }
-    func refresh(){egress=currentStore?.document.egress ?? [];state=currentStore?.document.state;savedFilters=currentStore?.document.savedFilters ?? [];recentChanges=currentStore?.document.history.reversed().map{$0} ?? [];agentEnabled=currentStore?.document.grants.contains{!$0.isRevoked} ?? false;agentGrants=currentStore?.document.grants ?? [];inboxPath=activeEnvironment.flatMap{UserDefaults.standard.string(forKey:inboxKey($0.id))}}
+    func refresh(){egress=currentStore?.document.egress ?? [];connectionSeen=currentStore?.document.connectionSeen ?? [:];state=currentStore?.document.state;savedFilters=currentStore?.document.savedFilters ?? [];recentChanges=currentStore?.document.history.reversed().map{$0} ?? [];agentEnabled=currentStore?.document.grants.contains{!$0.isRevoked} ?? false;agentGrants=currentStore?.document.grants ?? [];inboxPath=activeEnvironment.flatMap{UserDefaults.standard.string(forKey:inboxKey($0.id))}}
     private func vaultURL(_ id:String)->URL{root.appendingPathComponent("Environments",isDirectory:true).appendingPathComponent(id,isDirectory:true).appendingPathComponent("vault.db")}
     func handleAgent(_ request:BrokerRequest)->BrokerResponse{
         guard let env=registry.environments.first(where:{$0.id==request.environmentID && !$0.archived})else{return BrokerResponse(success:false,error:"ACCESS_DENIED")}
@@ -273,7 +274,14 @@ import FinanceCore
         var imported=0,needsReview=0,unrecognized=0,unchanged=0
         var failures:[String]=[]
         for file in files where ["csv","ofx","qfx","pdf","tsv"].contains(file.pathExtension.lowercased()) {
-            guard let profile=ImportProfile.matches(file,in:store.document.state) else{unrecognized+=1;continue}
+            let connection=Connections.owner(of:file.lastPathComponent,in:store.document.state)
+            // The file's own saved layout wins. Failing that, a layout remembered
+            // for the account this connection points at, so next month's
+            // differently-named statement still imports without a wizard visit.
+            guard let profile=ImportProfile.matches(file,in:store.document.state) ?? connection.flatMap({recipeProfile(for:$0,file:file,state:store.document.state)}) else {
+                if let connection { noteSeen(.unrecognized,connection:connection,file:file,store:store,failures:&failures) }
+                unrecognized+=1;continue
+            }
             do{
                 let data=try Data(contentsOf:file)
                 guard data.count<=ImportEngine.maximumBytes else{throw ImportError.fileTooLarge}
@@ -281,8 +289,12 @@ import FinanceCore
                 if store.document.state.importBatches.contains(where:{$0.fileHash==hash && $0.accountID==profile.accountID}){unchanged+=1;continue}
                 let parsed=try ImportEngine.preview(url:file,accountID:profile.accountID,environmentID:env.id,mapping:profile.mapping)
                 let staged=ImportEngine.review(parsed,in:store.document.state)
-                guard staged.canCommit,staged.selectedRecordCount>0 else{needsReview+=1;continue}
+                guard staged.canCommit,staged.selectedRecordCount>0 else{
+                    if let connection { noteSeen(.waiting,connection:connection,file:file,store:store,failures:&failures) }
+                    needsReview+=1;continue
+                }
                 try store.mutate(label:"Import "+parsed.fileName,attachment:StoredAttachment(fileName:parsed.fileName,data:data),mappingKey:profile.accountID,mapping:parsed.mapping){s in _=try ImportEngine.commit(staged,into:&s,environmentID:env.id)}
+                if let connection { noteSeen(.imported,connection:connection,file:file,store:store,failures:&failures) }
                 imported+=1
             }catch{failures.append("\(file.lastPathComponent): \(error.localizedDescription)")}
         }
@@ -295,5 +307,23 @@ import FinanceCore
         inboxSummary=parts.isEmpty ? "No statements in this folder yet." : parts.joined(separator:" · ")
         if !failures.isEmpty{self.error=failures.prefix(2).joined(separator:"\n")}
         else if imported>0{notice="Imported \(imported) \(imported==1 ? "statement":"statements") from \(folder.lastPathComponent)."}
+    }
+
+    /// A layout Hearth already knows for this connection's account, so a
+    /// differently-named statement from the same bank still imports. Only the
+    /// same file kind is considered: a remembered PDF layout never gets applied
+    /// to a CSV.
+    private func recipeProfile(for connection:AccountConnection,file:URL,state:FinanceState)->ImportProfile?{
+        let kind=file.pathExtension.lowercased()
+        return state.importProfiles.first { profile in
+            guard profile.accountID==connection.accountID,let name=profile.fileName else{return false}
+            guard URL(fileURLWithPath:name).pathExtension.lowercased()==kind else{return false}
+            return kind=="ofx" || kind=="qfx" || profile.mapping != nil
+        }
+    }
+
+    private func noteSeen(_ outcome:StatementObservation.Outcome,connection:AccountConnection,file:URL,store:VaultStore,failures:inout [String]){
+        do{try store.recordSeen(StatementObservation(connectionID:connection.id,fileName:file.lastPathComponent,outcome:outcome))}
+        catch{failures.append("\(file.lastPathComponent): \(error.localizedDescription)")}
     }
 }

@@ -101,8 +101,11 @@ public struct VaultDocument:Codable,Sendable {
     public var savedFilters:[SavedTransactionFilter] = []
     /// Requests Hearth has sent off this Mac. Not financial state: no revisions, no undo.
     public var egress:[EgressRecord] = []
+    /// The last inbox file seen per connection. Also not financial state: a scan
+    /// is an observation, so it must not create audit entries or undo steps.
+    public var connectionSeen:[String:StatementObservation] = [:]
     public init(environmentID:String,state:FinanceState){self.environmentID=environmentID;self.state=state}
-    private enum CodingKeys: String, CodingKey { case environmentID, revision, state, history, grants, receipts, attachments, importMappings, savedFilters, egress }
+    private enum CodingKeys: String, CodingKey { case environmentID, revision, state, history, grants, receipts, attachments, importMappings, savedFilters, egress, connectionSeen }
     public init(from decoder:Decoder) throws {
         let c=try decoder.container(keyedBy:CodingKeys.self)
         environmentID=try c.decode(String.self,forKey:.environmentID)
@@ -115,6 +118,7 @@ public struct VaultDocument:Codable,Sendable {
         importMappings=try c.decodeIfPresent([String:CSVMapping].self,forKey:.importMappings) ?? [:]
         savedFilters=try c.decodeIfPresent([SavedTransactionFilter].self,forKey:.savedFilters) ?? []
         egress=try c.decodeIfPresent([EgressRecord].self,forKey:.egress) ?? []
+        connectionSeen=try c.decodeIfPresent([String:StatementObservation].self,forKey:.connectionSeen) ?? [:]
     }
 
 }
@@ -175,6 +179,14 @@ public final class VaultStore {
         next.egress=EgressLedger.appending(record,to:next.egress)
         try save(next)
         return next.egress
+    }
+    /// Records what the inbox last saw for a connection. Outside `mutate` by
+    /// design: a scan observes, it does not change the ledger.
+    @discardableResult public func recordSeen(_ observation:StatementObservation)throws->[String:StatementObservation]{
+        var next=document
+        next.connectionSeen[observation.connectionID]=observation
+        try save(next)
+        return next.connectionSeen
     }
     public func replaceMetadata(_ body:(inout VaultDocument)throws->Void)throws{var next=document;try body(&next);guard next.environmentID==environmentID else{throw VaultError.message("ENVIRONMENT_MISMATCH")};guard next.state==document.state else{throw VaultError.message("Financial changes must use an audited domain command.")};try save(next)}
     @discardableResult public func mutate(label:String,actor:String="You",idempotencyKey:String?=nil,fingerprint:String="",attachment:StoredAttachment?=nil,mappingKey:String?=nil,mapping:CSVMapping?=nil,_ body:(inout FinanceState)throws->Void)throws->MutationResult {

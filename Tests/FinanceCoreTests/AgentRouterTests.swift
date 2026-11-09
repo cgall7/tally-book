@@ -596,4 +596,49 @@ final class AgentRouterTests: XCTestCase {
         XCTAssertEqual(created.error?.hasPrefix("ACCOUNT_RESTRICTED"), true)
     }
 
+
+    func testConnectionRecipeTravelsThroughTheAgentSurface() throws {
+        let store = try store(); let router = AgentRouter()
+        let create = router.handle(request("create_connection", arguments: [
+            "name": .string("Sapphire statements"),
+            "account_id": .string("a"),
+            "file_pattern": .string("chase-sapphire-*.pdf"),
+            "expected_day": .number(5),
+            "idempotency_key": .string("recipe-1")
+        ]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(create.success, create.error ?? "")
+        XCTAssertEqual(store.document.state.connections.first?.filePattern, "chase-sapphire-*.pdf")
+
+        // A pattern with a path separator in it is a file name pattern, not a path.
+        let update = router.handle(request("update_connection", arguments: [
+            "connection_id": .string(store.document.state.connections[0].id),
+            "expected_revision": .number(Decimal(store.document.state.connections[0].revision)),
+            "file_pattern": .string("../etc/*.pdf"),
+            "idempotency_key": .string("recipe-2")
+        ]), store: store, environmentName: "Latrell")
+        XCTAssertTrue(update.success, update.error ?? "")
+        XCTAssertEqual(store.document.state.connections.first?.filePattern, "..etc*.pdf")
+
+        // The inbox observation is visible to the agent but is not financial state:
+        // it adds no audit entry and does not bump the revision.
+        let changesBefore = store.document.history.count
+        let revisionBefore = store.document.revision
+        try store.recordSeen(StatementObservation(connectionID: store.document.state.connections[0].id, fileName: "chase-sapphire-2026-11.pdf", seenAt: "2026-11-08", outcome: .waiting))
+        let list = router.handle(request("list_connections"), store: store, environmentName: "Latrell")
+        XCTAssertTrue(list.success, list.error ?? "")
+        let payload = try JSONEncoder().encode(list.result)
+        let text = String(decoding: payload, as: UTF8.self)
+        XCTAssertTrue(text.contains("chase-sapphire-2026-11.pdf"), text)
+        XCTAssertTrue(text.contains("Files named ..etc*.pdf"), text)
+        XCTAssertEqual(store.document.history.count, changesBefore)
+        XCTAssertEqual(store.document.revision, revisionBefore)
+    }
+
+    func testSeenObservationDoesNotEnterHistoryOrUndo() throws {
+        let store = try store()
+        try store.recordSeen(StatementObservation(connectionID: "c1", fileName: "a.pdf", seenAt: "2026-11-08", outcome: .unrecognized))
+        XCTAssertEqual(store.document.connectionSeen["c1"]?.outcome, .unrecognized)
+        XCTAssertTrue(store.document.history.isEmpty)
+        XCTAssertEqual(store.document.revision, 0)
+    }
 }

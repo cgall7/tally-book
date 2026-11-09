@@ -44,7 +44,8 @@ struct StatementsCard: View {
     }
 
     private func row(_ connection: AccountConnection, state: FinanceState) -> some View {
-        let status = Connections.status(connection, state: state, today: hearthToday())
+        let seen = model.connectionSeen[connection.id]
+        let status = Connections.status(connection, state: state, today: hearthToday(), observation: seen)
         let account = state.accounts.first { $0.id == connection.accountID }
         return HStack(spacing: 13) {
             Image(systemName: "building.columns")
@@ -55,6 +56,11 @@ struct StatementsCard: View {
                 Text(detail(connection, status: status, account: account))
                     .font(.system(size: 10)).foregroundStyle(HearthTheme.secondary)
                     .lineLimit(1).truncationMode(.middle)
+                if let seen {
+                    Text("\(seen.fileName) · \(seen.label) \(hearthShortDate(seen.seenAt))")
+                        .font(.system(size: 10)).foregroundStyle(HearthTheme.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
             }
             Spacer()
             Pill(text: status.label, color: pillColor(status.state), icon: pillIcon(status.state))
@@ -85,6 +91,7 @@ struct StatementsCard: View {
             parts.append("day \(connection.expectedDay) of the month")
         }
         if let next = status.nextExpected { parts.append("next \(next)") }
+        if !connection.filePattern.isEmpty { parts.append("files matching \(connection.filePattern)") }
         if !connection.note.isEmpty { parts.append(connection.note) }
         return parts.joined(separator: " · ")
     }
@@ -92,7 +99,7 @@ struct StatementsCard: View {
     private func pillColor(_ state: ConnectionStatus.State) -> Color {
         switch state {
         case .current: return HearthTheme.forest
-        case .overdue: return HearthTheme.coral
+        case .overdue, .waiting: return HearthTheme.coral
         case .noStatement: return HearthTheme.secondary
         }
     }
@@ -101,6 +108,7 @@ struct StatementsCard: View {
         switch state {
         case .current: return "checkmark.circle"
         case .overdue: return "clock"
+        case .waiting: return "tray.and.arrow.down"
         case .noStatement: return "tray"
         }
     }
@@ -129,8 +137,22 @@ struct ConnectionEditor: View {
     @State private var accountID = ""
     @State private var statementsURL = ""
     @State private var expectedDay = 1
+    @State private var filePattern = ""
     @State private var note = ""
     @State private var environmentID = ""
+
+    /// Two things worth saying before saving: what next month's file would look
+    /// like, and whether the pattern is broad enough to claim every file.
+    private var matchPreview: String {
+        let trimmed = filePattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sample = trimmed
+            .replacingOccurrences(of: "*", with: "2026-11")
+            .replacingOccurrences(of: "?", with: "1")
+        guard let dot = trimmed.lastIndex(of: "."), trimmed.distance(from: dot, to: trimmed.endIndex) > 1 else {
+            return "Add the file type, for example *.pdf, so this does not claim every file in the folder."
+        }
+        return "Next month's file would look like \(sample)."
+    }
 
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !accountID.isEmpty
@@ -158,6 +180,16 @@ struct ConnectionEditor: View {
                 Field(title: "Statements page · optional") {
                     TextField("https://secure.chase.com/…", text: $statementsURL)
                 }
+                Field(title: "Files that belong to this account · optional") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        TextField("chase-sapphire-*.pdf", text: $filePattern)
+                        if !filePattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text(matchPreview)
+                                .font(.system(size: 10)).foregroundStyle(HearthTheme.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
                 Field(title: "Day of the month the statement usually arrives") {
                     Picker("Day", selection: $expectedDay) {
                         ForEach(Array(Connections.expectedDayRange), id: \.self) { day in Text("\(day)").tag(day) }
@@ -165,6 +197,11 @@ struct ConnectionEditor: View {
                 }
                 Field(title: "Note · optional") { TextField("Joint account, statement email", text: $note) }
                 Text("Hearth stores the address but never opens it. Pressing Open page in the list hands the link to your browser, where you are already signed in.")
+                    .font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("A file pattern is how the inbox recognizes this account's statement when next month's file has a new name. Use * for any run of characters — chase-sapphire-*.pdf covers every month.")
+                    .font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(.system(size: 11)).foregroundStyle(HearthTheme.secondary).lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -176,6 +213,7 @@ struct ConnectionEditor: View {
                 accountID = connection.accountID
                 statementsURL = connection.statementsURL
                 expectedDay = connection.expectedDay
+                filePattern = connection.filePattern
                 note = connection.note
             }
         }
@@ -189,6 +227,7 @@ struct ConnectionEditor: View {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedURL = statementsURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedPattern = filePattern.trimmingCharacters(in: .whitespacesAndNewlines)
         model.mutate(label: connection == nil ? "Added statement connection" : "Edited statement connection") { state in
             if let original = connection {
                 guard let current = state.connections.first(where: { $0.id == original.id }),
@@ -201,6 +240,7 @@ struct ConnectionEditor: View {
             next.accountID = accountID
             next.statementsURL = trimmedURL
             next.expectedDay = min(max(expectedDay, Connections.expectedDayRange.lowerBound), Connections.expectedDayRange.upperBound)
+            next.filePattern = trimmedPattern
             next.note = trimmedNote
             if connection != nil { next.revision += 1 }
             if let index = state.connections.firstIndex(where: { $0.id == next.id }) {
