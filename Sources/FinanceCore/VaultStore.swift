@@ -60,6 +60,9 @@ public enum KeychainKeys {
     public static func read(for id:String) throws -> Data {
         let query:[String:Any]=[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:id,kSecReturnData as String:true,kSecMatchLimit as String:kSecMatchLimitOne,kSecAttrSynchronizable as String:false]
         var value:CFTypeRef?; let status=SecItemCopyMatching(query as CFDictionary,&value)
+        if status==errSecUserCanceled || status==errSecAuthFailed || status==errSecInteractionNotAllowed {
+            throw VaultError.message("macOS would not let Hearth read this environment’s key from your login keychain (\(status)). If a password prompt appeared, choose Always Allow so this copy of Hearth is remembered. Nothing is lost either way; the vault is untouched.")
+        }
         guard status==errSecSuccess,let data=value as? Data else { throw VaultError.message("The key for this environment is unavailable in Keychain (\(status)). Restore an encrypted backup to recover it.") }
         return data
     }

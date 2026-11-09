@@ -57,6 +57,10 @@ import BankBridge
             try startBroker()
             if ProcessInfo.processInfo.arguments.contains("--demo") && environments.isEmpty {createEnvironment(name:"The Morgan family · Demo",demo:true)}
         }catch{self.error=error.localizedDescription}
+        // Published state starts empty until something calls `refresh`. Settings (the bridge card, the egress
+        // ledger, the statement inbox path) renders even while the vault is locked and reads that state, so a
+        // launch with an existing environment showed the bridge as Off even when its credential file was there.
+        refresh()
     }
     private func startBroker()throws{
         let server=BrokerServer(path:socketPath)

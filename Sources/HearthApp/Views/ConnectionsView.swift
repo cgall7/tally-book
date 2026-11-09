@@ -8,8 +8,7 @@ import FinanceCore
 /// date, so the app can tell you what is missing instead of silently having a gap.
 struct StatementsCard: View {
     @EnvironmentObject var model: AppModel
-    @State private var adding = false
-    @State private var editing: AccountConnection?
+    @State private var editor: ConnectionEditorTarget?
 
     var body: some View {
         HearthCard {
@@ -17,7 +16,7 @@ struct StatementsCard: View {
                 HStack {
                     SectionHeading(title: "Statements", subtitle: "Where each account's statement comes from")
                     Spacer()
-                    Button("Add connection") { adding = true }
+                    Button("Add connection") { editor = .new }
                         .buttonStyle(HearthButtonStyle())
                         .disabled(model.state == nil || (model.state?.accounts.contains { !$0.isArchived } ?? false) == false)
                 }
@@ -39,8 +38,7 @@ struct StatementsCard: View {
                     .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .sheet(isPresented: $adding) { ConnectionEditor(connection: nil) }
-        .sheet(item: $editing) { ConnectionEditor(connection: $0) }
+        .sheet(item: $editor) { ConnectionEditor(connection: $0.connection) }
     }
 
     private func row(_ connection: AccountConnection, state: FinanceState) -> some View {
@@ -70,7 +68,7 @@ struct StatementsCard: View {
                     .help("Opens \(url.absoluteString) in your browser")
             }
             Menu {
-                Button("Edit connection") { editing = connection }
+                Button("Edit connection") { editor = .existing(connection) }
                 Button("Open statements page") { if let url = statementURL(connection) { NSWorkspace.shared.open(url) } }
                     .disabled(statementURL(connection) == nil)
                 Divider()
@@ -124,6 +122,30 @@ struct StatementsCard: View {
     private func remove(_ connection: AccountConnection) {
         model.mutate(label: "Removed statement connection") { state in
             state.connections.removeAll { $0.id == connection.id }
+        }
+    }
+}
+
+/// Which connection the one editor sheet is open for.
+///
+/// Adding and editing share a single sheet on purpose: SwiftUI honours only the
+/// last `sheet` modifier attached to a view, so chaining a separate "add" sheet
+/// in front of the "edit" sheet left Add connection doing nothing at all.
+private enum ConnectionEditorTarget: Identifiable {
+    case new
+    case existing(AccountConnection)
+
+    var id: String {
+        switch self {
+        case .new: return "new"
+        case .existing(let connection): return connection.id
+        }
+    }
+
+    var connection: AccountConnection? {
+        switch self {
+        case .new: return nil
+        case .existing(let connection): return connection
         }
     }
 }
