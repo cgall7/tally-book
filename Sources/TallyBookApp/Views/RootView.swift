@@ -56,48 +56,48 @@ struct RootView: View {
         let compact = geometry.size.height < 850
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                TallyBookBrandMark(size: 40)
-                Text("tally book").font(.system(size: 24, weight: .semibold, design: .rounded)).tracking(-0.8)
+                TallyBookBrandMark(size: 34)
+                Text("tally book").font(.system(size: 23, weight: .semibold, design: .serif)).tracking(-0.8)
             }.frame(height:34).fixedSize(horizontal:false,vertical:true).padding(.horizontal, 22).padding(.top, 30).padding(.bottom, compact ? 21:29)
             environmentMenu.padding(.horizontal, 14)
-            Eyebrow(text: "Your workspace").padding(.horizontal, 25).padding(.top, compact ? 22:30).padding(.bottom, compact ? 8:11)
+            Eyebrow(text: "Your workspace", color: TallyBookTheme.sidebarSecondary).padding(.horizontal, 25).padding(.top, compact ? 22:30).padding(.bottom, compact ? 8:11)
             ForEach(workspacePages, id: \.self) { sidebarRow($0, compact: compact) }
-            Eyebrow(text: "Planning").padding(.horizontal, 25).padding(.top, compact ? 18:26).padding(.bottom, compact ? 8:11)
+            Eyebrow(text: "Planning", color: TallyBookTheme.sidebarSecondary).padding(.horizontal, 25).padding(.top, compact ? 18:26).padding(.bottom, compact ? 8:11)
             ForEach(planningPages, id: \.self) { sidebarRow($0, compact: compact) }
             Spacer(minLength: compact ? 8:20)
             if model.activeEnvironment?.isDemo == true && !compact {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack { Image(systemName: "sparkles"); Text("Demo environment").fontWeight(.medium) }.font(.system(size: 11))
-                    Text("These are fictional finances. Create an environment for your own.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
+                    Text("These are fictional finances. Create an environment for your own.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.sidebarSecondary).lineSpacing(3)
                     Button("Create environment") { model.showingNewEnvironment = true }.font(.system(size: 10, weight: .semibold)).buttonStyle(.plain).padding(.top, 3)
-                }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(TallyBookTheme.mint.opacity(0.55), in: RoundedRectangle(cornerRadius: 12)).padding(14)
+                }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(TallyBookTheme.sidebarSurface.opacity(0.55), in: RoundedRectangle(cornerRadius: 12)).padding(14)
             }
             sidebarRow("Settings", compact: compact)
             HStack(spacing: 7) {
                 Circle().fill(model.state == nil ? TallyBookTheme.ochre : TallyBookTheme.chart).frame(width: 5, height: 5)
-                Text(model.state == nil ? "Vault locked" : "Stored on this Mac").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
+                Text(model.state == nil ? "Vault locked" : "Stored on this Mac").font(.system(size: 10)).foregroundStyle(TallyBookTheme.sidebarSecondary)
                 Spacer()
                 Button { model.lockCurrent() } label: { Image(systemName: "lock").font(.system(size: 11)) }.buttonStyle(.plain).help("Lock current environment")
             }.fixedSize(horizontal:false,vertical:true).padding(.horizontal, 24).padding(.top, compact ? 10:20).padding(.bottom, compact ? 20:24)
-        }.frame(width:218,height:geometry.size.height,alignment:.top)
+        }.foregroundStyle(TallyBookTheme.sidebarInk).frame(width:218,height:geometry.size.height,alignment:.top)
         }.frame(width: 218).background(TallyBookTheme.sidebar)
-            .overlay(alignment: .trailing) { Rectangle().fill(TallyBookTheme.line).frame(width: 1) }
+            .overlay(alignment: .trailing) { Rectangle().fill(TallyBookTheme.sidebarLine).frame(width: 1) }
     }
     private var environmentMenu: some View {
         Button { environmentPopover.toggle() } label: {
             HStack(spacing: 10) {
-                Text(String((model.activeEnvironment?.name ?? "H").prefix(1)).uppercased())
+                Text(String((model.activeEnvironment?.name ?? "T").prefix(1)).uppercased())
                     .font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30)
-                    .background(TallyBookTheme.mint, in: RoundedRectangle(cornerRadius: 9))
+                    .background(TallyBookTheme.sidebarSurface, in: RoundedRectangle(cornerRadius: 9))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.activeEnvironment?.name ?? "Your environment").font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail)
-                    Text(model.activeEnvironment?.isDemo == true ? "DEMO ENVIRONMENT" : "LOCAL ENVIRONMENT").font(.system(size: 8, weight: .medium)).tracking(0.45).foregroundStyle(TallyBookTheme.secondary).lineLimit(1)
+                    Text(model.activeEnvironment?.isDemo == true ? "DEMO ENVIRONMENT" : "LOCAL ENVIRONMENT").font(.system(size: 8, weight: .medium)).tracking(0.45).foregroundStyle(TallyBookTheme.sidebarSecondary).lineLimit(1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9)).foregroundStyle(TallyBookTheme.secondary)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9)).foregroundStyle(TallyBookTheme.sidebarSecondary)
             }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle()).background(TallyBookTheme.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: 11))
-                .overlay(RoundedRectangle(cornerRadius: 11).stroke(TallyBookTheme.line.opacity(0.7), lineWidth: 1))
-        }.buttonStyle(.plain)
+                .contentShape(Rectangle()).background(TallyBookTheme.sidebarSurface.opacity(0.7), in: RoundedRectangle(cornerRadius: 11))
+                .overlay(RoundedRectangle(cornerRadius: 11).stroke(TallyBookTheme.sidebarLine.opacity(0.7), lineWidth: 1))
+        }.buttonStyle(.plain).foregroundStyle(TallyBookTheme.sidebarInk)
         .accessibilityLabel("Switch environment. Current environment: " + (model.activeEnvironment?.name ?? "None"))
         .popover(isPresented: $environmentPopover, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 8) {
@@ -133,10 +133,10 @@ struct RootView: View {
                 Text(page).font(.system(size: 12, weight: selected ? .semibold : .regular))
                 Spacer()
                 if page == "Transactions", let count = model.state?.transactions.filter({ $0.categoryID == nil && $0.kind == .expense }).count, count > 0 {
-                    Text("\(count)").font(.system(size: 9, weight: .medium)).foregroundStyle(TallyBookTheme.secondary).padding(.horizontal, 5).padding(.vertical, 2).background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 4))
+                    Text("\(count)").font(.system(size: 9, weight: .medium)).foregroundStyle(TallyBookTheme.sidebarSecondary).padding(.horizontal, 5).padding(.vertical, 2).background(TallyBookTheme.sidebarSurface, in: RoundedRectangle(cornerRadius: 4))
                 }
-            }.foregroundStyle(selected ? TallyBookTheme.ink : TallyBookTheme.secondary).padding(.horizontal, 12).padding(.vertical, compact ? 9:11)
-                .background(selected ? TallyBookTheme.surface : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+            }.foregroundStyle(TallyBookTheme.sidebarInk).padding(.horizontal, 12).padding(.vertical, compact ? 9:11)
+                .background(selected ? TallyBookTheme.sidebarSelection : Color.clear, in: RoundedRectangle(cornerRadius: 9))
         }.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 2)
     }
     private var topbar: some View {

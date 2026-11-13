@@ -32,7 +32,7 @@ struct AppearanceSettings: View {
     var body: some View {
         TallyBookCard {
             VStack(alignment: .leading, spacing: 18) {
-                SectionHeading(title: "Appearance", subtitle: "Make yourself comfortable. Applies to every environment on this Mac.")
+                SectionHeading(title: "Appearance", subtitle: "Saddle Ledger by day. Midnight Ranch after dark.")
                 Picker("Appearance", selection: $appearance) {
                     ForEach(AppAppearance.allCases) { option in
                         Text(option.rawValue).tag(option)

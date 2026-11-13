@@ -29,7 +29,7 @@ struct TransactionsView: View {
             let rows = filtered(state)
             VStack(alignment: .leading, spacing: 23) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 7) { Text("Transactions").font(.system(size: 29, weight: .medium)).tracking(-0.8); Text("\(rows.count) transactions · newest first").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }
+                    VStack(alignment: .leading, spacing: 7) { Text("Transactions").font(.system(size: 29, weight: .semibold, design: .serif)).tracking(-0.8); Text("\(rows.count) transactions · newest first").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }
                     Spacer()
                     Button { model.undoLastChange() } label: { Label("Undo last change", systemImage: "arrow.uturn.backward") }.buttonStyle(TallyBookButtonStyle())
                 }

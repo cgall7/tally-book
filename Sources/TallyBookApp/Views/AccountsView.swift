@@ -11,7 +11,7 @@ struct AccountsView: View {
         if let state = model.state {
             ScrollView {
                 VStack(alignment: .leading, spacing: 27) {
-                    HStack { VStack(alignment: .leading, spacing: 7) { Text("Accounts").font(.system(size: 30, weight: .medium)).tracking(-0.8); Text("Balances as of \(tallyToday())").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); Button { add = true } label: { Label("Add account", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
+                    HStack { VStack(alignment: .leading, spacing: 7) { Text("Accounts").font(.system(size: 30, weight: .semibold, design: .serif)).tracking(-0.8); Text("Balances as of \(tallyToday())").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); Button { add = true } label: { Label("Add account", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
                     HStack(spacing: 20) {
                         let o = FinanceEngine.overview(state)
                         TallyBookCard { VStack(alignment: .leading, spacing: 10) { Eyebrow(text: "Assets"); AmountText(amount: o.assets, size: 33); Text("Cash, investments, and property").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) } }

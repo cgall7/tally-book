@@ -16,7 +16,7 @@ struct BudgetView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     HStack {
-                        VStack(alignment: .leading, spacing: 7) { Text("Budget").font(.system(size: 30, weight: .medium)).tracking(-0.9); Text("Plan vs. actual by category").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }
+                        VStack(alignment: .leading, spacing: 7) { Text("Budget").font(.system(size: 30, weight: .semibold, design: .serif)).tracking(-0.9); Text("Plan vs. actual by category").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }
                         Spacer()
                         Button { proposal = true } label: { Label("Build from my spending", systemImage: "sparkles") }.buttonStyle(TallyBookButtonStyle(prominent: true))
                     }

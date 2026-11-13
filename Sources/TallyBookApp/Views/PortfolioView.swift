@@ -18,7 +18,7 @@ struct PortfolioView: View {
             let missingRates = holdings.filter { baseValue($0.marketValue, holding: $0, state: state) == nil }.count
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    HStack { VStack(alignment: .leading, spacing: 7) { Text("Portfolio").font(.system(size: 30, weight: .medium)).tracking(-0.8); Text("Market value at recorded prices").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); Button("Record activity") { activity = true }.buttonStyle(TallyBookButtonStyle()); Button { add = true } label: { Label("Add holding", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
+                    HStack { VStack(alignment: .leading, spacing: 7) { Text("Portfolio").font(.system(size: 30, weight: .semibold, design: .serif)).tracking(-0.8); Text("Market value at recorded prices").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); Button("Record activity") { activity = true }.buttonStyle(TallyBookButtonStyle()); Button { add = true } label: { Label("Add holding", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
                     HStack(alignment: .top, spacing: 22) {
                         TallyBookCard {
                             VStack(alignment: .leading, spacing: 19) {

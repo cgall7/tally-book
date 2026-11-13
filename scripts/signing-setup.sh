@@ -22,10 +22,21 @@ identity="Tally Book Local Signing"
 directory="$HOME/Library/Application Support/TallyBook/Signing"
 keychain="$directory/tallybook-signing.keychain-db"
 
-if [[ -f "$keychain" ]] && security find-identity -v -p codesigning "$keychain" 2>/dev/null | grep -q "$identity"; then
-    print "Signing identity already present: $identity"
-    exit 0
-fi
+# Reuse an existing identity, including the pre-rename identity. Never replace
+# a certificate merely because its keychain is locked or inaccessible.
+for candidate in "$keychain" "$HOME/Library/Application Support/Hearth/Signing/hearth-signing.keychain-db"; do
+    if [[ -f "$candidate" ]]; then
+        security unlock-keychain -p "" "$candidate"
+        if security find-identity -v -p codesigning "$candidate" | grep -Eq '"(Tally Book|Hearth) Local Signing"'; then
+            security lock-keychain "$candidate"
+            print "Keeping existing stable signing identity in $candidate"
+            exit 0
+        fi
+        security lock-keychain "$candidate" || true
+        print -u2 "Existing signing keychain needs repair: $candidate. Refusing to replace its identity."
+        exit 1
+    fi
+done
 
 umask 077
 mkdir -p "$directory"
@@ -49,7 +60,6 @@ openssl pkcs12 -export -legacy -out "$work/identity.p12" \
 
 # An empty password here is deliberate: the keychain only holds a throwaway
 # self-signed identity and must be usable from a non-interactive build.
-if [[ -f "$keychain" ]]; then security delete-keychain "$keychain" 2>/dev/null || true; fi
 security create-keychain -p "" "$keychain"
 security set-keychain-settings -lut 21600 "$keychain"
 security unlock-keychain -p "" "$keychain"
@@ -60,7 +70,7 @@ security import "$work/identity.p12" -k "$keychain" -P "tallybook" \
 # certificate in your user trust settings; undo with:
 #   security find-certificate -p -c "Tally Book Local Signing" <keychain> > cert.pem
 #   security remove-trusted-cert cert.pem
-security add-trusted-cert -r trustRoot -k "$keychain" "$work/cert.pem"
+security add-trusted-cert -r trustRoot -p codeSign -k "$keychain" "$work/cert.pem"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" "$keychain" >/dev/null
 chmod 600 "$keychain"
 security lock-keychain "$keychain"

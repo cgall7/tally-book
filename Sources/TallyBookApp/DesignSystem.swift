@@ -6,25 +6,32 @@ typealias Category = FinanceCore.Category
 
 /// Tally Book's quiet, native visual vocabulary. Dynamic colors support both appearances.
 enum TallyBookTheme {
-    static let canvas = adaptive(light: 0xF7F6F2, dark: 0x171B19)
-    static let sidebar = adaptive(light: 0xEFEFE8, dark: 0x111613)
-    static let surface = adaptive(light: 0xFFFFFF, dark: 0x202723)
-    static let raised = adaptive(light: 0xF0F3EC, dark: 0x29332C)
-    static let ink = adaptive(light: 0x20362D, dark: 0xE5EBE4)
-    static let secondary = adaptive(light: 0x778078, dark: 0xA2AEA4)
-    static let forest = adaptive(light: 0x274B3B, dark: 0xA3C9AA)
-    static let mint = adaptive(light: 0xDCE9DB, dark: 0x304937)
-    static let line = adaptive(light: 0xE1E5DC, dark: 0x354039)
-    static let coral = adaptive(light: 0xB86F54, dark: 0xE3A286)
-    static let ochre = adaptive(light: 0xB59458, dark: 0xD5BB82)
-    static let chart = Color(red: 0.30, green: 0.48, blue: 0.36)
+    // Saddle Ledger: parchment, espresso, and turquoise; Midnight Ranch after dark.
+    static let canvas = adaptive(light: 0xF4EBDD, dark: 0x171D21)
+    static let sidebar = Color(red: 41/255, green: 32/255, blue: 25/255)
+    static let surface = adaptive(light: 0xFFFDF8, dark: 0x242A2D)
+    static let raised = adaptive(light: 0xEBE1D2, dark: 0x303739)
+    static let ink = adaptive(light: 0x292019, dark: 0xEBE5D8)
+    static let secondary = adaptive(light: 0x6C6055, dark: 0xB9B5AB)
+    static let forest = adaptive(light: 0x326C66, dark: 0x8DC9BF)
+    static let mint = adaptive(light: 0xDCE9E3, dark: 0x2C4543)
+    static let line = adaptive(light: 0xD9CDBB, dark: 0x414748)
+    static let coral = adaptive(light: 0xA74332, dark: 0xEF9E89)
+    static let ochre = adaptive(light: 0x82611F, dark: 0xDCC08A)
+    static let chart = adaptive(light: 0x447F77, dark: 0x8DC9BF)
+    static let saddle = adaptive(light: 0x9B6846, dark: 0xD0AA86)
+    static let sidebarInk = Color(red: 235/255, green: 229/255, blue: 216/255)
+    static let sidebarSecondary = Color(red: 193/255, green: 181/255, blue: 166/255)
+    static let sidebarSurface = Color(red: 57/255, green: 46/255, blue: 37/255)
+    static let sidebarLine = Color(red: 81/255, green: 66/255, blue: 53/255)
+    static let sidebarSelection = Color(red: 57/255, green: 112/255, blue: 105/255)
     static func adaptive(light: UInt32, dark: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             let value = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
             return NSColor(srgbRed: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: 1)
         })
     }
-    static let palette: [Color] = [chart, .init(red: 0.60, green: 0.70, blue: 0.51), ochre, coral, .init(red: 0.58, green: 0.65, blue: 0.73), .init(red: 0.67, green: 0.59, blue: 0.68)]
+    static let palette: [Color] = [chart, saddle, ochre, coral, adaptive(light: 0x526F87, dark: 0x9EB7CD), adaptive(light: 0x79687D, dark: 0xC0A7BE)]
 }
 
 struct TallyBookCard<Content: View>: View {
@@ -32,15 +39,16 @@ struct TallyBookCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         content.padding(padding).frame(maxWidth: .infinity, alignment: .leading)
-            .background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(TallyBookTheme.line.opacity(0.7), lineWidth: 1))
+            .background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(TallyBookTheme.line.opacity(0.7), lineWidth: 1))
     }
 }
 
 struct Eyebrow: View {
     let text: String
+    var color: Color = TallyBookTheme.secondary
     var body: some View {
-        Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(1.7).foregroundStyle(TallyBookTheme.secondary)
+        Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(1.7).foregroundStyle(color)
     }
 }
 
@@ -49,7 +57,7 @@ struct SectionHeading: View {
     var subtitle: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: 19, weight: .semibold)).foregroundStyle(TallyBookTheme.ink)
+            Text(title).font(.system(size: 19, weight: .semibold, design: .serif)).foregroundStyle(TallyBookTheme.ink)
             if let subtitle { Text(subtitle).font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
         }
     }
@@ -81,9 +89,34 @@ struct TallyBookButtonStyle: ButtonStyle {
     }
 }
 
-/// Shared artwork for the sidebar and welcome screen.
+/// The flat ranch brand remains crisp in the sidebar, independently of the leather icon.
+struct TallyBookRanchBrand: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height)
+        }
+        p.move(to: point(0.12, 0.22)); p.addLine(to: point(0.12, 0.15))
+        p.addLine(to: point(0.80, 0.15)); p.addLine(to: point(0.80, 0.22))
+        p.move(to: point(0.43, 0.15)); p.addLine(to: point(0.43, 0.85))
+        p.move(to: point(0.43, 0.39)); p.addLine(to: point(0.68, 0.39))
+        p.addCurve(to: point(0.68, 0.61), control1: point(0.91, 0.39), control2: point(0.91, 0.61))
+        p.addLine(to: point(0.43, 0.61))
+        p.move(to: point(0.68, 0.61))
+        p.addCurve(to: point(0.68, 0.85), control1: point(0.94, 0.61), control2: point(0.94, 0.85))
+        p.addLine(to: point(0.37, 0.85))
+        return p
+    }
+}
 struct TallyBookBrandMark: View {
     var size: CGFloat = 40
+    var body: some View {
+        TallyBookRanchBrand().stroke(style: StrokeStyle(lineWidth: size * 0.095, lineCap: .round, lineJoin: .round))
+            .frame(width: size, height: size).accessibilityLabel("Tally Book")
+    }
+}
+struct TallyBookBookIcon: View {
+    var size: CGFloat = 96
     static let artwork: NSImage = {
         let url = Bundle.main.url(forResource: "TallyBookBrand", withExtension: "png")
         return url.flatMap { NSImage(contentsOf: $0) } ?? NSImage()
@@ -91,7 +124,7 @@ struct TallyBookBrandMark: View {
     var body: some View {
         Image(nsImage: Self.artwork).resizable().interpolation(.high)
             .aspectRatio(contentMode: .fit).frame(width: size, height: size)
-            .accessibilityLabel("Tally Book")
+            .accessibilityLabel("Tally Book leather ledger")
     }
 }
 
@@ -105,12 +138,12 @@ struct EmptyState: View {
     var body: some View {
         VStack(spacing: 14) {
             if brandMark {
-                TallyBookBrandMark(size: 96)
+                TallyBookBookIcon(size: 96)
             } else {
                 Image(systemName: icon).font(.system(size: 31, weight: .light)).foregroundStyle(TallyBookTheme.forest)
                     .frame(width: 74, height: 74).background(TallyBookTheme.mint, in: RoundedRectangle(cornerRadius: 23))
             }
-            Text(title).font(.system(size: 23, weight: .semibold)).foregroundStyle(TallyBookTheme.ink)
+            Text(title).font(.system(size: 23, weight: .semibold, design: .serif)).foregroundStyle(TallyBookTheme.ink)
             Text(detail).font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary).multilineTextAlignment(.center).frame(maxWidth: 370)
             if let action, let perform { Button(action, action: perform).buttonStyle(TallyBookButtonStyle(prominent: true)).padding(.top, 6) }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(40)
@@ -165,7 +198,7 @@ struct EditorFrame<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.system(size: 25, weight: .semibold)).foregroundStyle(TallyBookTheme.ink)
+                Text(title).font(.system(size: 25, weight: .semibold, design: .serif)).foregroundStyle(TallyBookTheme.ink)
                 if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
             }.padding(28)
             Divider().overlay(TallyBookTheme.line)

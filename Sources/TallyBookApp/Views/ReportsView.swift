@@ -12,7 +12,7 @@ struct ReportsView: View {
             let income = flows.reduce(Decimal(0)) { $0 + $1.income }, spending = flows.reduce(Decimal(0)) { $0 + $1.spending }
             ScrollView {
                 VStack(alignment: .leading, spacing: 27) {
-                    HStack { VStack(alignment: .leading, spacing: 7) { Text("Reports").font(.system(size: 30, weight: .medium)).tracking(-0.8); Text("Last six months").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); Menu { Button("Export transactions as CSV") { model.exportCSV() }; Button("Export environment as JSON") { model.exportJSON() } } label: { Label("Export data", systemImage: "square.and.arrow.up") }.menuStyle(.borderlessButton).frame(width: 135) }
+                    HStack { VStack(alignment: .leading, spacing: 7) { Text("Reports").font(.system(size: 30, weight: .semibold, design: .serif)).tracking(-0.8); Text("Last six months").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); Menu { Button("Export transactions as CSV") { model.exportCSV() }; Button("Export environment as JSON") { model.exportJSON() } } label: { Label("Export data", systemImage: "square.and.arrow.up") }.menuStyle(.borderlessButton).frame(width: 135) }
                     TallyBookCard {
                         VStack(alignment: .leading, spacing: 25) {
                             HStack { SectionHeading(title: "Income and spending", subtitle: "Last six months · recorded transactions"); Spacer(); chartKey("Income", color: TallyBookTheme.chart); chartKey("Spending", color: TallyBookTheme.ochre) }

@@ -33,7 +33,7 @@ import AppKit
 final class TallyBookDelegate:NSObject,NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Read the bundled artwork directly rather than a stale Launch Services icon.
-        if let url = Bundle.main.url(forResource: "Tally Book", withExtension: "icns"),
+        if let url = Bundle.main.url(forResource: "TallyBook", withExtension: "icns"),
            let icon = NSImage(contentsOf: url) { NSApp.applicationIconImage = icon }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{false}

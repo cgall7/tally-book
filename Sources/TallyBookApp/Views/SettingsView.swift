@@ -25,7 +25,7 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                VStack(alignment: .leading, spacing: 7) { Text("Settings").font(.system(size: 30, weight: .medium)).tracking(-0.8); Text("Environments, agent access, backups, and rules.").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }
+                VStack(alignment: .leading, spacing: 7) { Text("Settings").font(.system(size: 30, weight: .semibold, design: .serif)).tracking(-0.8); Text("Environments, agent access, backups, and rules.").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }
                 AppearanceSettings()
                 TallyBookCard {
                     VStack(alignment: .leading, spacing: 20) {

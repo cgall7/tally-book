@@ -21,7 +21,7 @@ struct OverviewView: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 8) {
                             Eyebrow(text: tallyMonthLabel(month))
-                            Text("Overview").font(.system(size: 30, weight: .medium)).tracking(-0.9)
+                            Text("Your books, in order.").font(.system(size: 30, weight: .semibold, design: .serif)).tracking(-0.9)
                             Text("Balances as of \(tallyToday())").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary)
                         }
                         Spacer()
