@@ -3,7 +3,7 @@ import Foundation
 /// A rule expressed as a sentence, resolved against this environment's own
 /// categories and transactions.
 ///
-/// Teaching Hearth is deterministic on purpose. The sentence is parsed here, not
+/// Teaching Tally Book is deterministic on purpose. The sentence is parsed here, not
 /// by a model, so a rule can never be invented from context that is not in the
 /// ledger, and teaching still works with no AI runtime running. Nothing is
 /// written until the user confirms the proposal.
@@ -42,7 +42,7 @@ public struct RuleProposal: Identifiable, Equatable, Sendable {
 }
 
 /// Turns “anything with parking in the label should be transportation” into a
-/// rule Hearth can apply, and applies it to rows that already exist.
+/// rule Tally Book can apply, and applies it to rows that already exist.
 public enum RuleTeaching {
     public enum Parse: Equatable {
         case rule(RuleProposal)

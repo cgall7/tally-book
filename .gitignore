@@ -18,6 +18,8 @@ environments.json
 *.db-shm
 *.sqlite
 *.sqlite3
+*.tallybook
+*.tallybookbackup
 *.hearthbackup
 *.sock
 .env

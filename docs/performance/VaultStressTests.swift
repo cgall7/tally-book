@@ -2,7 +2,7 @@ import XCTest
 @testable import FinanceCore
 final class VaultStressTests: XCTestCase {
  func testHundredThousandRowVaultWrite() throws {
-  let directory=FileManager.default.temporaryDirectory.appendingPathComponent("hearth-stress-vault-"+UUID().uuidString)
+  let directory=FileManager.default.temporaryDirectory.appendingPathComponent("tallybook-stress-vault-"+UUID().uuidString)
   defer {try? FileManager.default.removeItem(at:directory)}
   let url=directory.appendingPathComponent("vault.db"),key=Data(repeating:91,count:32)
   var state=FinanceState(accounts:[.init(id:"a",name:"Checking",openingBalance:100000)],categories:[.init(id:"food",name:"Food")])
@@ -13,6 +13,6 @@ final class VaultStressTests: XCTestCase {
   store=nil
   let reloadStart=Date();let reopened=try VaultStore(url:url,environmentID:"stress",key:key);let reload=Date().timeIntervalSince(reloadStart)
   XCTAssertEqual(reopened.document.state.transactions[50000].amount,Decimal(string:"42.17")!)
-  print(String(format:"HEARTH_VAULT_STRESS 100000 rows: initial %.3fs; mutate one record %.3fs; reopen %.3fs",initial,mutation,reload))
+  print(String(format:"TALLYBOOK_VAULT_STRESS 100000 rows: initial %.3fs; mutate one record %.3fs; reopen %.3fs",initial,mutation,reload))
  }
 }

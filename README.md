@@ -1,4 +1,4 @@
-# Hearth
+# Tally Book
 
 A native, local macOS personal finance workspace. Independent encrypted environments keep personal and household finances separate. The companion MCP server lets a deliberately authorized agent work with one environment at a time.
 
@@ -8,13 +8,13 @@ Requires macOS 15+ and Xcode with Swift 6.1 or newer. The initial dependency res
 
 ```sh
 ./scripts/build.sh
-open dist/Hearth.app
+open dist/Tally Book.app
 ./scripts/test.sh
 ```
 
-The supplied bundle targets Apple Silicon and is locally signed, not notarized for public distribution. Run `./scripts/signing-setup.sh` once before building: it creates a stable self-signed identity (and trusts that one certificate locally) so macOS stops asking for your login password to unlock the vault after each rebuild. Without it, `build.sh` falls back to ad-hoc signing and prints a warning. The source can be rebuilt with the available Mac toolchain. No Apple developer membership, bank account integration, Python runtime, Node runtime, or Homebrew installation is required to use the packaged app. The native bundle includes its helper at `Hearth.app/Contents/MacOS/hearth-mcp`.
+The supplied bundle targets Apple Silicon and is locally signed, not notarized for public distribution. Run `./scripts/signing-setup.sh` once before building: it creates a stable self-signed identity (and trusts that one certificate locally) so macOS stops asking for your login password to unlock the vault after each rebuild. Without it, `build.sh` falls back to ad-hoc signing and prints a warning. The source can be rebuilt with the available Mac toolchain. No Apple developer membership, bank account integration, Python runtime, Node runtime, or Homebrew installation is required to use the packaged app. The native bundle includes its helper at `Tally Book.app/Contents/MacOS/tallybook-mcp`.
 
-The default store is `~/Library/Application Support/Hearth`. `HEARTH_DATA_DIR` can select a separate directory for development/tests. Do not point tests at a real store.
+The default store is `~/Library/Application Support/Tally Book`. `TALLYBOOK_DATA_DIR` can select a separate directory for development/tests. Do not point tests at a real store.
 
 Start with [the quick-start walkthrough](docs/QUICKSTART.md), [import format notes](docs/IMPORTS.md), [agent setup](docs/MCP.md), and [the optional SimpleFIN bridge](docs/SIMPLEFIN.md).
 
@@ -28,11 +28,11 @@ Use Settings for backups, exports, categorization rules, recurring plans, dated 
 
 ## Agent connection
 
-In the desired environment, open Settings and create a read-only or editing connection. The generated client configuration is copied to the clipboard; it points to a mode-0600 credential file. Paste that configuration into your MCP client’s settings. Keep Hearth open and the target environment unlocked.
+In the desired environment, open Settings and create a read-only or editing connection. The generated client configuration is copied to the clipboard; it points to a mode-0600 credential file. Paste that configuration into your MCP client’s settings. Keep Tally Book open and the target environment unlocked.
 
 Profiles are bound to immutable environment IDs. Switching the visible app does not redirect a profile. A tool request naming a different environment is rejected. Connections can be revoked immediately in Settings. Agent import access additionally requires approving a local directory for that app session.
 
-A cloud AI client can send tool results to its provider. Local storage in Hearth does not make the external host local. No MCP tool moves money, executes trades, accesses bank credentials, runs arbitrary SQL, or executes shell commands.
+A cloud AI client can send tool results to its provider. Local storage in Tally Book does not make the external host local. No MCP tool moves money, executes trades, accesses bank credentials, runs arbitrary SQL, or executes shell commands.
 
 ## Privacy and recovery
 
@@ -46,7 +46,7 @@ Separate vaults protect against accidental mixing and enforce app/agent permissi
 
 ## Scope and evidence
 
-Hearth has no required backend, telemetry, cloud AI, or live quote feed. Valuations can be imported or entered manually with dates. Universal PDF parsing, direct bank-login synchronization, tax filing, trading, multi-device sync, and cross-environment consolidation are outside this release. The one optional exception is the read-only [SimpleFIN bridge](docs/SIMPLEFIN.md): it is off until you paste a setup token, talks only to `*.simplefin.org`, and every request it makes appears in the egress ledger.
+Tally Book has no required backend, telemetry, cloud AI, or live quote feed. Valuations can be imported or entered manually with dates. Universal PDF parsing, direct bank-login synchronization, tax filing, trading, multi-device sync, and cross-environment consolidation are outside this release. The one optional exception is the read-only [SimpleFIN bridge](docs/SIMPLEFIN.md): it is off until you paste a setup token, talks only to `*.simplefin.org`, and every request it makes appears in the egress ledger.
 
 Reporting currency is USD; foreign account valuations use dated stored exchange rates. Cross-currency transfers are rejected. Budget income comes from recorded transactions; confirmed recurring plans support forecasts.
 

@@ -70,7 +70,7 @@ final class EgressLedgerTests: XCTestCase {
     }
 
     func testLedgerSurvivesAVaultRoundTrip() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hearth-egress-tests-" + UUID().uuidString)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tallybook-egress-tests-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("vault.sqlite")

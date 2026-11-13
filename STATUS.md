@@ -1,10 +1,10 @@
-# Hearth 1.0 — ready for local use
+# Tally Book 1.0 — ready for local use
 
 Release acceptance completed on 2026-10-30.
 
 Appearance update on 2026-10-30: prominent System / Light / Dark controls are available in Settings, including before onboarding or while locked. ⌘, opens Settings. The preference persists locally and applies across the application, sheets, and native file panels. Release build, native appearance checks, restart persistence, and strict signature verification passed; the distribution ZIP has been refreshed. See artifacts/appearance-verification.json.
 
-Native application and bundled MCP helper: `dist/Hearth.app`. Standalone helper: `dist/hearth-mcp`. Source, fictional fixtures, reproducible build scripts, and documentation are complete.
+Native application and bundled MCP helper: `dist/Tally Book.app`. Standalone helper: `dist/tallybook-mcp`. Source, fictional fixtures, reproducible build scripts, and documentation are complete.
 
 ## Verified
 - Optimized release suite: **115 tests, zero failures**, including local Vision OCR, exact financial math, SQLCipher, portable backup restoration, permissions, safe undo, and concurrency.
@@ -22,4 +22,4 @@ Post-package native UI checks passed after the Mac was unlocked: editing connect
 ## Handoff
 See docs/QUICKSTART.md, docs/IMPORTS.md, docs/MCP.md, and ACCEPTANCE.md. No real financial data was used. Reporting currency is USD; cross-currency transfers, live feeds, bank sync, cloud sync, trading, tax filing, and automatic cross-environment consolidation are outside this release. The binary is locally signed and not notarized for public distribution.
 
-The isolated temporary-data QA process was stopped before handoff. The updated packaged app is open normally at Settings, using the permanent local Application Support/Hearth directory, with the original Light preference restored after appearance testing. Create the first personal environment from Overview or the environment switcher; no fictional QA records or agent credentials were added to that store.
+The isolated temporary-data QA process was stopped before handoff. The updated packaged app is open normally at Settings, using the permanent local Application Support/Tally Book directory, with the original Light preference restored after appearance testing. Create the first personal environment from Overview or the environment switcher; no fictional QA records or agent credentials were added to that store.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// One request Hearth sent off this Mac, kept so the promise is checkable
+/// One request Tally Book sent off this Mac, kept so the promise is checkable
 /// rather than asserted.
 ///
 /// The ledger is a mirror, not a lock: it proves what was handed over. What
@@ -15,7 +15,7 @@ public struct EgressRecord: Codable, Sendable, Identifiable, Equatable {
     public var model: String
     /// What you asked, in your words.
     public var question: String
-    /// The exact text Hearth sent, verbatim.
+    /// The exact text Tally Book sent, verbatim.
     public var request: String
     /// What came back, so the answer is auditable later.
     public var response: String
@@ -92,7 +92,7 @@ public enum EgressLedger {
         )
     }
 
-    /// Counts long digit runs, the shape of an account or card number. Hearth's
+    /// Counts long digit runs, the shape of an account or card number. Tally Book's
     /// brief carries balances and merchant names, not full numbers; a non-zero
     /// count here is worth looking at.
     ///

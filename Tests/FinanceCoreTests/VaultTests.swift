@@ -5,7 +5,7 @@ final class VaultTests: XCTestCase {
     var directory: URL!
     let key = Data(repeating: 71, count: 32)
     override func setUpWithError() throws {
-        directory=FileManager.default.temporaryDirectory.appendingPathComponent("hearth-vault-test-"+UUID().uuidString,isDirectory:true)
+        directory=FileManager.default.temporaryDirectory.appendingPathComponent("tallybook-vault-test-"+UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
     }
     override func tearDownWithError() throws { if let directory { try FileManager.default.removeItem(at:directory) } }

@@ -100,7 +100,7 @@ final class ConnectionsTests: XCTestCase {
         XCTAssertNil(Connections.owner(of: "statement.pdf", in: only))
 
         // Two connections claiming one file is ambiguous, so neither wins and the
-        // import wizard decides instead of Hearth guessing.
+        // import wizard decides instead of Tally Book guessing.
         let ambiguous = FinanceState(connections: [
             AccountConnection(id: "c1", name: "A", accountID: "a", filePattern: "*.pdf"),
             AccountConnection(id: "c2", name: "B", accountID: "b", filePattern: "sapphire*")

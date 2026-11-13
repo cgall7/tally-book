@@ -1,6 +1,6 @@
 import Foundation
 
-/// The rule that keeps Hearth's "data never leaves this Mac" promise intact
+/// The rule that keeps Tally Book's "data never leaves this Mac" promise intact
 /// while still letting a local model read a summary of it.
 ///
 /// There is exactly one exception to the app's zero-networking property and it

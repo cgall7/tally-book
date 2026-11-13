@@ -1,7 +1,7 @@
 import XCTest
 @testable import FinanceCore
 
-/// Teaching Hearth from a sentence. The parser is deterministic, so these tests
+/// Teaching Tally Book from a sentence. The parser is deterministic, so these tests
 /// pin both what becomes a rule and what deliberately does not.
 final class RuleTeachingTests: XCTestCase {
 

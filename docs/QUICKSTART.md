@@ -1,8 +1,8 @@
-# Your first hour with Hearth
+# Your first hour with Tally Book
 
 ## Make your spaces
 
-Open `dist/Hearth.app`. Choose **Create an environment** for your own records, or **Explore the fictional demo** to try the entire app safely. Create separate environments such as Latrell and Latrell’s wife through the sidebar switcher. Each one has a separate encrypted database and agent access. A Household environment is another independent ledger; it does not automatically combine the other two.
+Open `dist/Tally Book.app`. Choose **Create an environment** for your own records, or **Explore the fictional demo** to try the entire app safely. Create separate environments such as Latrell and Latrell’s wife through the sidebar switcher. Each one has a separate encrypted database and agent access. A Household environment is another independent ledger; it does not automatically combine the other two.
 
 Switching locks the previous environment by default. Returning to a real environment uses macOS device authentication. The optional “keep previous environment unlocked” setting is useful only when you deliberately want an agent to keep working there.
 
@@ -16,7 +16,7 @@ In Accounts, enter each account’s opening balance and date. The opening balanc
 
 For brokerage accounts, choose **Investment cash + holdings** and enter only the uninvested cash as the opening balance. Import holdings separately. For a house or other manually valued asset, record dated valuations. Do not enter the same asset in two different accounts.
 
-A property is one dated value, not shares. Choose **Real estate** when adding or editing a holding and the form asks only for the address or name, the estimated value, the date that value applies to, and an optional purchase price; ticker, quantity, and price per unit disappear. Hearth keeps every earlier value in history. It also never contacts Zillow, Redfin, or a county record, so a Zestimate has to be brought in from outside: **Copy a Zillow request for your agent** in the property form puts a ready prompt on the clipboard, and an agent connected over MCP records the answer with `record_valuation` and `source: "Zillow Zestimate"`. See [MCP.md](MCP.md).
+A property is one dated value, not shares. Choose **Real estate** when adding or editing a holding and the form asks only for the address or name, the estimated value, the date that value applies to, and an optional purchase price; ticker, quantity, and price per unit disappear. Tally Book keeps every earlier value in history. It also never contacts Zillow, Redfin, or a county record, so a Zestimate has to be brought in from outside: **Copy a Zillow request for your agent** in the property form puts a ready prompt on the clipboard, and an agent connected over MCP records the answer with `record_valuation` and `source: "Zillow Zestimate"`. See [MCP.md](MCP.md).
 
 ## Import and reconcile
 
@@ -26,15 +26,15 @@ Use the account’s reconciliation action to compare its calculated balance with
 
 ## Know which statement is missing
 
-In Settings, **Statements** lists every institution you import from. A connection holds a name, the account it belongs to, the page you download from, and the day of the month the statement usually arrives. Add a **file pattern** if the bank renames its export each month — `chase-sapphire-*.pdf` covers every statement. Once a file matches, the row says whether it imported or is waiting for you, instead of only ever saying a statement is missing. Hearth never contacts the bank: **Open page** hands the saved link to your browser, where you are already signed in. The status comes from imports already in this environment, so a connection reads **Current** once a statement for that account has been imported since its due day, and **Expected** when the day has passed with nothing new. An agent connected over MCP can do the same work with `create_connection`, `update_connection`, `delete_connection`, and `list_connections`.
+In Settings, **Statements** lists every institution you import from. A connection holds a name, the account it belongs to, the page you download from, and the day of the month the statement usually arrives. Add a **file pattern** if the bank renames its export each month — `chase-sapphire-*.pdf` covers every statement. Once a file matches, the row says whether it imported or is waiting for you, instead of only ever saying a statement is missing. Tally Book never contacts the bank: **Open page** hands the saved link to your browser, where you are already signed in. The status comes from imports already in this environment, so a connection reads **Current** once a statement for that account has been imported since its due day, and **Expected** when the day has passed with nothing new. An agent connected over MCP can do the same work with `create_connection`, `update_connection`, `delete_connection`, and `list_connections`.
 
-Under **What left this Mac** in Settings, Hearth keeps a receipt for every request it has sent off the Mac. Each row shows the destination, the provider and model, the size of the request, and how it ended; opening a row shows the exact text Hearth sent and what came back. Without the optional SimpleFIN bridge, the only network path in Hearth is the local AI app on this Mac, so the destination count staying at one is the point. The newest 200 receipts are kept and the text of all but the newest 50 is pruned to a summary. Nothing in the ledger is editable, and it never enters change history or undo.
+Under **What left this Mac** in Settings, Tally Book keeps a receipt for every request it has sent off the Mac. Each row shows the destination, the provider and model, the size of the request, and how it ended; opening a row shows the exact text Tally Book sent and what came back. Without the optional SimpleFIN bridge, the only network path in Tally Book is the local AI app on this Mac, so the destination count staying at one is the point. The newest 200 receipts are kept and the text of all but the newest 50 is pruned to a summary. Nothing in the ledger is editable, and it never enters change history or undo.
 
-## Let Hearth fetch statements for you (optional)
+## Let Tally Book fetch statements for you (optional)
 
-If you would rather not download files at all, SimpleFIN is a small paid service that answers for your bank with read-only access. Turn it on in Settings → **SimpleFIN bridge**, paste the setup token from SimpleFIN's setup page, and choose which Hearth account each bank account imports into. **Sync now** pulls transactions through the same review, duplicate detection, and provenance path as a downloaded statement, and every request it makes is listed in the egress ledger.
+If you would rather not download files at all, SimpleFIN is a small paid service that answers for your bank with read-only access. Turn it on in Settings → **SimpleFIN bridge**, paste the setup token from SimpleFIN's setup page, and choose which Tally Book account each bank account imports into. **Sync now** pulls transactions through the same review, duplicate detection, and provenance path as a downloaded statement, and every request it makes is listed in the egress ledger.
 
-This is the only service Hearth can contact that is not on your Mac, which is why it is off until you turn it on. Its credential lives in a protected local file rather than in your vault, so backups and exports never carry it, and turning it off deletes it. Imported transactions stay. See [SIMPLEFIN.md](SIMPLEFIN.md).
+This is the only service Tally Book can contact that is not on your Mac, which is why it is off until you turn it on. Its credential lives in a protected local file rather than in your vault, so backups and exports never carry it, and turning it off deletes it. Imported transactions stay. See [SIMPLEFIN.md](SIMPLEFIN.md).
 
 ## Shape your plan
 
@@ -52,7 +52,7 @@ Earmarking money does not move it or create wealth. Unreserved liquid funds refl
 
 ## Connect your agent
 
-In the intended environment’s Settings, create a read-only or editing connection. Choose the allowed accounts, scopes, and maximum batch size. Copy the generated MCP configuration into your agent’s client. Keep Hearth open and that environment unlocked. Each connection remains bound to the same environment even while you switch the visible app. See [MCP.md](MCP.md) for the exact contract.
+In the intended environment’s Settings, create a read-only or editing connection. Choose the allowed accounts, scopes, and maximum batch size. Copy the generated MCP configuration into your agent’s client. Keep Tally Book open and that environment unlocked. Each connection remains bound to the same environment even while you switch the visible app. See [MCP.md](MCP.md) for the exact contract.
 
 ## Keep a recovery copy
 

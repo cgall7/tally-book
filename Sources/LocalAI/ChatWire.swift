@@ -1,7 +1,7 @@
 import Foundation
 
 /// Wire types for the OpenAI-compatible surface that local runtimes expose.
-/// Only the fields Hearth needs, decoded leniently: Maple adds fields like
+/// Only the fields Tally Book needs, decoded leniently: Maple adds fields like
 /// `reasoning`, and Ollama's compatibility layer omits others.
 public struct LocalAIMessage: Sendable, Codable, Equatable {
     public enum Role: String, Sendable, Codable { case system, user, assistant }
@@ -58,7 +58,7 @@ public enum LocalAIError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .notLocal(let where_):
-            return "That address is not on this Mac (\(where_)). Hearth only talks to loopback users."
+            return "That address is not on this Mac (\(where_)). Tally Book only talks to loopback users."
         case .notReachable(let app):
             let name = app.isEmpty ? "The local AI app" : app
             return "\(name) is not running. Open it, then check again."

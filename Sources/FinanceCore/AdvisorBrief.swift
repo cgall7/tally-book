@@ -1,7 +1,7 @@
 import Foundation
 
 /// A deterministic, read-only summary of one environment, sized to fit a model's
-/// context. This is the only thing Hearth hands to a local AI: figures that are
+/// context. This is the only thing Tally Book hands to a local AI: figures that are
 /// already on screen, never the vault, never account numbers, never notes.
 ///
 /// It is deliberately plain text. A model reads it more reliably than JSON and a
@@ -26,7 +26,7 @@ public struct AdvisorBrief: Sendable, Equatable {
 public enum Advisor {
 
     /// How many individual transactions the brief lists. The rest are covered by
-    /// totals, so the number Hearth discloses is exactly what it sends.
+    /// totals, so the number Tally Book discloses is exactly what it sends.
     public static let recentTransactionLimit = 80
 
     /// Which accounts and categories the brief covers. Kept separate from the
@@ -208,10 +208,10 @@ public enum Advisor {
         )
     }
 
-    /// The instruction Hearth sends ahead of the brief. Fixed text: it is not
+    /// The instruction Tally Book sends ahead of the brief. Fixed text: it is not
     /// built from user data, so it cannot be steered by a transaction's name.
     public static let systemPrompt = """
-    You are Hearth's analyst for one household's private financial ledger on this Mac.
+    You are Tally Book's analyst for one household's private financial ledger on this Mac.
 
     Rules:
     - Use only the figures in the brief. Never invent a number, merchant, or date.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The rule for the one destination in Hearth that is not this Mac.
+/// The rule for the one destination in Tally Book that is not this Mac.
 ///
 /// The local AI path is loopback-only (`LocalAIPolicy`). This is the deliberate
 /// exception, and it is narrow on purpose: https, one host family, and only for
@@ -20,7 +20,7 @@ public enum SimpleFINPolicy {
     }
 
     /// Where a setup token is redeemed. Fixed, so a typed-in token cannot point
-    /// Hearth at another server.
+    /// Tally Book at another server.
     public static let claimURL = URL(string: "https://bridge.simplefin.org/simplefin/create")!
 
     /// Host and port only. Used for the egress receipt, because the access URL

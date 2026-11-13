@@ -1,6 +1,6 @@
 # Private AI (Ask)
 
-Hearth can send a read-only summary of your ledger to an AI runtime running
+Tally Book can send a read-only summary of your ledger to an AI runtime running
 on the same Mac, and show the answer right where you asked. There is no
 separate Ask tab: a question bar sits at the bottom of every financial page
 and asks about *that* page. This document explains exactly what is sent, where
@@ -9,16 +9,16 @@ cloud service.
 
 ## Why this is HTTP and not MCP
 
-Hearth is already an MCP **server**: it exposes its tools over
-`~/Library/Application Support/Hearth/broker.sock`, and the bundled
-`hearth-mcp` binary adapts that socket to stdio for any MCP client. So the
-direction *some other app → Hearth* is already MCP, and works today.
+Tally Book is already an MCP **server**: it exposes its tools over
+`~/Library/Application Support/Tally Book/broker.sock`, and the bundled
+`tallybook-mcp` binary adapts that socket to stdio for any MCP client. So the
+direction *some other app → Tally Book* is already MCP, and works today.
 
-The reverse direction — Hearth asking another app to run inference — cannot be
+The reverse direction — Tally Book asking another app to run inference — cannot be
 MCP, because the asked app is the one that must expose a server. Maple does not
 ship an MCP server; it ships an OpenAI-compatible HTTP API on loopback
 (`127.0.0.1:8080/v1`, `/health`, `/v1/models`, `/v1/chat/completions`, SSE
-streaming). So Hearth uses that. "MCP both ways" is not possible as-is; what
+streaming). So Tally Book uses that. "MCP both ways" is not possible as-is; what
 you get instead is MCP inbound and loopback HTTP outbound.
 
 ## One bar per page
@@ -65,7 +65,7 @@ rows, the account with the oldest balance. They appear when the bar is focused.
 
 ## The loopback rule
 
-This is the only networking code Hearth runs without an explicit decision from you. It is deliberately narrow:
+This is the only networking code Tally Book runs without an explicit decision from you. It is deliberately narrow:
 
 * `Sources/LocalAI/Policy.swift` — `LocalAIPolicy.permits(_:)` accepts only
   `http`/`https` URLs whose host is exactly `127.0.0.1`, `localhost`, or `::1`.
@@ -82,10 +82,10 @@ This is the only networking code Hearth runs without an explicit decision from y
   [SIMPLEFIN.md](SIMPLEFIN.md). There is no telemetry, no crash reporting, and
   no update check.
 
-If you point Hearth at an address that is not loopback, it refuses before
+If you point Tally Book at an address that is not loopback, it refuses before
 opening a socket and says so in plain language.
 
-## What leaves Hearth
+## What leaves Tally Book
 
 Exactly one request per question:
 
@@ -111,7 +111,7 @@ transactions…") always matches what was actually sent.
 The bar probes every local runtime it knows about and reports one sentence per
 runtime:
 
-| Provider | Address | How Hearth knows it is ready |
+| Provider | Address | How Tally Book knows it is ready |
 | --- | --- | --- |
 | Maple | `127.0.0.1:8080/v1` | `GET /health` → `maple-proxy`, plus its own key from `proxy_config.json` |
 | Ollama | `127.0.0.1:11434/v1` | `GET /api/tags` returns at least one model |
@@ -120,16 +120,16 @@ runtime:
 
 A runtime that is installed but closed shows **Open Maple** (launched by bundle
 identifier, then polled for ~40 seconds until it answers). One that is not
-installed shows **Not installed**. Hearth never silently switches to a
+installed shows **Not installed**. Tally Book never silently switches to a
 different runtime — a different app is a different trust boundary — it offers
 the alternative as a button instead.
 
 Maple's API key is read from Maple's own `proxy_config.json` so you never paste
-a key into Hearth. It is held in memory only and never written to the vault,
-UserDefaults, or the Keychain under Hearth's control.
+a key into Tally Book. It is held in memory only and never written to the vault,
+UserDefaults, or the Keychain under Tally Book's control.
 
 Buzz is listed separately with a caveat: it records speech on this Mac but does
-not serve a chat model, so Hearth cannot send questions to it.
+not serve a chat model, so Tally Book cannot send questions to it.
 
 ## What this does not change
 
@@ -143,7 +143,7 @@ client.
 
 ```sh
 swift test                                              # includes AskFocusTests and LocalAITests
-HEARTH_LIVE_AI=1 swift test --filter LocalAITests       # hits the real Maple
+TALLYBOOK_LIVE_AI=1 swift test --filter LocalAITests       # hits the real Maple
 ```
 
 The live test is opt-in because it needs Maple installed and running.

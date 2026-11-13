@@ -7,7 +7,7 @@ final class AgentRouterTests: XCTestCase {
     override func tearDownWithError() throws { for url in temporaryDirectories { try? FileManager.default.removeItem(at: url) }; temporaryDirectories = [] }
 
     private func store(readOnly: Bool = false, accountIDs: [String] = []) throws -> VaultStore {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hearth-agent-tests-" + UUID().uuidString)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tallybook-agent-tests-" + UUID().uuidString)
         temporaryDirectories.append(directory)
         let state = FinanceState(accounts: [Account(id: "a", name: "Checking", openingBalance: 1000), Account(id: "b", name: "Private savings", kind: .savings, openingBalance: 2000)], categories: [Category(id: "food", name: "Food"), Category(id: "other", name: "Other")], transactions: [Transaction(id: "t", accountID: "a", date: "2026-10-01", merchant: "Cafe", amount: 10, categoryID: "food"), Transaction(id: "private", accountID: "b", date: "2026-10-01", merchant: "Private merchant", amount: 20, categoryID: "other")])
         let store = try VaultStore(url: directory.appendingPathComponent("vault.sqlite"), environmentID: "env", key: Data(repeating: 7, count: 32), initial: state)
@@ -528,7 +528,7 @@ final class AgentRouterTests: XCTestCase {
     // MARK: Payee profiles
 
     private func payeeStore() throws -> VaultStore {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hearth-payee-agent-" + UUID().uuidString)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tallybook-payee-agent-" + UUID().uuidString)
         temporaryDirectories.append(directory)
         let state = FinanceState(
             accounts: [Account(id: "a", name: "Checking", openingBalance: 1000), Account(id: "loan", name: "Auto loan", kind: .loan, openingBalance: -9000)],

@@ -97,7 +97,7 @@ public enum BrokerClient {
         let fd=socket(AF_UNIX,SOCK_STREAM,0); guard fd>=0 else { throw BrokerError.message("IPC_UNAVAILABLE") }; defer { close(fd) }; configureSocket(fd)
         var address=try socketAddress(socketPath)
         let connected=withUnsafePointer(to:&address) { $0.withMemoryRebound(to:sockaddr.self,capacity:1) { Darwin.connect(fd,$0,socklen_t(MemoryLayout<sockaddr_un>.size)) } }
-        guard connected==0 else { throw BrokerError.message("APP_NOT_RUNNING: Open Hearth before using financial tools.") }
+        guard connected==0 else { throw BrokerError.message("APP_NOT_RUNNING: Open Tally Book before using financial tools.") }
         try writePacket(JSONEncoder().encode(request),to:fd)
         return try JSONDecoder().decode(BrokerResponse.self,from:readPacket(from:fd))
     }
@@ -106,7 +106,7 @@ public enum BrokerClient {
 public final class BrokerServer: @unchecked Sendable {
     private var descriptor:Int32 = -1
     public let path:String
-    private let queue=DispatchQueue(label:"hearth.broker",qos:.userInitiated)
+    private let queue=DispatchQueue(label:"tallybook.broker",qos:.userInitiated)
     private var source: DispatchSourceRead?
     public init(path:String) { self.path=path }
     public func start(handler:@escaping @Sendable (BrokerRequest) async -> BrokerResponse) throws {
@@ -115,7 +115,7 @@ public final class BrokerServer: @unchecked Sendable {
         if FileManager.default.fileExists(atPath:path) {
             let probe=socket(AF_UNIX,SOCK_STREAM,0); var a=try socketAddress(path)
             let alive=withUnsafePointer(to:&a) { $0.withMemoryRebound(to:sockaddr.self,capacity:1) { Darwin.connect(probe,$0,socklen_t(MemoryLayout<sockaddr_un>.size)) } }; close(probe)
-            guard alive != 0 else { throw BrokerError.message("Another Hearth instance owns this data directory.") }
+            guard alive != 0 else { throw BrokerError.message("Another Tally Book instance owns this data directory.") }
             unlink(path)
         }
         let fd=socket(AF_UNIX,SOCK_STREAM,0); guard fd>=0 else { throw BrokerError.message("IPC_UNAVAILABLE") }; descriptor=fd

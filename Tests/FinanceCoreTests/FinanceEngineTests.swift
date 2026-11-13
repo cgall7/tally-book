@@ -230,7 +230,7 @@ final class FinanceEngineTests: XCTestCase {
         XCTAssertEqual(summary.spending,1000)
         XCTAssertEqual(summary.netWorth,99000)
         XCTAssertEqual(matched.count,1000)
-        print(String(format:"HEARTH_STRESS 100000 rows: validation %.3fs; overview %.3fs; exact merchant filter %.3fs; logical CPUs %d",validationTime,overviewTime,searchTime,ProcessInfo.processInfo.processorCount))
+        print(String(format:"TALLYBOOK_STRESS 100000 rows: validation %.3fs; overview %.3fs; exact merchant filter %.3fs; logical CPUs %d",validationTime,overviewTime,searchTime,ProcessInfo.processInfo.processorCount))
     }
 
     func testArchivingOnlyHidesAccountWithoutRewritingWealth() {

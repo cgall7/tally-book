@@ -52,4 +52,4 @@ for (kind, file) in [("icp4", "icon_16x16.png"), ("icp5", "icon_32x32.png"), ("i
 }
 var icns = Data("icns".utf8)
 icns.append(bigEndianBytes(UInt32(chunks.count + 8))); icns.append(chunks)
-try icns.write(to: URL(fileURLWithPath: output).deletingLastPathComponent().appendingPathComponent("Hearth.icns"))
+try icns.write(to: URL(fileURLWithPath: output).deletingLastPathComponent().appendingPathComponent("TallyBook.icns"))

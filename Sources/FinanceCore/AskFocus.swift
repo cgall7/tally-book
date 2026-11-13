@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a question was asked. Hearth has one ledger, but a question typed on
+/// Where a question was asked. Tally Book has one ledger, but a question typed on
 /// Transactions ("what did I spend the most on this year?") needs different
 /// detail in front of the model than one typed on Accounts ("which balances are
 /// out of date?"). The focus selects one extra section for the brief; the rest

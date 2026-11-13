@@ -1,6 +1,6 @@
 import Foundation
 
-/// The single place in Hearth that opens a socket.
+/// The single place in Tally Book that opens a socket.
 ///
 /// Scope, on purpose: loopback only, no proxy, no cookies, no cache, one POST to
 /// `/chat/completions`, response streamed back and rendered. It cannot read a

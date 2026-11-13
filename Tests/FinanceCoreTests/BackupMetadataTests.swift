@@ -4,7 +4,7 @@ import XCTest
 /// Isolated release-verification fixture. All data is fictional and temporary.
 final class BackupMetadataTests: XCTestCase {
     func testBackupPreservesMetadataThroughRestoreAndEncryptedReopen() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hearth-backup-metadata-" + UUID().uuidString)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tallybook-backup-metadata-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let state = FinanceState(accounts: [.init(id: "checking", name: "Fictional checking", openingBalance: 1000)])
         var document = VaultDocument(environmentID: "source-environment", state: state)

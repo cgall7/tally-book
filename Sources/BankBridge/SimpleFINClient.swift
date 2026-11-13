@@ -1,6 +1,6 @@
 import Foundation
 
-/// The only code in Hearth that talks to a server that is not on this Mac.
+/// The only code in Tally Book that talks to a server that is not on this Mac.
 ///
 /// It is constructed only after a person turns the connector on and claims a
 /// setup token, it refuses any address that is not `simplefin.org`, and its
@@ -29,7 +29,7 @@ public final class SimpleFINClient: @unchecked Sendable {
     /// Claims a setup token and returns the access URL to keep.
     ///
     /// The token is posted once, to a fixed address, exactly as SimpleFIN's
-    /// protocol requires. It is never written to disk by Hearth.
+    /// protocol requires. It is never written to disk by Tally Book.
     public static func claim(setupToken: String, timeout: TimeInterval = 60) async throws -> URL {
         let token = setupToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty, !token.contains("\n") else { throw SimpleFINError.badSetupToken }
@@ -58,7 +58,7 @@ public final class SimpleFINClient: @unchecked Sendable {
         // Refuse a claim that points somewhere other than the service, before the
         // address is ever stored.
         guard SimpleFINPolicy.permits(accessURL), SimpleFINAccess(accessURL: accessURL) != nil else {
-            throw SimpleFINError.refused("SimpleFIN returned an address Hearth will not use.")
+            throw SimpleFINError.refused("SimpleFIN returned an address Tally Book will not use.")
         }
         return accessURL
     }
@@ -70,7 +70,7 @@ public final class SimpleFINClient: @unchecked Sendable {
         var items = [URLQueryItem(name: "start-date", value: startDate)]
         if pending { items.append(URLQueryItem(name: "pending", value: "1")) }
         components.queryItems = items
-        guard let url = components.url, SimpleFINPolicy.permits(url) else { throw SimpleFINError.refused("Hearth will not send a request to that address.") }
+        guard let url = components.url, SimpleFINPolicy.permits(url) else { throw SimpleFINError.refused("Tally Book will not send a request to that address.") }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue(access.authorization, forHTTPHeaderField: "Authorization")

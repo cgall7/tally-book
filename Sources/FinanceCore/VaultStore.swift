@@ -44,7 +44,11 @@ public struct EnvironmentRegistry: Codable, Sendable {
 
 }
 public enum KeychainKeys {
-    private static let service="com.hearth.finance.vault"
+    private static let service="com.tallybook.finance.vault"
+    /// The service name this app used while it was called Hearth. Older vaults keep their
+    /// key there; `read` falls back to it and re-files the key under the new name so a
+    /// rename never locks anyone out of an environment created before it.
+    private static let legacyService="com.hearth.finance.vault"
     public static func random(count:Int=32) throws -> Data {
         var bytes=[UInt8](repeating:0,count:count)
         guard SecRandomCopyBytes(kSecRandomDefault,count,&bytes)==errSecSuccess else { throw VaultError.message("Could not generate secure randomness") }
@@ -58,15 +62,29 @@ public enum KeychainKeys {
         guard status==errSecSuccess else { throw VaultError.message("Keychain could not store the vault key (\(status)).") }
     }
     public static func read(for id:String) throws -> Data {
-        let query:[String:Any]=[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:id,kSecReturnData as String:true,kSecMatchLimit as String:kSecMatchLimitOne,kSecAttrSynchronizable as String:false]
-        var value:CFTypeRef?; let status=SecItemCopyMatching(query as CFDictionary,&value)
+        var value:CFTypeRef?
+        var status=SecItemCopyMatching(query(for:id,service:service) as CFDictionary,&value)
+        if status==errSecItemNotFound {
+            var legacy:CFTypeRef?
+            if SecItemCopyMatching(query(for:id,service:legacyService) as CFDictionary,&legacy)==errSecSuccess,
+               let data=legacy as? Data {
+                try? store(data,for:id)   // re-file under the new name; the old item stays as a fallback
+                return data
+            }
+        }
         if status==errSecUserCanceled || status==errSecAuthFailed || status==errSecInteractionNotAllowed {
-            throw VaultError.message("macOS would not let Hearth read this environment’s key from your login keychain (\(status)). If a password prompt appeared, choose Always Allow so this copy of Hearth is remembered. Nothing is lost either way; the vault is untouched.")
+            throw VaultError.message("macOS would not let Tally Book read this environment’s key from your login keychain (\(status)). If a password prompt appeared, choose Always Allow so this copy of Tally Book is remembered. Nothing is lost either way; the vault is untouched.")
         }
         guard status==errSecSuccess,let data=value as? Data else { throw VaultError.message("The key for this environment is unavailable in Keychain (\(status)). Restore an encrypted backup to recover it.") }
         return data
     }
-    public static func remove(for id:String) { SecItemDelete([kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:id] as CFDictionary) }
+    private static func query(for id:String,service:String)->[String:Any] {
+        [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:id,kSecReturnData as String:true,kSecMatchLimit as String:kSecMatchLimitOne,kSecAttrSynchronizable as String:false]
+    }
+    public static func remove(for id:String) {
+        SecItemDelete([kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:id] as CFDictionary)
+        SecItemDelete([kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:legacyService,kSecAttrAccount as String:id] as CFDictionary)
+    }
 }
 public struct AgentGrant: Codable, Identifiable, Sendable {
     public var id:String
@@ -102,7 +120,7 @@ public struct VaultDocument:Codable,Sendable {
     public var attachments:[StoredAttachment] = []
     public var importMappings:[String:CSVMapping] = [:]
     public var savedFilters:[SavedTransactionFilter] = []
-    /// Requests Hearth has sent off this Mac. Not financial state: no revisions, no undo.
+    /// Requests Tally Book has sent off this Mac. Not financial state: no revisions, no undo.
     public var egress:[EgressRecord] = []
     /// The last inbox file seen per connection. Also not financial state: a scan
     /// is an observation, so it must not create audit entries or undo steps.
@@ -376,12 +394,12 @@ public enum PortableBackup {
         let salt=try KeychainKeys.random(count:16),iterations=600_000
         let key=try derive(password,salt:salt,iterations:iterations)
         let box=try AES.GCM.seal(JSONEncoder().encode(copy),using:SymmetricKey(data:key))
-        return try JSONEncoder().encode(BackupEnvelope(format:"hearth-backup",version:1,salt:salt,iterations:iterations,sealed:box.combined!))
+        return try JSONEncoder().encode(BackupEnvelope(format:"tallybook-backup",version:1,salt:salt,iterations:iterations,sealed:box.combined!))
     }
     public static func decrypt(_ data:Data,password:String,expectedEnvironmentID:String?=nil)throws->VaultDocument {
         guard data.count<512_000_000 else{throw VaultError.message("Backup exceeds supported size")}
         let env=try JSONDecoder().decode(BackupEnvelope.self,from:data)
-        guard env.format=="hearth-backup",env.version==1,env.salt.count==16,env.iterations==600_000 else{throw VaultError.message("Unsupported or malformed backup")}
+        guard env.format=="tallybook-backup",env.version==1,env.salt.count==16,env.iterations==600_000 else{throw VaultError.message("Unsupported or malformed backup")}
         var document: VaultDocument
         do {
             let plain = try AES.GCM.open(AES.GCM.SealedBox(combined:env.sealed), using:SymmetricKey(data:derive(password,salt:env.salt,iterations:env.iterations)))
@@ -399,7 +417,7 @@ public enum PortableBackup {
 
     private static func derive(_ password:String,salt:Data,iterations:Int)throws->Data {
         let bytes=Array(password.utf8);var output=[UInt8](repeating:0,count:32)
-        let result=bytes.withUnsafeBytes{p in salt.withUnsafeBytes{s in hearth_pbkdf2(p.baseAddress,bytes.count,s.baseAddress,salt.count,UInt32(iterations),&output,32)}}
+        let result=bytes.withUnsafeBytes{p in salt.withUnsafeBytes{s in tallybook_pbkdf2(p.baseAddress,bytes.count,s.baseAddress,salt.count,UInt32(iterations),&output,32)}}
         guard result==0 else{throw VaultError.message("Key derivation failed")};return Data(output)
     }
 }

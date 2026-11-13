@@ -12,7 +12,7 @@ import time
 
 def run(executable):
     results = []
-    with tempfile.TemporaryDirectory(prefix="hearth-mcp-protocol-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="tallybook-mcp-protocol-") as tmp:
         config = Path(tmp) / "profile.json"
         config.write_text(json.dumps({"socketPath": str(Path(tmp) / "absent.sock"), "environmentID": "protocol-fixture", "token": "fictional-test-token-01234567890123456789"}))
         config.chmod(0o600)
@@ -53,8 +53,8 @@ def run(executable):
             results.append({"name": name, "status": "passed"})
 
         try:
-            initialized = request("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "hearth-test", "version": "1.0"}})
-            check("initialization", initialized["serverInfo"]["name"] == "hearth")
+            initialized = request("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "tallybook-test", "version": "1.0"}})
+            check("initialization", initialized["serverInfo"]["name"] == "tallybook")
             send({"jsonrpc": "2.0", "method": "notifications/initialized"})
             discovered = request("tools/list")
             tools = {tool["name"]: tool for tool in discovered["tools"]}
@@ -92,7 +92,7 @@ def run(executable):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--executable", type=Path, default=Path(__file__).resolve().parents[1] / ".build/debug/hearth-mcp")
+    parser.add_argument("--executable", type=Path, default=Path(__file__).resolve().parents[1] / ".build/debug/tallybook-mcp")
     parser.add_argument("--output", type=Path)
     arguments = parser.parse_args()
     report = {"suite": "MCP stdio protocol", "results": run(arguments.executable.resolve())}

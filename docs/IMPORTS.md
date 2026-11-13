@@ -1,4 +1,4 @@
-# Importing into Hearth
+# Importing into Tally Book
 
 Every preview is permanently bound to the environment and financial account chosen when it is created. Switching environments never moves a staged import. Committing runs inside the app's atomic audited mutation.
 
@@ -18,7 +18,7 @@ Signed import amounts mean account inflows (+) and outflows (−). Credit-card e
 
 ## The statement inbox and file recipes
 
-A folder you approve in Settings is scanned on request. Hearth reads the files it
+A folder you approve in Settings is scanned on request. Tally Book reads the files it
 already knows how to read and leaves anything needing a decision to the import
 wizard. A file already recorded, by content hash and account, is skipped rather
 than imported twice.

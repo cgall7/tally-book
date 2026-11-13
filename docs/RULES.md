@@ -1,12 +1,12 @@
-# Teaching Hearth from a sentence
+# Teaching Tally Book from a sentence
 
-You can describe a rule in the question bar and Hearth turns it into one:
+You can describe a rule in the question bar and Tally Book turns it into one:
 
 > anything with parking in the label should be transportation
 >
 > anything from kimberton should be groceries
 
-Press Ask and Hearth shows a proposal before writing anything: the phrase it
+Press Ask and Tally Book shows a proposal before writing anything: the phrase it
 will match, the category it will apply, and — if you want — the existing
 transactions it would recategorize, with their dates and amounts. Nothing is
 saved until you press **Create rule**.
@@ -18,14 +18,14 @@ Maple. That matters for three reasons:
 
 * **It works with no AI running.** Teaching is local and instant.
 * **It cannot invent a category.** The right-hand side must resolve to a
-  category that already exists in this environment. If it does not, Hearth says
+  category that already exists in this environment. If it does not, Tally Book says
   “No category is called *transit*” and asks you to pick one.
 * **It is reviewable.** The rule is a literal phrase. You can read it in
   Settings and predict exactly what it will match.
 
 ## What counts as a rule
 
-Hearth splits the sentence on a connector (`should be`, `is`, `as`, `belongs
+Tally Book splits the sentence on a connector (`should be`, `is`, `as`, `belongs
 in`, `→`), reads the left half as the phrase and the right half as the
 category, then strips the words people pad rules with — *any transaction with*,
 *anything from*, *in the label*, *considered*.

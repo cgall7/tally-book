@@ -1,6 +1,6 @@
 import Foundation
 
-/// The local AI runtimes Hearth knows how to talk to.
+/// The local AI runtimes Tally Book knows how to talk to.
 ///
 /// Every one of these is expected to answer on the loopback interface with an
 /// OpenAI-compatible `/v1/chat/completions` endpoint. `LocalAIPolicy` refuses
@@ -68,9 +68,9 @@ public enum LocalAIProvider: String, CaseIterable, Codable, Sendable, Identifiab
     public var setupHint: String {
         switch self {
         case .maple:
-            return "Open Maple. It serves a local API on 127.0.0.1:8080 and Hearth reads the key from Maple’s own config file."
+            return "Open Maple. It serves a local API on 127.0.0.1:8080 and Tally Book reads the key from Maple’s own config file."
         case .ollama:
-            return "Open Ollama, or run `ollama serve` in Terminal. Hearth connects to 127.0.0.1:11434."
+            return "Open Ollama, or run `ollama serve` in Terminal. Tally Book connects to 127.0.0.1:11434."
         case .lmStudio:
             return "Open LM Studio and start its local server on port 1234."
         case .custom:
@@ -81,7 +81,7 @@ public enum LocalAIProvider: String, CaseIterable, Codable, Sendable, Identifiab
     public var isChatCapable: Bool { true }
 }
 
-/// What Hearth found when it looked for a runtime.
+/// What Tally Book found when it looked for a runtime.
 public enum LocalAIStatus: String, Sendable, Equatable {
     /// Reachable and has at least one model.
     case ready

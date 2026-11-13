@@ -89,7 +89,7 @@ public final class AgentRouter {
                 guard state.accounts.contains(where:{$0.id==accountID}) else{throw VaultError.message("ACCOUNT_NOT_FOUND")}
                 let path=try text("path");guard path.hasPrefix("/")else{throw VaultError.message("FILE_ACCESS_DENIED: An absolute path is required.")};let file=URL(fileURLWithPath:path).resolvingSymlinksInPath().standardizedFileURL
                 let allowed=allowedImportDirectories[store.environmentID] ?? []
-                guard allowed.contains(where:{let dir=$0.resolvingSymlinksInPath().standardizedFileURL.path;return file.path.hasPrefix(dir+"/")}) else{throw VaultError.message("FILE_ACCESS_DENIED: Approve an import folder in Hearth Settings.")}
+                guard allowed.contains(where:{let dir=$0.resolvingSymlinksInPath().standardizedFileURL.path;return file.path.hasPrefix(dir+"/")}) else{throw VaultError.message("FILE_ACCESS_DENIED: Approve an import folder in Tally Book Settings.")}
                 var preview=try ImportEngine.preview(url:file,accountID:accountID,environmentID:store.environmentID)
                 preview=ImportEngine.review(preview,in:state)
                 previewOrder.removeAll{previews[$0]==nil}
@@ -277,7 +277,7 @@ public final class AgentRouter {
                         operation={s in if let i=s.goals.firstIndex(where:{$0.id==id}){s.goals[i].allocations.removeAll{$0.accountID==accountID};if amount>0{s.goals[i].allocations.append(GoalAllocation(accountID:accountID,amount:amount))}}}
                     case "record_holding":
                         let accountID=try text("account_id");try canAccess(accountID)
-                        guard let account=state.accounts.first(where:{$0.id==accountID}),account.kind.isInvestment,account.valuationMode == .holdings else{throw VaultError.message("HOLDINGS_MODE_REQUIRED: Configure this investment account in Hearth first.")}
+                        guard let account=state.accounts.first(where:{$0.id==accountID}),account.kind.isInvestment,account.valuationMode == .holdings else{throw VaultError.message("HOLDINGS_MODE_REQUIRED: Configure this investment account in Tally Book first.")}
                         let symbol=try text("symbol").uppercased(),day=try text("as_of"),quantity=try decimal("quantity"),price=try decimal("price")
                         let basis=args["cost_basis"] == nil ? nil:try decimal("cost_basis")
                         if let id=args["holding_id"]?.stringValue {
@@ -351,7 +351,7 @@ public final class AgentRouter {
                         operation={s in if let i=s.goals.firstIndex(where:{$0.id==id}){s.goals[i]=goal}}
                     case "record_valuation":
                         try writeScope("valuations");let id=try text("account_id");try canAccess(id);guard let a=state.accounts.first(where:{$0.id==id})else{throw VaultError.message("RECORD_NOT_FOUND")};try version(a.revision)
-                        guard a.valuationMode == .manual else{throw VaultError.message("MANUAL_MODE_REQUIRED: Configure this account for manual valuation in Hearth first.")}
+                        guard a.valuationMode == .manual else{throw VaultError.message("MANUAL_MODE_REQUIRED: Configure this account for manual valuation in Tally Book first.")}
                         let amount=try decimal("value"),day=try text("as_of")
                         let source=(args["source"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap{$0.isEmpty ? nil : $0} ?? actor
                         guard FinanceDate.date(day) != nil else{throw VaultError.message("INVALID_ARGUMENT: as_of must be a valid date.")}
@@ -368,7 +368,7 @@ public final class AgentRouter {
                             s.accounts[i].revision=a.revision+1
                         }
                     case "commit_import":
-                        try writeScope("imports");let id=try text("preview_id");guard let preview=previews[id],preview.environmentID==store.environmentID else{throw VaultError.message("PREVIEW_NOT_FOUND")};try canAccess(preview.accountID);for row in preview.selectedRows{if let destination=row.destinationAccountID{try canAccess(destination)}};guard preview.selectedRecordCount<=grant.maxBatch else{throw VaultError.message("BATCH_LIMIT_EXCEEDED: Review and commit this batch in Hearth.")}
+                        try writeScope("imports");let id=try text("preview_id");guard let preview=previews[id],preview.environmentID==store.environmentID else{throw VaultError.message("PREVIEW_NOT_FOUND")};try canAccess(preview.accountID);for row in preview.selectedRows{if let destination=row.destinationAccountID{try canAccess(destination)}};guard preview.selectedRecordCount<=grant.maxBatch else{throw VaultError.message("BATCH_LIMIT_EXCEEDED: Review and commit this batch in Tally Book.")}
                         operation={s in
                             let prior=Dictionary(s.transactions.map{($0.id,$0)},uniquingKeysWith:{$1})
                             _=try ImportEngine.commit(preview,into:&s,environmentID:store.environmentID)

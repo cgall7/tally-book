@@ -310,7 +310,7 @@ final class ImportTests: XCTestCase {
         XCTAssertEqual(FinanceEngine.monthlySpending(financialState, month: "2026-10"), 299999)
         XCTAssertEqual(try ImportEngine.commit(preview, into: &financialState, environmentID: "a").added, 0)
         XCTAssertEqual(financialState.transactions.count, count * 2 - 1)
-        print(String(format: "HEARTH_IMPORT_STRESS 100000 incoming + 100000 existing: CSV preview %.3fs; reviewed atomic commit %.3fs", parsed.timeIntervalSince(started), committed.timeIntervalSince(parsed)))
+        print(String(format: "TALLYBOOK_IMPORT_STRESS 100000 incoming + 100000 existing: CSV preview %.3fs; reviewed atomic commit %.3fs", parsed.timeIntervalSince(started), committed.timeIntervalSince(parsed)))
         XCTAssertLessThan(committed.timeIntervalSince(parsed), 60, "Indexed import must not regress to per-row full-ledger scans.")
     }
 

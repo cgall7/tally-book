@@ -344,7 +344,7 @@ final class PayeeMemoryTests: XCTestCase {
     }
 
     func testPayeeChangesAreAuditableAndUndoable() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hearth-payee-" + UUID().uuidString, isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tallybook-payee-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let store = try VaultStore(url: directory.appendingPathComponent("vault.sqlite"), environmentID: "environment-a", key: Data(repeating: 71, count: 32), initial: state())
         let result = try store.mutate(label: "Create payee") { s in

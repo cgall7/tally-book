@@ -1,6 +1,6 @@
 # The SimpleFIN bridge (optional)
 
-Hearth's promise is that your finances stay on this Mac. There is exactly one
+Tally Book's promise is that your finances stay on this Mac. There is exactly one
 exception you can turn on yourself: a read-only connection to a
 [SimpleFIN](https://bridge.simplefin.org) bridge, a paid service that answers
 for your bank in OFX-shaped data. This document covers what it does, what it
@@ -11,23 +11,23 @@ statement inbox, and manual imports all work without it.
 
 ## Why it is a bridge and not a bank login
 
-Hearth never asks for a bank username, password, or MFA code, and has no code
+Tally Book never asks for a bank username, password, or MFA code, and has no code
 path to an institution. SimpleFIN's own setup page is where you choose your
-bank and authorize access; it hands back a one-time **setup token**. Hearth
+bank and authorize access; it hands back a one-time **setup token**. Tally Book
 redeems that token once, gets an access URL with a username and password
 embedded, and keeps only that. The token can be revoked at SimpleFIN at any
-time, and the access Hearth holds is read-only.
+time, and the access Tally Book holds is read-only.
 
 ## Turning it on
 
-Settings → **SimpleFIN bridge** → **Paste a setup token**. Hearth then:
+Settings → **SimpleFIN bridge** → **Paste a setup token**. Tally Book then:
 
 1. sends the token to `https://bridge.simplefin.org/simplefin/create` (a fixed
-   address, so a typed token cannot point Hearth anywhere else);
+   address, so a typed token cannot point Tally Book anywhere else);
 2. reads the account list once, so you can say where each account imports.
 
-Both requests appear in the egress ledger. Then, per account, choose the Hearth
-account it should import into, or leave it as **Skip this account**. Hearth
+Both requests appear in the egress ledger. Then, per account, choose the Tally Book
+account it should import into, or leave it as **Skip this account**. Tally Book
 suggests a match only when the names are identical after normalization; anything
 less certain is left for you, so a sync cannot post one bank's transactions into
 another account.
@@ -74,7 +74,7 @@ In a protected local file per environment, owner-only (`0600`) inside an
 owner-only directory:
 
 ```
-~/Library/Application Support/Hearth/Bridges/<environment-id>.json
+~/Library/Application Support/Tally Book/Bridges/<environment-id>.json
 ```
 
 It is deliberately **not** in the vault. A backup, a CSV or JSON export, and the
@@ -93,4 +93,4 @@ Settings. That is the point of a labelled opt-in.
 ## Costs
 
 SimpleFIN Bridge is about $1.50 a month or $15 a year, paid to SimpleFIN.
-Hearth charges nothing and talks to no other server.
+Tally Book charges nothing and talks to no other server.

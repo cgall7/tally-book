@@ -1,4 +1,4 @@
-# Hearth product specification
+# Tally Book product specification
 
 Build the native macOS personal finance application described in the accepted conversation prompt. All financial data is local; no required backend, telemetry, login, cloud AI, or bank connection. Native SwiftUI, SQLCipher, exact Decimal finance, official Swift MCP SDK.
 

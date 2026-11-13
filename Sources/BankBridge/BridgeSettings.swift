@@ -2,7 +2,7 @@ import Foundation
 
 /// One account the bridge reports, and where its transactions should land.
 ///
-/// The link is a choice you make once, not something Hearth guesses at sync
+/// The link is a choice you make once, not something Tally Book guesses at sync
 /// time: an unmatched account is simply left alone until you say where it goes.
 public struct BridgeAccountLink: Codable, Sendable, Equatable, Identifiable {
     /// The bridge's account identifier. Stable across syncs.
@@ -11,7 +11,7 @@ public struct BridgeAccountLink: Codable, Sendable, Equatable, Identifiable {
     public var organization: String
     public var currency: String
     public var balance: String
-    /// The Hearth account this one imports into. Empty means "not yet chosen".
+    /// The Tally Book account this one imports into. Empty means "not yet chosen".
     public var accountID: String
 
     public init(id: String, name: String, organization: String = "", currency: String = "USD", balance: String = "", accountID: String = "") {
@@ -21,7 +21,7 @@ public struct BridgeAccountLink: Codable, Sendable, Equatable, Identifiable {
     public var isLinked: Bool { !accountID.isEmpty }
 }
 
-/// The opt-in record for the one non-local service Hearth can talk to.
+/// The opt-in record for the one non-local service Tally Book can talk to.
 ///
 /// This is deliberately kept out of the vault document: turning the bridge on
 /// should not put a bank access token inside a backup, an export, or the

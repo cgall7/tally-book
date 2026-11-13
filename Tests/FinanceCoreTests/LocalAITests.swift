@@ -107,13 +107,13 @@ final class LocalAIPolicyTests: XCTestCase {
 }
 
 /// Opt-in end-to-end check against a runtime that is actually installed:
-/// `HEARTH_LIVE_AI=1 swift test --filter liveMapleAnswersFromTheBrief`.
+/// `TALLYBOOK_LIVE_AI=1 swift test --filter liveMapleAnswersFromTheBrief`.
 /// Skipped in the normal suite so tests never depend on a running app.
 final class LocalAILiveTests: XCTestCase {
-    private var enabled: Bool { ProcessInfo.processInfo.environment["HEARTH_LIVE_AI"] == "1" }
+    private var enabled: Bool { ProcessInfo.processInfo.environment["TALLYBOOK_LIVE_AI"] == "1" }
 
     func testLiveMapleAnswersFromTheBrief() async throws {
-        try XCTSkipUnless(enabled, "set HEARTH_LIVE_AI=1 to run against the installed Maple")
+        try XCTSkipUnless(enabled, "set TALLYBOOK_LIVE_AI=1 to run against the installed Maple")
         let service = await LocalAIDiscovery.probeMaple(timeout: 3)
         XCTAssertEqual(service.status, .ready, service.detail)
         let key = try XCTUnwrap(MapleConfig.read()?.apiKey)
@@ -135,7 +135,7 @@ final class LocalAILiveTests: XCTestCase {
     /// The question the Transactions bar is built for. Proves the page-scoped
     /// section, not luck, is what makes it answerable.
     func testLiveMapleAnswersAPageScopedQuestion() async throws {
-        try XCTSkipUnless(enabled, "set HEARTH_LIVE_AI=1 to run against the installed Maple")
+        try XCTSkipUnless(enabled, "set TALLYBOOK_LIVE_AI=1 to run against the installed Maple")
         let service = await LocalAIDiscovery.probeMaple(timeout: 3)
         XCTAssertEqual(service.status, .ready, service.detail)
         let key = try XCTUnwrap(MapleConfig.read()?.apiKey)

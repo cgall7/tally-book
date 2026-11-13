@@ -1,15 +1,15 @@
 import Foundation
 
-/// An institution Hearth receives statements from.
+/// An institution Tally Book receives statements from.
 ///
-/// Hearth never contacts the institution. A connection records where the
+/// Tally Book never contacts the institution. A connection records where the
 /// statement lives, which account it belongs to, and when to expect it, so the
 /// app can tell you what is missing instead of guessing.
 public struct AccountConnection: Codable, Sendable, Identifiable, Equatable {
     public var id: String
     public var name: String
     public var accountID: String
-    /// The page you download statements from. Opened in your browser, never by Hearth.
+    /// The page you download statements from. Opened in your browser, never by Tally Book.
     public var statementsURL: String
     /// Day of the month a statement usually arrives, 1...28.
     public var expectedDay: Int
@@ -57,9 +57,9 @@ public struct AccountConnection: Codable, Sendable, Identifiable, Equatable {
 /// and still needs you" instead of only reporting silence.
 public struct StatementObservation: Codable, Sendable, Equatable {
     public enum Outcome: String, Sendable, Codable {
-        /// Hearth imported it without asking.
+        /// Tally Book imported it without asking.
         case imported
-        /// Hearth recognized it but needs a decision before committing.
+        /// Tally Book recognized it but needs a decision before committing.
         case waiting
         /// The file matches this connection, but no saved layout exists yet.
         case unrecognized
@@ -99,7 +99,7 @@ public struct ConnectionStatus: Codable, Sendable, Equatable {
         case waiting
     }
     public var state: State
-    /// The day Hearth last received a statement for the account.
+    /// The day Tally Book last received a statement for the account.
     public var lastReceived: String?
     /// The end of the period that statement covered, when the file said so.
     public var periodEnd: String?
@@ -135,7 +135,7 @@ public enum Connections {
         let batches = state.importBatches
             .filter { $0.accountID == connection.accountID }
             .sorted { $0.createdAt < $1.createdAt }
-        // A file Hearth can see but has not committed is more useful than a
+        // A file Tally Book can see but has not committed is more useful than a
         // "missing" message: it means the statement is here and needs a decision.
         if let observation, observation.connectionID == connection.id, observation.outcome != .imported {
             let received = batches.last.map { String($0.createdAt.prefix(10)) }

@@ -22,8 +22,8 @@ final class BrokerIntegrationTests: XCTestCase {
     /// No GUI instance or real user vault is opened by this test.
     func testLiveHelperUnixBrokerVaultIsolationLockRevocationAndConcurrentRetry() async throws {
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let executable = ProcessInfo.processInfo.environment["HEARTH_TEST_MCP_EXECUTABLE"].map { URL(fileURLWithPath: $0) } ?? repo.appendingPathComponent(".build/debug/hearth-mcp")
-        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: executable.path), "Build hearth-mcp before running live integration tests.")
+        let executable = ProcessInfo.processInfo.environment["TALLYBOOK_TEST_MCP_EXECUTABLE"].map { URL(fileURLWithPath: $0) } ?? repo.appendingPathComponent(".build/debug/tallybook-mcp")
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: executable.path), "Build tallybook-mcp before running live integration tests.")
         guard FileManager.default.isExecutableFile(atPath: executable.path) else { return }
         // Keep the path short enough for sockaddr_un on macOS.
         let root = URL(fileURLWithPath: "/private/tmp/hbi-" + String(UUID().uuidString.prefix(8)))
@@ -161,7 +161,7 @@ private final class LiveMCPClient: @unchecked Sendable {
         try process.run()
     }
     func initialize() throws {
-        _ = try request("initialize", parameters: ["protocolVersion": .string("2025-11-25"), "capabilities": .object([:]), "clientInfo": .object(["name": .string("hearth-live-fixture"), "version": .string("1.0")])])
+        _ = try request("initialize", parameters: ["protocolVersion": .string("2025-11-25"), "capabilities": .object([:]), "clientInfo": .object(["name": .string("tallybook-live-fixture"), "version": .string("1.0")])])
         try write(.object(["jsonrpc": .string("2.0"), "method": .string("notifications/initialized")]))
     }
     func call(_ tool: String, environment: String, arguments: [String: JSONValue] = [:]) async throws -> JSONValue {

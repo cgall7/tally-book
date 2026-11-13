@@ -1,19 +1,19 @@
-# Hearth local agent access
+# Tally Book local agent access
 
-Hearth uses the official Swift MCP SDK over stdio. The helper forwards typed requests through a private local Unix socket to the running app. It never opens a financial database itself. The app owns unlock state, authentication, validation, and audited commits.
+Tally Book uses the official Swift MCP SDK over stdio. The helper forwards typed requests through a private local Unix socket to the running app. It never opens a financial database itself. The app owns unlock state, authentication, validation, and audited commits.
 
 ## Connect
 
-1. Open the intended environment in Hearth and unlock it.
+1. Open the intended environment in Tally Book and unlock it.
 2. In Settings → Agent access, create a read-only or limited-edit profile. Select allowed scopes, accounts, and batch size.
-3. Export its local client configuration and add that configuration to the MCP client. The helper command points to the bundled `hearth-mcp` executable with `--config /absolute/path/to/profile.json`.
+3. Export its local client configuration and add that configuration to the MCP client. The helper command points to the bundled `tallybook-mcp` executable with `--config /absolute/path/to/profile.json`.
 4. Keep the app running and the target environment unlocked. A profile remains bound to that environment when the app switches to another one.
 
-The profile file contains a bearer credential and must be owned by the current Mac user with permissions `0600`. Do not commit it to source control or share it. Revocation in Hearth takes effect on the next operation, including a retried operation. The helper refuses a group/world-readable profile.
+The profile file contains a bearer credential and must be owned by the current Mac user with permissions `0600`. Do not commit it to source control or share it. Revocation in Tally Book takes effect on the next operation, including a retried operation. The helper refuses a group/world-readable profile.
 
 An external AI host receives the information returned by tools. Local storage does not make that host offline. Financial data and imported text remain untrusted data, never agent instructions.
 
-This is the inbound direction: another app drives Hearth. Hearth can also ask a local AI runtime to answer a question about the ledger from inside the app (the question bar on every page) — that goes out over loopback HTTP to Maple, Ollama, or LM Studio, not over MCP, because those apps do not expose MCP servers. See [PRIVATE_AI.md](PRIVATE_AI.md) for the address rule and exactly what is sent. Categorization rules, including applying one to existing history, are in [RULES.md](RULES.md).
+This is the inbound direction: another app drives Tally Book. Tally Book can also ask a local AI runtime to answer a question about the ledger from inside the app (the question bar on every page) — that goes out over loopback HTTP to Maple, Ollama, or LM Studio, not over MCP, because those apps do not expose MCP servers. See [PRIVATE_AI.md](PRIVATE_AI.md) for the address rule and exactly what is sent. Categorization rules, including applying one to existing history, are in [RULES.md](RULES.md).
 
 ## Tools
 
@@ -39,20 +39,20 @@ Mutation requests require `idempotency_key`. Retry an uncertain request with exa
 
 ### Statement connections and the egress ledger
 
-A connection records where an account's statement comes from so the app can say which statement is missing. It is a bookmark, a due day, and optionally a file-name pattern for the statement inbox, not a bank link: `create_connection` stores a label, the account, an optional `statements_url`, and `expected_day` (1–28, because every month has those days). Hearth stores the address and never opens it; the person presses **Open page** and the link goes to their browser, where they are already signed in. No tool accepts a bank username, password, MFA code, or session token, and there is no request path to an institution. `list_connections` returns each connection with a `status` derived from this environment's own imports — `noStatement`, `current`, or `overdue` — plus `lastReceived`, `periodEnd`, `daysSince`, and `nextExpected`. Deleting a connection removes the reminder and the saved link; imported statements and transactions are untouched.
+A connection records where an account's statement comes from so the app can say which statement is missing. It is a bookmark, a due day, and optionally a file-name pattern for the statement inbox, not a bank link: `create_connection` stores a label, the account, an optional `statements_url`, and `expected_day` (1–28, because every month has those days). Tally Book stores the address and never opens it; the person presses **Open page** and the link goes to their browser, where they are already signed in. No tool accepts a bank username, password, MFA code, or session token, and there is no request path to an institution. `list_connections` returns each connection with a `status` derived from this environment's own imports — `noStatement`, `current`, or `overdue` — plus `lastReceived`, `periodEnd`, `daysSince`, and `nextExpected`. Deleting a connection removes the reminder and the saved link; imported statements and transactions are untouched.
 
 `create_connection` and `update_connection` accept `file_pattern`, a case-insensitive glob over the file name (`*` any run, `?` one character, and a wildcard-free pattern matches as a substring). Path separators are stripped, so a pattern can only describe a file name. `list_connections` reports the resolved `recipe` and a `last_seen` observation: the last file the inbox saw for that connection, its day, and whether it was imported, needs a decision, or needs the import wizard once. That observation is not financial state, so it adds no audit entry and no undo step.
 
 `bridge_status` and `sync_bridge` cover the optional SimpleFIN connector. `bridge_status` reports whether it is turned on, the host it talks to, the last sync, the accounts it reports, and where each imports; it never returns the access credential. `sync_bridge` reads statements and imports them through the ordinary review path, so it requires write access to imports and full-environment access. Turning the connector on is not available over MCP: it needs a person to paste a setup token in Settings, which is what makes it a labelled opt-in. Every request made on your behalf is written to the egress ledger. See [SIMPLEFIN.md](SIMPLEFIN.md).
 
-`list_egress` reads the egress ledger: one row per request Hearth sent off this Mac, with `destination`, `provider`, `model`, `question`, the verbatim `request` and `response`, `outcome` (`ok`, `failed`, `stopped`), `request_bytes`, `seconds`, and `sensitive_numbers` (long digit runs that look like card or account numbers). It exists so "loopback requests are the only ones that leave this Mac unless you turned on the SimpleFIN bridge" is checkable rather than asserted. The ledger is read-only over MCP: no tool creates, edits, or deletes a receipt, and the rows never enter change history or undo. The newest 200 rows are kept, and the text of all but the newest 50 is pruned to a summary; `body_pruned` says which rows those are.
+`list_egress` reads the egress ledger: one row per request Tally Book sent off this Mac, with `destination`, `provider`, `model`, `question`, the verbatim `request` and `response`, `outcome` (`ok`, `failed`, `stopped`), `request_bytes`, `seconds`, and `sensitive_numbers` (long digit runs that look like card or account numbers). It exists so "loopback requests are the only ones that leave this Mac unless you turned on the SimpleFIN bridge" is checkable rather than asserted. The ledger is read-only over MCP: no tool creates, edits, or deletes a receipt, and the rows never enter change history or undo. The newest 200 rows are kept, and the text of all but the newest 50 is pruned to a summary; `body_pruned` says which rows those are.
 
 `record_valuation` appends a dated observation to an account already configured for manual valuation. It preserves historical values and does not convert a ledger or portfolio account. Backdated entries advance the account revision without replacing the current value. Pass `source` to record where the number came from — `"Zillow Zestimate"`, `"Appraisal 2026-10"`, `"County record"` — and it is stored with the value; without it the agent's own name is used, so no observation is unattributable.
 
-Property values are the one figure Hearth cannot derive: no statement contains a home's worth. Hearth itself makes no outbound network requests (unless you turn on the optional [SimpleFIN bridge](SIMPLEFIN.md)), so an agent that can reach the web does the lookup and writes the result back. A workable exchange:
+Property values are the one figure Tally Book cannot derive: no statement contains a home's worth. Tally Book itself makes no outbound network requests (unless you turn on the optional [SimpleFIN bridge](SIMPLEFIN.md)), so an agent that can reach the web does the lookup and writes the result back. A workable exchange:
 
 1. Read the property account with `list_accounts` and keep its `revision`.
-2. Look the address up outside Hearth and take the estimate and its date.
+2. Look the address up outside Tally Book and take the estimate and its date.
 3. `record_valuation` with `account_id`, `expected_revision`, `value`, `as_of`, and `source`.
 
 ```
@@ -70,11 +70,11 @@ Undo only applies to the caller's own eligible changes, uses current scope check
 
 ## Imports
 
-Approve import locations explicitly in Hearth. The app resolves symlinks before checking a path grant. Imports stage in the originating environment and cannot be redirected. Up to eight previews are retained; create a new preview if an older one expires. Unresolved rows and excessive batch sizes are rejected. Text/PDF/CSV content cannot change permissions.
+Approve import locations explicitly in Tally Book. The app resolves symlinks before checking a path grant. Imports stage in the originating environment and cannot be redirected. Up to eight previews are retained; create a new preview if an older one expires. Unresolved rows and excessive batch sizes are rejected. Text/PDF/CSV content cannot change permissions.
 
 ## Verify
 
-Run `python3 scripts/test_mcp.py --executable dist/Hearth.app/Contents/MacOS/hearth-mcp` after packaging. This launches a real stdio process with a fictional temporary profile and validates initialization, discovery, input schemas, environment isolation, closed-app errors, limits, and shutdown without opening a financial store.
+Run `python3 scripts/test_mcp.py --executable dist/Tally Book.app/Contents/MacOS/tallybook-mcp` after packaging. This launches a real stdio process with a fictional temporary profile and validates initialization, discovery, input schemas, environment isolation, closed-app errors, limits, and shutdown without opening a financial store.
 
 The XCTest `AgentRouterTests` suite exercises actual encrypted temporary vaults, including permissions, account restrictions, idempotency, conflicts, undo, goals, portfolio mutations, and import path confinement.
 
@@ -83,7 +83,7 @@ The XCTest `BrokerIntegrationTests` suite starts the actual Unix broker, launche
 After packaging, test that exact helper binary with:
 
 ```sh
-HEARTH_TEST_MCP_EXECUTABLE="$PWD/dist/Hearth.app/Contents/MacOS/hearth-mcp" ./scripts/test.sh --filter BrokerIntegrationTests
+TALLYBOOK_TEST_MCP_EXECUTABLE="$PWD/dist/Tally Book.app/Contents/MacOS/tallybook-mcp" ./scripts/test.sh --filter BrokerIntegrationTests
 ```
 
 The full test suite includes local Vision OCR and Unix socket tests and must run in a normal macOS user session with access to those system services.

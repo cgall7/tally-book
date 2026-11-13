@@ -2,7 +2,7 @@ import Foundation
 
 public enum FinanceEngine {
     public static func validate(_ state: FinanceState) throws {
-        guard state.schemaVersion == 1 else { throw FinanceError.invalid("This vault schema is not supported by this version of Hearth.") }
+        guard state.schemaVersion == 1 else { throw FinanceError.invalid("This vault schema is not supported by this version of Tally Book.") }
         func unique(_ values: [String], _ label: String) throws { if Set(values).count != values.count { throw FinanceError.invalid("Duplicate \(label) identity.") } }
         try unique(state.accounts.map(\.id), "account"); try unique(state.transactions.map(\.id), "transaction")
         try unique(state.categories.map(\.id), "category"); try unique(state.budgets.map(\.id), "budget")

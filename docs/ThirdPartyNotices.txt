@@ -1,4 +1,4 @@
-Hearth — Third-party software notices
+Tally Book — Third-party software notices
 
 SQLCipher Community 4.6.1
 =========================

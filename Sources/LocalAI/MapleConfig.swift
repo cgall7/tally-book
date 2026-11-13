@@ -1,7 +1,7 @@
 import Foundation
 
 /// Reads Maple's own proxy settings so the person never pastes an API key into
-/// Hearth. The key stays in Maple's file; Hearth reads it at connection time and
+/// Tally Book. The key stays in Maple's file; Tally Book reads it at connection time and
 /// keeps it in memory only.
 public struct MapleConfig: Sendable, Equatable {
     public var host: String
@@ -30,7 +30,7 @@ public struct MapleConfig: Sendable, Equatable {
         return MapleConfig(host: host, port: port, apiKey: key, enabled: enabled)
     }
 
-    /// The base URL Hearth should call. Falls back to the documented default
+    /// The base URL Tally Book should call. Falls back to the documented default
     /// port when the config is missing, so the UI can still explain itself.
     public var baseURL: URL? {
         LocalAIPolicy.endpoint(from: "http://\(host):\(port)/v1")

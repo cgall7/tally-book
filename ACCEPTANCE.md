@@ -1,10 +1,10 @@
-# Release acceptance — Hearth 1.0
+# Release acceptance — Tally Book 1.0
 
 Verified on Apple Silicon, Xcode 26.6 / Swift 6.3.3, macOS user session. Automated release verification completed on 2026-10-29; final native UI acceptance completed on 2026-10-30. Tests use fictional data in isolated temporary stores. No personal financial records were imported or altered.
 
 ## Automated evidence
 
-The complete optimized release suite passed **115 XCTest cases, zero failures**, in 5.649 seconds of test execution. The suite includes a real official-SDK MCP helper subprocess, Unix broker, router, and two encrypted fixture vaults; it does not substitute a mock persistence layer for that integration. The freshly packaged helper also passed **14/14 stdio protocol probes** and a repeated live three-helper/two-vault IPC integration. `codesign --verify --deep --strict dist/Hearth.app` passed. Logs are retained in `artifacts/`.
+The complete optimized release suite passed **115 XCTest cases, zero failures**, in 5.649 seconds of test execution. The suite includes a real official-SDK MCP helper subprocess, Unix broker, router, and two encrypted fixture vaults; it does not substitute a mock persistence layer for that integration. The freshly packaged helper also passed **14/14 stdio protocol probes** and a repeated live three-helper/two-vault IPC integration. `codesign --verify --deep --strict dist/Tally Book.app` passed. Logs are retained in `artifacts/`.
 
 | Area | Evidence | Result |
 | --- | --- | --- |
@@ -55,6 +55,6 @@ The app and ZIP were repackaged and strict signature verification passed. The un
 
 The final post-package visual spot checks passed after the user unlocked macOS. Accessibility roles and descriptions were inspected, but this is not a complete VoiceOver usability audit. Native backup password/file panels were not used to create a real user's backup; the full encryption/restore path was exercised with temporary fixture data.
 
-Automated tests do not prove universal bank PDF compatibility, compatibility with every MCP host, notarization, or performance on every Mac. The supplied binary is Apple Silicon and locally signed. Runtime financial workflows require no network service; source inspection found no telemetry or runtime HTTP calls in Hearth's source, but no network packet-capture audit was performed.
+Automated tests do not prove universal bank PDF compatibility, compatibility with every MCP host, notarization, or performance on every Mac. The supplied binary is Apple Silicon and locally signed. Runtime financial workflows require no network service; source inspection found no telemetry or runtime HTTP calls in Tally Book's source, but no network packet-capture audit was performed.
 
 See `docs/QUICKSTART.md` for operational limits and `docs/PERFORMANCE.md` for measured conditions. Reporting currency is USD; cross-currency transfers are rejected; quotes are manual/imported; available goal funds do not subtract future bills. A 100k-record durable edit takes about 1.15 seconds in the measured release build and can briefly pause the UI.
