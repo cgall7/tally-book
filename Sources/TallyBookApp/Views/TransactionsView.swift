@@ -60,7 +60,10 @@ struct TransactionsView: View {
                     Button { searchFocused = true } label: { EmptyView() }.keyboardShortcut("f", modifiers: .command).frame(width: 0).hidden()
                 }
                 if rows.isEmpty {
-                    EmptyState(icon: "tray", title: search.isEmpty ? "A clean slate." : "No matching movements.", detail: search.isEmpty ? "Import a statement or add your first transaction to start making sense of your money." : "Try a different search or clear your account and category filters.", action: "Add a transaction", perform: { add = true })
+                    EmptyState(icon: "tray", title: hasActiveFilters ? "No matching movements." : "A clean slate.", detail: hasActiveFilters ? "Clear your search and filters to see all transactions." : "Import a statement or add your first transaction to start making sense of your money.", action: hasActiveFilters ? "Clear filters" : "Add a transaction", perform: {
+                        if hasActiveFilters { loadFilter(SavedTransactionFilter(name: "")); reviewOnly = false; selection.removeAll() }
+                        else { add = true }
+                    })
                 } else {
                     Table(rows, selection: $selection, sortOrder: $sortOrder) {
                         TableColumn("Date", value: \.date) { t in Text(tallyShortDate(t.date)).font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) }.width(min: 60, ideal: compactTable ? 65 : 75, max: 90)
@@ -92,6 +95,9 @@ struct TransactionsView: View {
                 }
             }
         }
+    }
+    private var hasActiveFilters: Bool {
+        reviewOnly || [search, account, category, kindFilter, statusFilter, startDate, endDate, ownerFilter, minimumAmount, maximumAmount, tagFilter].contains { !$0.isEmpty }
     }
     private func filtered(_ state: FinanceState) -> [Transaction] {
         let owners=Dictionary(uniqueKeysWithValues:state.accounts.map{($0.id,$0.owner)})
