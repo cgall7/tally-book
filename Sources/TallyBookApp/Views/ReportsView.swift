@@ -20,17 +20,20 @@ struct ReportsView: View {
                             Chart(flows) { flow in
                                 BarMark(x: .value("Month", tallyDate(flow.month + "-01"), unit: .month), y: .value("Income", tallyNumber(flow.income))).foregroundStyle(TallyBookTheme.chart).position(by: .value("Series", "Income")).cornerRadius(4)
                                 BarMark(x: .value("Month", tallyDate(flow.month + "-01"), unit: .month), y: .value("Spending", tallyNumber(flow.spending))).foregroundStyle(TallyBookTheme.ochre.opacity(0.7)).position(by: .value("Series", "Spending")).cornerRadius(4)
-                            }.chartXAxis { AxisMarks(values: .stride(by: .month)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated)) } }.chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { v in AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [4,4])).foregroundStyle(TallyBookTheme.line); AxisValueLabel { if let d = v.as(Double.self) { Text("$\(Int(d / 1000))k").font(.system(size: 10)) } } } }.frame(height: 230)
+                            }.chartXAxis { AxisMarks(values: .stride(by: .month)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated)) } }.chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { v in AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [4,4])).foregroundStyle(TallyBookTheme.line); AxisValueLabel { if let d = v.as(Double.self) { Text(d, format: .currency(code: state.currency).precision(.fractionLength(0...2))).font(.system(size: 10)) } } } }.frame(height: 230)
                             Text("Spending excludes transfers, credit card payments, and loan principal. The difference is not automatically available cash: debt payments, investments, and goal commitments also matter.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
                         }
                     }
                     HStack(alignment: .top, spacing: 22) {
                         TallyBookCard {
                             VStack(alignment: .leading, spacing: 20) {
-                                SectionHeading(title: "Spending by category", subtitle: "Last six months")
+                                SectionHeading(title: "Spending by category", subtitle: "Last six months · top eight categories")
                                 let values = state.categories.filter { !$0.isIncome }.map { category in (category, months.reduce(Decimal(0)) { $0 + FinanceEngine.categorySpending(state, categoryID: category.id, month: $1) }) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }
                                 ForEach(Array(values.prefix(8)), id: \.0.id) { category, value in
                                     HStack(spacing: 11) { Image(systemName: category.icon).frame(width: 28).foregroundStyle(TallyBookTheme.forest); Text(category.name).font(.system(size: 12)); Spacer(); AmountText(amount: value, size: 12); Text(spending > 0 ? "\(Int(tallyNumber(value / spending) * 100))%" : "—").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary).frame(width: 35, alignment: .trailing) }
+                                }
+                                if values.count > 8 {
+                                    HStack { Text("Other categories (\(values.count - 8))").font(.system(size: 12)); Spacer(); AmountText(amount: values.dropFirst(8).reduce(Decimal(0)) { $0 + $1.1 }, size: 12) }
                                 }
                             }
                         }
