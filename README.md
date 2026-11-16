@@ -12,7 +12,7 @@ open dist/Tally Book.app
 ./scripts/test.sh
 ```
 
-The supplied bundle targets Apple Silicon and is locally signed, not notarized for public distribution. Run `./scripts/signing-setup.sh` once before building: it creates a stable self-signed identity (and trusts that one certificate locally) so macOS stops asking for your login password to unlock the vault after each rebuild. Without it, `build.sh` falls back to ad-hoc signing and prints a warning. The source can be rebuilt with the available Mac toolchain. No Apple developer membership, bank account integration, Python runtime, Node runtime, or Homebrew installation is required to use the packaged app. The native bundle includes its helper at `Tally Book.app/Contents/MacOS/tallybook-mcp`.
+The supplied bundle targets Apple Silicon and is locally signed, not notarized for public distribution. Run `./scripts/signing-setup.sh` once before building: it creates a stable self-signed identity (and trusts that one certificate locally) so macOS stops asking for your login password to unlock the vault after each rebuild. Without a usable stable local signing identity, `build.sh` exits without replacing the existing app. The source can be rebuilt with the available Mac toolchain. No Apple developer membership, bank account integration, Python runtime, Node runtime, or Homebrew installation is required to use the packaged app. The native bundle includes its helper at `Tally Book.app/Contents/MacOS/tallybook-mcp`.
 
 The default store is `~/Library/Application Support/Tally Book`. `TALLYBOOK_DATA_DIR` can select a separate directory for development/tests. Do not point tests at a real store.
 
@@ -50,7 +50,11 @@ Tally Book has no required backend, telemetry, cloud AI, or live quote feed. Val
 
 Reporting currency is USD; foreign account valuations use dated stored exchange rates. Cross-currency transfers are rejected. Budget income comes from recorded transactions; confirmed recurring plans support forecasts.
 
-`ACCEPTANCE.md` records actual validation status. `STATUS.md` records active implementation and limitations; do not infer completion from the presence of a screen or a test file.
+Optional local AI connects to a user-selected loopback runtime; it requires a separately running compatible local service. The optional SimpleFIN bridge adds external network access. These features need current workflow and network-boundary verification; October acceptance does not certify them.
+
+Public distribution additionally requires Developer ID signing, notarization/stapling, and clean-Mac Gatekeeper verification. The current local build script does not provide that distribution pipeline.
+
+`ACCEPTANCE.md` records historical validation status. `STATUS.md` records active implementation and limitations; do not infer completion from the presence of a screen or a test file.
 
 ## Dependencies
 

@@ -1,4 +1,6 @@
-# Release acceptance — Tally Book 1.0
+# Historical release acceptance — Tally Book 1.0
+
+This record preserves October evidence. It is not fresh acceptance of current source, optional SimpleFIN/local AI workflows, or current distribution artifacts. Re-run the complete package suite and packaged/native workflows against an identified commit and artifact hashes before issuing a current verdict. Public distribution requires separate signing/notarization and clean-Mac Gatekeeper acceptance.
 
 Verified on Apple Silicon, Xcode 26.6 / Swift 6.3.3, macOS user session. Automated release verification completed on 2026-10-29; final native UI acceptance completed on 2026-10-30. Tests use fictional data in isolated temporary stores. No personal financial records were imported or altered.
 
@@ -55,6 +57,6 @@ The app and ZIP were repackaged and strict signature verification passed. The un
 
 The final post-package visual spot checks passed after the user unlocked macOS. Accessibility roles and descriptions were inspected, but this is not a complete VoiceOver usability audit. Native backup password/file panels were not used to create a real user's backup; the full encryption/restore path was exercised with temporary fixture data.
 
-Automated tests do not prove universal bank PDF compatibility, compatibility with every MCP host, notarization, or performance on every Mac. The supplied binary is Apple Silicon and locally signed. Runtime financial workflows require no network service; source inspection found no telemetry or runtime HTTP calls in Tally Book's source, but no network packet-capture audit was performed.
+Automated tests do not prove universal bank PDF compatibility, compatibility with every MCP host, notarization, or performance on every Mac. The supplied binary is Apple Silicon and locally signed. Runtime financial workflows require no network service; the historical source inspection reported no telemetry or runtime HTTP calls in the then-reviewed source, but no network packet-capture audit was performed.
 
 See `docs/QUICKSTART.md` for operational limits and `docs/PERFORMANCE.md` for measured conditions. Reporting currency is USD; cross-currency transfers are rejected; quotes are manual/imported; available goal funds do not subtract future bills. A 100k-record durable edit takes about 1.15 seconds in the measured release build and can briefly pause the UI.

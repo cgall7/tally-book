@@ -1,4 +1,10 @@
-# Tally Book 1.0 — ready for local use
+# Tally Book — current readiness pending QA
+
+The sections below preserve historical release evidence from 2026-10-29/30. They do not certify the current source or packaged artifacts.
+
+Current source includes optional SimpleFIN bank access and local AI workflows beyond that acceptance scope. Fresh automated, network-boundary, and native workflow checks are required before a current local-use verdict. Public distribution also requires Developer ID signing, notarization/stapling, and clean-Mac Gatekeeper verification; the supplied build remains locally signed.
+
+## Historical local release record
 
 Release acceptance completed on 2026-10-30.
 
@@ -20,6 +26,6 @@ Decimal serialization corruption; quadratic audit/import paths; schema defaults;
 Post-package native UI checks passed after the Mac was unlocked: editing connections start with editing selected; opening a read-only connection afterward resets the mode correctly; goal cards expose a single button with funding and target details and open the correct editor; ⇧⌘N opens the new-environment form. Package signatures, ZIP integrity, and executable hashes match the tested release. The normal application launches to a clean Welcome screen.
 
 ## Handoff
-See docs/QUICKSTART.md, docs/IMPORTS.md, docs/MCP.md, and ACCEPTANCE.md. No real financial data was used. Reporting currency is USD; cross-currency transfers, live feeds, bank sync, cloud sync, trading, tax filing, and automatic cross-environment consolidation are outside this release. The binary is locally signed and not notarized for public distribution.
+See docs/QUICKSTART.md, docs/IMPORTS.md, docs/MCP.md, and ACCEPTANCE.md. No real financial data was used. Reporting currency is USD; cross-currency transfers, live feeds, direct bank-login sync, cloud sync, trading, tax filing, and automatic cross-environment consolidation are outside this release. The binary is locally signed and not notarized for public distribution.
 
 The isolated temporary-data QA process was stopped before handoff. The updated packaged app is open normally at Settings, using the permanent local Application Support/Tally Book directory, with the original Light preference restored after appearance testing. Create the first personal environment from Overview or the environment switcher; no fictional QA records or agent credentials were added to that store.
