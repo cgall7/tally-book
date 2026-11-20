@@ -15,6 +15,8 @@ struct AskBar: View {
     let focus: AskFocus
 
     @State private var draft = ""
+    @State private var allowWeb = false
+    @State private var allowWrites = false
     @State private var setup = false
     @State private var hidden = false
     @State private var expandedReasoning: Set<UUID> = []
@@ -30,6 +32,9 @@ struct AskBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Toggle("Allow property web lookup for this question", isOn: $allowWeb).toggleStyle(.checkbox)
+            Toggle("Allow the valuation update requested in this question", isOn: $allowWrites).toggleStyle(.checkbox)
+
             Rectangle().fill(TallyBookTheme.line).frame(height: 1)
             if showsSuggestions { suggestionsRow }
             if let teach { teachCard(teach) }
@@ -299,6 +304,14 @@ struct AskBar: View {
 
     private func answer(_ message: AskMessage) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+
+            if !message.evidence.isEmpty {
+                DisclosureGroup("Evidence and history coverage (\(message.evidence.count) queries)") {
+                    ForEach(Array(message.evidence.enumerated()), id: \.offset) { _, item in
+                        Text(item).font(.system(size: 10, design: .monospaced)).textSelection(.enabled)
+                    }
+                }.font(.system(size: 11))
+            }
             if let error = message.error {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle").font(.system(size: 10))
@@ -384,7 +397,7 @@ struct AskBar: View {
         guard ask.isReady else { setup = true; return }
         draft = ""
         hidden = false
-        ask.ask(question, focus: focus, state: state, environmentName: model.activeEnvironment?.name ?? "this environment")
+        ask.ask(question, focus: focus, state: state, environmentName: model.activeEnvironment?.name ?? "this environment", context: try? model.makeAskActionContext(question: question, allowWeb: allowWeb, allowWrites: allowWrites))
     }
 
     private func scroll(_ proxy: ScrollViewProxy) {

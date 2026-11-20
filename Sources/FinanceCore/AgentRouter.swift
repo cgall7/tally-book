@@ -38,9 +38,10 @@ public final class AgentRouter {
                 }
             }
             let result:JSONValue
-            let reads:Set<String>=["get_status","get_overview","get_net_worth","list_accounts","list_categories","list_rules","search_transactions","get_budget","get_portfolio","list_goals","get_change_history","list_payees","list_connections","list_egress"]
+            let reads:Set<String>=Set(HistoricalQueries.tools.map(\.name)).union(["get_status","get_overview","get_net_worth","list_accounts","list_categories","list_rules","search_transactions","get_budget","get_portfolio","list_goals","get_change_history","list_payees","list_connections","list_egress"])
             if reads.contains(req.tool){
                 switch req.tool{
+                case "resolve_merchants","get_history_coverage","get_monthly_spending","get_supporting_transactions": result=try HistoricalQueries.execute(tool:req.tool,arguments:args,state:scoped)
                 case "get_status":result = .object(["connected":.bool(true),"locked":.bool(false),"read_only":.bool(grant.readOnly),"scopes":try .encode(grant.scopes)])
                 case "list_categories": result=try .encode(state.categories)
                 case "list_rules": guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED")};result=try .encode(state.rules)
@@ -101,7 +102,7 @@ public final class AgentRouter {
                 let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys];let canonical=try encoder.encode(JSONValue.object(args));let fingerprint=ImportEngine.fingerprint(Data((req.tool+String(data:canonical,encoding:.utf8)!).utf8))
                 let actor="Agent:"+grant.id
                 var extraFields:[String:JSONValue]?
-                let scopes=["create_transaction":"transactions","update_transaction":"transactions","categorize_transactions":"transactions","update_budget":"budgets","update_goal":"goals","record_valuation":"valuations","commit_import":"imports","create_category":"transactions","update_category":"transactions","create_rule":"transactions","update_rule":"transactions","create_goal":"goals","set_goal_allocation":"goals","record_holding":"valuations","record_investment_activity":"valuations","create_account":"transactions","update_account":"transactions","create_payee":"transactions","update_payee":"transactions","delete_payee":"transactions","create_connection":"imports","update_connection":"imports","delete_connection":"imports"]
+                let scopes=["sync_bridge":"imports","create_transaction":"transactions","update_transaction":"transactions","categorize_transactions":"transactions","update_budget":"budgets","update_goal":"goals","record_valuation":"valuations","commit_import":"imports","create_category":"transactions","update_category":"transactions","create_rule":"transactions","update_rule":"transactions","create_goal":"goals","set_goal_allocation":"goals","record_holding":"valuations","record_investment_activity":"valuations","create_account":"transactions","update_account":"transactions","create_payee":"transactions","update_payee":"transactions","delete_payee":"transactions","create_connection":"imports","update_connection":"imports","delete_connection":"imports"]
                 if req.tool == "undo_change" {
                     guard !grant.readOnly,grant.accountIDs.isEmpty else{throw VaultError.message("ACCESS_DENIED")}
                     let changeID=try text("change_id")

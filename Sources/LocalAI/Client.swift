@@ -37,7 +37,7 @@ public final class LocalAIClient: @unchecked Sendable {
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         config.waitsForConnectivity = false
-        self.session = URLSession(configuration: config)
+        self.session = URLSession(configuration: config, delegate: LocalAIRedirectPolicy(), delegateQueue: nil)
     }
 
     deinit { session.invalidateAndCancel() }
@@ -120,6 +120,40 @@ public final class LocalAIClient: @unchecked Sendable {
         let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw LocalAIError.empty }
         return trimmed
+    }
+
+    /// A bounded non-streaming completion preserves complete function-call arguments.
+    public func toolCompletion(_ messages: [LocalAIMessage], tools: [LocalAITool]) async throws -> LocalAIMessage {
+        struct Request: Encodable {
+            let model: String
+            let messages: [LocalAIMessage]
+            let tools: [LocalAITool]
+            let stream = false
+            let temperature = 0.2
+        }
+        struct Response: Decodable {
+            struct Choice: Decodable { let message: LocalAIMessage }
+            let choices: [Choice]
+        }
+        var req = try request(messages, stream: false, temperature: 0.2)
+        req.httpBody = try JSONEncoder().encode(Request(model: model, messages: messages, tools: tools))
+        guard (req.httpBody?.count ?? 0) <= 262_144 else {
+            throw LocalAIError.invalidRequest("This conversation reached its size limit. Start a new question.")
+        }
+        do {
+            let (bytes, response) = try await session.bytes(for: req)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else { throw try await failure(status: status, body: bytes) }
+            var data = Data()
+            for try await byte in bytes {
+                try Task.checkCancellation()
+                guard data.count < 131_072 else { throw LocalAIError.invalidRequest("The AI response exceeded its size limit.") }
+                data.append(byte)
+            }
+            guard let message = try JSONDecoder().decode(Response.self, from: data).choices.first?.message else { throw LocalAIError.empty }
+            return message
+        } catch is CancellationError { throw LocalAIError.cancelled }
+        catch let error as URLError { throw Self.translate(error, appName: appName) }
     }
 
     /// Reads the runtime's own error text out of a small buffered body.

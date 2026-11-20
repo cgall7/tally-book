@@ -26,6 +26,7 @@ let package = Package(
         .testTarget(name: "BankBridgeTests", dependencies: ["BankBridge", "FinanceCore"]),
         .executableTarget(name: "TallyBookApp", dependencies: ["FinanceCore", "LocalAI", "BankBridge"]),
         .executableTarget(name: "TallyBookMCP", dependencies: ["FinanceCore", .product(name: "MCP", package: "swift-sdk")]),
+        .testTarget(name: "AskAppTests", dependencies: ["TallyBookApp", "FinanceCore", "LocalAI"]),
         .testTarget(name: "FinanceCoreTests", dependencies: ["FinanceCore", "LocalAI"])
     ],
     swiftLanguageModes: [.v5]

@@ -108,7 +108,7 @@ public struct AuditEntry:Codable,Identifiable,Sendable {
     public var id:String;public var date:String;public var actor:String;public var label:String;public var patches:[RecordPatch];public var undone:Bool;public var undoOf:String?
 }
 public struct MutationResult:Codable,Sendable { public var changeID:String;public var revision:Int;public var affectedIDs:[String] }
-public struct MutationReceipt:Codable,Sendable { var fingerprint:String;var result:MutationResult }
+public struct MutationReceipt:Codable,Sendable { var fingerprint:String;var result:MutationResult;var response:BrokerResponse? = nil }
 public struct StoredAttachment:Codable,Identifiable,Sendable { public var id:String;public var fileName:String;public var data:Data;public init(id:String=UUID().uuidString,fileName:String,data:Data){self.id=id;self.fileName=fileName;self.data=data} }
 public struct VaultDocument:Codable,Sendable {
     public var environmentID:String
@@ -119,6 +119,7 @@ public struct VaultDocument:Codable,Sendable {
     public var receipts:[String:MutationReceipt] = [:]
     public var attachments:[StoredAttachment] = []
     public var importMappings:[String:CSVMapping] = [:]
+    public var reviewSnoozes: [String: String] = [:]
     public var savedFilters:[SavedTransactionFilter] = []
     /// Requests Tally Book has sent off this Mac. Not financial state: no revisions, no undo.
     public var egress:[EgressRecord] = []
@@ -126,7 +127,7 @@ public struct VaultDocument:Codable,Sendable {
     /// is an observation, so it must not create audit entries or undo steps.
     public var connectionSeen:[String:StatementObservation] = [:]
     public init(environmentID:String,state:FinanceState){self.environmentID=environmentID;self.state=state}
-    private enum CodingKeys: String, CodingKey { case environmentID, revision, state, history, grants, receipts, attachments, importMappings, savedFilters, egress, connectionSeen }
+    private enum CodingKeys: String, CodingKey { case environmentID, revision, state, history, grants, receipts, attachments, importMappings, savedFilters, reviewSnoozes, egress, connectionSeen }
     public init(from decoder:Decoder) throws {
         let c=try decoder.container(keyedBy:CodingKeys.self)
         environmentID=try c.decode(String.self,forKey:.environmentID)
@@ -137,6 +138,7 @@ public struct VaultDocument:Codable,Sendable {
         receipts=try c.decodeIfPresent([String:MutationReceipt].self,forKey:.receipts) ?? [:]
         attachments=try c.decodeIfPresent([StoredAttachment].self,forKey:.attachments) ?? []
         importMappings=try c.decodeIfPresent([String:CSVMapping].self,forKey:.importMappings) ?? [:]
+        reviewSnoozes = try c.decodeIfPresent([String: String].self, forKey: .reviewSnoozes) ?? [:]
         savedFilters=try c.decodeIfPresent([SavedTransactionFilter].self,forKey:.savedFilters) ?? []
         egress=try c.decodeIfPresent([EgressRecord].self,forKey:.egress) ?? []
         connectionSeen=try c.decodeIfPresent([String:StatementObservation].self,forKey:.connectionSeen) ?? [:]
@@ -210,14 +212,14 @@ public final class VaultStore {
         return next.connectionSeen
     }
     public func replaceMetadata(_ body:(inout VaultDocument)throws->Void)throws{var next=document;try body(&next);guard next.environmentID==environmentID else{throw VaultError.message("ENVIRONMENT_MISMATCH")};guard next.state==document.state else{throw VaultError.message("Financial changes must use an audited domain command.")};try save(next)}
-    @discardableResult public func mutate(label:String,actor:String="You",idempotencyKey:String?=nil,fingerprint:String="",attachment:StoredAttachment?=nil,mappingKey:String?=nil,mapping:CSVMapping?=nil,_ body:(inout FinanceState)throws->Void)throws->MutationResult {
+    @discardableResult public func mutate(label:String,actor:String="You",idempotencyKey:String?=nil,fingerprint:String="",attachment:StoredAttachment?=nil,mappingKey:String?=nil,mapping:CSVMapping?=nil,additionalAttachments:[StoredAttachment]=[],receiptResponse:((MutationResult)->BrokerResponse)?=nil,_ body:(inout FinanceState)throws->Void)throws->MutationResult {
         let receiptKey=idempotencyKey.map{actor+":"+$0}
         if let receiptKey,let r=document.receipts[receiptKey] { guard r.fingerprint==fingerprint else{throw VaultError.message("IDEMPOTENCY_CONFLICT")};return r.result }
         var next=document;let before=next.state;try body(&next.state)
         try Self.validateAccountingTransitions(before:before,after:next.state)
-        if let attachment {
-            guard !next.attachments.contains(where: { $0.id == attachment.id }) else { throw VaultError.message("An attachment with this identity already exists.") }
-            next.attachments.append(attachment)
+        for item in (attachment.map{[$0]} ?? []) + additionalAttachments {
+            guard !next.attachments.contains(where: { $0.id == item.id }) else { throw VaultError.message("An attachment with this identity already exists.") }
+            next.attachments.append(item)
         }
         if let mappingKey, let mapping { next.importMappings[mappingKey] = mapping }
         var patches=try Self.diff(before,next.state)
@@ -225,14 +227,27 @@ public final class VaultStore {
         if financialChange {
             let changedAccounts=Set(patches.filter{$0.collection=="accounts"}.compactMap{$0.recordID})
             let changedTx=Set(patches.filter{$0.collection=="transactions"}.compactMap{$0.recordID})
-            var txAccounts=Set((before.transactions+next.state.transactions).filter{changedTx.contains($0.id)}.flatMap{[$0.accountID,$0.destinationAccountID].compactMap{$0}})
+            let changedTransactions = (before.transactions + next.state.transactions).filter { changedTx.contains($0.id) }
+            var earliestChangedDate: [String: String] = [:]
+            for transaction in changedTransactions {
+                for accountID in [transaction.accountID, transaction.destinationAccountID].compactMap({ $0 }) {
+                    earliestChangedDate[accountID] = min(earliestChangedDate[accountID] ?? transaction.date, transaction.date)
+                }
+            }
+            var txAccounts = Set<String>()
             let holdingIDs=Set(patches.filter{$0.collection=="holdings"}.compactMap(\.recordID))
             txAccounts.formUnion((before.holdings+next.state.holdings).filter{holdingIDs.contains($0.id)}.map(\.accountID))
             let activityIDs=Set(patches.filter{$0.collection=="investmentActivities"}.compactMap(\.recordID))
             txAccounts.formUnion((before.investmentActivities+next.state.investmentActivities).filter{activityIDs.contains($0.id)}.map(\.accountID))
             let valuationIDs=Set(patches.filter{$0.collection=="valuations"}.compactMap(\.recordID))
             txAccounts.formUnion((before.valuations+next.state.valuations).filter{valuationIDs.contains($0.id)}.map(\.accountID))
-            for i in next.state.reconciliations.indices where changedAccounts.contains(next.state.reconciliations[i].accountID) || txAccounts.contains(next.state.reconciliations[i].accountID) {next.state.reconciliations[i].isStale=true}
+            for index in next.state.reconciliations.indices {
+                let record = next.state.reconciliations[index]
+                let changedByClosing = earliestChangedDate[record.accountID].map { $0 <= record.date } ?? false
+                if changedAccounts.contains(record.accountID) || txAccounts.contains(record.accountID) || changedByClosing {
+                    next.state.reconciliations[index].isStale = true
+                }
+            }
         }
         next.state=try Self.bumpRevisions(before:before,after:next.state)
         try FinanceEngine.validate(next.state)
@@ -240,7 +255,7 @@ public final class VaultStore {
         let id=UUID().uuidString;next.revision += 1
         let result=MutationResult(changeID:id,revision:next.revision,affectedIDs:patches.compactMap{$0.recordID})
         next.history.append(AuditEntry(id:id,date:ISO8601DateFormatter().string(from:Date()),actor:actor,label:label,patches:patches,undone:false,undoOf:nil))
-        if let receiptKey{next.receipts[receiptKey]=MutationReceipt(fingerprint:fingerprint,result:result)}
+        if let receiptKey{next.receipts[receiptKey]=MutationReceipt(fingerprint:fingerprint,result:result,response:receiptResponse?(result))}
         try save(next);return result
     }
     @discardableResult public func undo(changeID:String,actor:String="You",idempotencyKey:String?=nil,fingerprint:String="")throws->MutationResult {
@@ -413,6 +428,40 @@ public enum PortableBackup {
         }
         document.grants=[];document.receipts=[:]
         return document
+    }
+
+    /// Reopen a newly written vault with its independent key and verify the
+    /// complete document before the caller registers the environment.
+    public static func restoreVault(_ document: VaultDocument, to url: URL, environmentID: String, key: Data) throws -> VaultStore {
+        guard environmentID != document.environmentID, !FileManager.default.fileExists(atPath: url.path) else {
+            throw VaultError.message("Choose a new environment for this backup.")
+        }
+        var restored = document
+        restored.environmentID = environmentID
+        restored.grants = []
+        restored.receipts = [:]
+        try writeRestoredVault(restored, to: url, key: key)
+        let reopened = try VaultStore(url: url, environmentID: environmentID, key: key)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard try encoder.encode(reopened.document) == encoder.encode(restored) else {
+            throw VaultError.message("The restored vault did not match the backup.")
+        }
+        return reopened
+    }
+
+    private static func writeRestoredVault(_ document: VaultDocument, to url: URL, key: Data) throws {
+        let store = try VaultStore(url: url, environmentID: document.environmentID, key: key, initial: document.state)
+        try store.replaceMetadata { $0 = document }
+    }
+
+    public static func verifyRestore(_ data: Data, password: String) throws {
+        let document = try decrypt(data, password: password)
+        let id = UUID().uuidString
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("TallyBook-Verify-" + id)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        _ = try restoreVault(document, to: directory.appendingPathComponent("vault.db"), environmentID: id, key: KeychainKeys.random())
     }
 
     private static func derive(_ password:String,salt:Data,iterations:Int)throws->Data {

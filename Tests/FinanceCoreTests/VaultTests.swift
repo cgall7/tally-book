@@ -25,6 +25,16 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(reopened.document.state,expected)
         XCTAssertEqual(reopened.document.history.count,1)
     }
+    func testReviewSnoozesPersistOnlyInTheirVault() throws {
+        let snoozes = ["plan:transaction": "2026-11-26"]
+        do {
+            let store = try vault()
+            try store.replaceMetadata { $0.reviewSnoozes = snoozes }
+            XCTAssertTrue(store.document.history.isEmpty)
+        }
+        XCTAssertEqual(try VaultStore(url: url(), environmentID: "environment-a", key: key).document.reviewSnoozes, snoozes)
+        XCTAssertTrue(try vault("other.sqlite", environment: "environment-b").document.reviewSnoozes.isEmpty)
+    }
     func testOrdinarySQLiteAndWrongKeyCannotReadVault() throws {
         var store:VaultStore?=try vault();store=nil
         XCTAssertNil(store)

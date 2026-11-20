@@ -9,11 +9,27 @@ struct ReconciliationHistory: View {
         VStack(alignment:.leading,spacing:20){
             HStack{VStack(alignment:.leading,spacing:7){Text("Reconciliation history").font(.system(size:25,weight:.semibold));Text(account.name).font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary)};Spacer();Button("Done"){dismiss()}.buttonStyle(TallyBookButtonStyle())}
             Text("Each comparison keeps the ledger balance recorded at that moment. Later edits mark affected comparisons for review.").font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
+            if let state = model.state {
+                let end = tallyToday()
+                let coverage = FinanceEngine.accountCoverage(account, in: state, from: FinanceDate.addingMonths(-3, to: end), through: end)
+                if !coverage.unverifiedPeriods.isEmpty {
+                    DisclosureGroup("Unverified statement periods in the past three months") {
+                        ScrollView {
+                            VStack(alignment: .leading) {
+                                ForEach(coverage.unverifiedPeriods, id: \.start) { period in
+                                    Text("\(period.start) through \(period.end)")
+                                }
+                            }
+                        }.frame(maxHeight: 100)
+                    }.font(.system(size: 12))
+                }
+            }
             let records=model.state?.reconciliations.filter{$0.accountID==account.id}.sorted{$0.date > $1.date} ?? []
             if records.isEmpty{EmptyState(icon:"checkmark.seal",title:"Ready for your first comparison.",detail:"Choose Reconcile statement from this account’s menu and enter its closing balance.").frame(height:220)}
             else{ScrollView{LazyVStack(spacing:14){ForEach(records){record in
                 VStack(alignment:.leading,spacing:14){
                     HStack{Text(tallyShortDate(record.date)).font(.system(size:13,weight:.semibold));Spacer();Pill(text:record.isStale ? "Records changed" : record.difference == 0 ? "Matched":"Difference",color:record.isStale || record.difference != 0 ? TallyBookTheme.coral:TallyBookTheme.forest)}
+                    if let start = record.statementStartDate { Text("Statement period starts \(start)").font(.system(size: 12)) }
                     balanceRow("Statement balance",amount:record.statementBalance)
                     balanceRow("Ledger when compared",amount:record.ledgerBalance)
                     balanceRow("Recorded difference",amount:record.difference)

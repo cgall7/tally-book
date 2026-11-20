@@ -7,7 +7,7 @@ struct RootView: View {
     @State private var newTransaction = false
     @State private var searchCommand = ""
     @State private var environmentPopover = false
-    private let workspacePages = ["Overview", "Transactions", "Budget", "Accounts", "Portfolio"]
+    private let workspacePages = ["Overview", "Weekly Review", "Transactions", "Budget", "Accounts", "Portfolio"]
     private let planningPages = ["Goals", "Reports"]
     private var pages: [String] { workspacePages + planningPages + ["Settings"] }
     var body: some View {
@@ -153,6 +153,7 @@ struct RootView: View {
     }
     @ViewBuilder private var pageContent: some View {
         switch model.selectedPage {
+        case "Weekly Review": WeeklyReviewView()
         case "Transactions": TransactionsView()
         case "Budget": BudgetView()
         case "Accounts": AccountsView()
@@ -175,7 +176,7 @@ struct RootView: View {
         }.padding(20).frame(width: 460).background(TallyBookTheme.canvas)
     }
     private func icon(_ page: String) -> String {
-        switch page { case "Overview": "square.grid.2x2"; case "Transactions": "arrow.left.arrow.right"; case "Budget": "chart.bar.xaxis"; case "Accounts": "wallet.bifold"; case "Portfolio": "chart.pie"; case "Goals": "flag"; case "Reports": "chart.xyaxis.line"; default: "gearshape" }
+        switch page { case "Overview": "square.grid.2x2"; case "Weekly Review": "checklist"; case "Transactions": "arrow.left.arrow.right"; case "Budget": "chart.bar.xaxis"; case "Accounts": "wallet.bifold"; case "Portfolio": "chart.pie"; case "Goals": "flag"; case "Reports": "chart.xyaxis.line"; default: "gearshape" }
     }
 }
 

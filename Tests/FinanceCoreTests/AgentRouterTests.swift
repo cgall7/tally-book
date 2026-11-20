@@ -15,6 +15,23 @@ final class AgentRouterTests: XCTestCase {
         return store
     }
 
+    func testHistoricalToolsRespectRestrictedGrant() throws {
+        let vault=try store(readOnly:true,accountIDs:["a"]),router=AgentRouter()
+        for tool in HistoricalQueries.tools {
+            let args:[String:JSONValue]=tool.name=="resolve_merchants" ? ["query":.string("merchant")]:[:]
+            let response=router.handle(request(tool.name,arguments:args),store:vault,environmentName:"Fixture")
+            XCTAssertTrue(response.success,response.error ?? "")
+            let data=try JSONEncoder().encode(response.result)
+            let text=String(decoding:data,as:UTF8.self)
+            XCTAssertFalse(text.contains("Private merchant"))
+            XCTAssertFalse(text.contains("private"))
+        }
+        let result=router.handle(request("get_monthly_spending"),store:vault,environmentName:"Fixture")
+        XCTAssertEqual(result.result?["data"]?["net"]?.stringValue,"10")
+        let wrong=router.handle(request("get_history_coverage",environmentID:"other"),store:vault,environmentName:"Fixture")
+        XCTAssertFalse(wrong.success)
+    }
+
     private func request(_ tool: String, arguments: [String: JSONValue] = [:], environmentID: String = "env") -> BrokerRequest {
         var values = arguments; values["environment_id"] = .string(environmentID)
         return BrokerRequest(token: token, environmentID: environmentID, tool: tool, arguments: values)

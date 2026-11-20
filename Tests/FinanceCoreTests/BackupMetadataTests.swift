@@ -15,7 +15,7 @@ final class BackupMetadataTests: XCTestCase {
         document.grants = [.init(name: "Old agent", token: "fictional-secret", readOnly: false)]
 
         let encrypted = try PortableBackup.encrypt(document, password: "fictional backup password")
-        var restored = try PortableBackup.decrypt(encrypted, password: "fictional backup password")
+        let restored = try PortableBackup.decrypt(encrypted, password: "fictional backup password")
         XCTAssertEqual(restored.savedFilters, document.savedFilters)
         XCTAssertEqual(restored.importMappings, document.importMappings)
         XCTAssertEqual(restored.attachments.count, 1)
@@ -25,14 +25,13 @@ final class BackupMetadataTests: XCTestCase {
         XCTAssertTrue(restored.grants.isEmpty)
         XCTAssertTrue(restored.receipts.isEmpty)
 
-        // Reproduce the application's restore-as-new path, including metadata replacement.
-        restored.environmentID = "fresh-environment"
+        try PortableBackup.verifyRestore(encrypted, password: "fictional backup password")
+        XCTAssertThrowsError(try PortableBackup.verifyRestore(encrypted, password: "incorrect password"))
+        XCTAssertThrowsError(try PortableBackup.verifyRestore(Data(encrypted.prefix(20)), password: "fictional backup password"))
         let url = directory.appendingPathComponent("restored.sqlite")
         let key = Data(repeating: 82, count: 32)
-        var store: VaultStore? = try VaultStore(url: url, environmentID: restored.environmentID, key: key, initial: restored.state)
-        try store!.replaceMetadata { $0 = restored }
-        store = nil
-        let reopened = try VaultStore(url: url, environmentID: "fresh-environment", key: key)
+        let reopened = try PortableBackup.restoreVault(restored, to: url, environmentID: "fresh-environment", key: key)
+        XCTAssertThrowsError(try PortableBackup.restoreVault(restored, to: url, environmentID: "another-environment", key: key))
         XCTAssertEqual(reopened.document.state, state)
         XCTAssertEqual(reopened.document.savedFilters, document.savedFilters)
         XCTAssertEqual(reopened.document.importMappings, document.importMappings)

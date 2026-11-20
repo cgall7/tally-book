@@ -99,7 +99,7 @@ public enum FinanceEngine {
         }
         for rule in state.rules { guard categories.contains(rule.categoryID), !rule.contains.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw FinanceError.invalid("A categorization rule needs a matching phrase and an existing category.") } }
         for valuation in state.valuations { guard accounts[valuation.accountID] != nil, FinanceDate.date(valuation.date) != nil, validMoney(valuation.value) else { throw FinanceError.invalid("Valuation account, date, or amount is invalid.") } }
-        for reconciliation in state.reconciliations { guard accounts[reconciliation.accountID] != nil, FinanceDate.date(reconciliation.date) != nil, validMoney(reconciliation.statementBalance), validMoney(reconciliation.ledgerBalance) else { throw FinanceError.invalid("Reconciliation account, date, or balances are invalid.") } }
+        for reconciliation in state.reconciliations { guard accounts[reconciliation.accountID] != nil, FinanceDate.date(reconciliation.date) != nil, validMoney(reconciliation.statementBalance), validMoney(reconciliation.ledgerBalance), reconciliation.statementStartDate.map({ FinanceDate.date($0) != nil && $0 <= reconciliation.date }) ?? true else { throw FinanceError.invalid("Reconciliation account, date, or balances are invalid.") } }
         for batch in state.importBatches { guard accounts[batch.accountID] != nil else { throw FinanceError.invalid("Import history refers to a missing account.") } }
         for rate in state.exchangeRates { guard rate.rateToBase > 0, validMoney(rate.rateToBase), FinanceDate.date(rate.date) != nil else { throw FinanceError.invalid("Exchange rate must be positive and dated.") } }
     }

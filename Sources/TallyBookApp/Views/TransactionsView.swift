@@ -213,7 +213,6 @@ struct TransactionEditor: View {
             var t = transaction ?? Transaction(accountID: accountID, date: tallyISODate(date), merchant: merchant, amount: value)
             t.accountID=accountID; t.date=tallyISODate(date); t.merchant=merchant; t.amount=value; t.kind=kind; t.categoryID=categoryID.isEmpty ? nil : categoryID; t.destinationAccountID=kind == .transfer ? destination : nil; t.notes=notes; t.tags=Array(Set(tags.split(separator:",").map{String($0).trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty})).sorted(); t.status=status; t.splits=kind == .expense ? splits : []; t.revision += 1
             if let index = state.transactions.firstIndex(where: { $0.id == t.id }) { state.transactions[index] = t } else { state.transactions.append(t) }
-            for index in state.reconciliations.indices where state.reconciliations[index].accountID == accountID { state.reconciliations[index].isStale = true }
         }
         if model.error == nil { dismiss() }
     }

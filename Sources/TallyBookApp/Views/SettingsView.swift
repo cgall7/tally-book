@@ -103,7 +103,7 @@ struct SettingsView: View {
                 TallyBookCard {
                     VStack(alignment: .leading, spacing: 20) {
                         SectionHeading(title: "Backup & export", subtitle: "Encrypted local backups, plaintext exports")
-                        HStack(spacing: 12) { Button { model.backup() } label: { Label("Create encrypted backup", systemImage: "externaldrive.badge.plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)).disabled(model.state == nil); Button("Restore a backup…") { model.restore() }.buttonStyle(TallyBookButtonStyle()); Spacer() }
+                        HStack(spacing: 12) { Button { model.backup() } label: { Label("Create encrypted backup", systemImage: "externaldrive.badge.plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)).disabled(model.state == nil); Button("Verify a backup…") { model.verifyBackup() }.buttonStyle(TallyBookButtonStyle()); Button("Restore a backup…") { model.restore() }.buttonStyle(TallyBookButtonStyle()); Spacer() }
                         HStack { Button("Export transactions · CSV") { model.exportCSV() }.disabled(model.state == nil); Button("Export environment · JSON") { model.exportJSON() }.disabled(model.state == nil); Spacer(); Button("Lock all environments") { model.lockAll() } }.buttonStyle(.plain).font(.system(size: 11, weight: .medium))
                         Button("Retained statements…") { statementLibrary=true }.buttonStyle(.plain).font(.system(size:11,weight:.medium)).disabled(model.state == nil)
                         Text("CSV and JSON exports are plaintext and should be stored carefully. Restoring a backup creates a separate environment and does not restore agent access.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)

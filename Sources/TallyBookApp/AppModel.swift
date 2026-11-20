@@ -8,7 +8,47 @@ import BankBridge
 @MainActor final class AppModel:ObservableObject {
     @Published var environments:[EnvironmentInfo] = []
     @Published var archivedEnvironments:[EnvironmentInfo] = []
-    @Published var activeEnvironment:EnvironmentInfo?
+    @Published var activeEnvironment:EnvironmentInfo? {
+        didSet { if oldValue?.id != activeEnvironment?.id { invalidateBridgeSession() } }
+    }
+    func makeAskActionContext(question:String, allowWeb:Bool, allowWrites:Bool) throws -> AskActionContext {
+        guard let store=currentStore else { throw VaultError.message("ENVIRONMENT_LOCKED") }
+        let ticket=BridgeOperationSession(sessionID:bridgeSessionID,store:store)
+        let valid: @MainActor () -> Bool = { [weak self] in
+            guard let self else{return false}
+            return self.bridgeOperationIsCurrent(ticket)
+        }
+        return AskActionContext(execute: { tool,args in
+            try Task.checkCancellation()
+            guard valid() else{throw VaultError.message("STALE_ASK_OPERATION")}
+            if tool == "lookup_property_value" {
+                guard allowWeb,let url=args["source_url"]?.stringValue,let identity=args["property_identity"]?.stringValue else{throw VaultError.message("WEB_CONSENT_AND_SOURCE_REQUIRED")}
+                let started=Date()
+                _ = try PropertyLookup.validatedURL(url)
+                do {
+                    let result=try await PropertyLookup.fetch(sourceURL:url,propertyIdentity:identity)
+                    try Task.checkCancellation()
+                    guard valid() else{throw VaultError.message("STALE_ASK_OPERATION")}
+                    _ = try store.appendEgress(EgressRecord(destination:"www.zillow.com",provider:"Zillow listing",model:"HTTPS",question:identity,request:url,response:"Listing checked; estimate unavailable",seconds:Date().timeIntervalSince(started)))
+                    return result
+                } catch {
+                    guard valid() else{throw VaultError.message("STALE_ASK_OPERATION")}
+                    _ = try store.appendEgress(EgressRecord(destination:"www.zillow.com",provider:"Zillow listing",model:"HTTPS",question:identity,request:url,outcome:"failed",detail:error.localizedDescription,seconds:Date().timeIntervalSince(started)))
+                    throw error
+                }
+            }
+            guard tool == "record_property_valuation" else{throw VaultError.message("UNKNOWN_TOOL")}
+            let result=try PropertyValuationAction.record(arguments:args,store:store,question:question,allowWrites:allowWrites)
+            self.refresh()
+            return result
+        },isValid:valid)
+    }
+    private var bridgeSessionID=UUID()
+    private func invalidateBridgeSession(){bridgeSessionID=UUID();bridgeBusy=false}
+    private func bridgeOperationIsCurrent(_ operation:BridgeOperationSession)->Bool {
+        do{try operation.validate(sessionID:bridgeSessionID,activeEnvironmentID:activeEnvironment?.id,store:currentStore);return true}
+        catch{return false}
+    }
     @Published var state:FinanceState?
     @Published var selectedPage="Overview"
     @Published var error:String?
@@ -44,6 +84,7 @@ import BankBridge
     private var unlockContexts:[String:LAContext] = [:]
     private var server:BrokerServer?
     let router=AgentRouter()
+    private let bridgeSyncExecutor=BridgeSyncExecutor()
     var currentStore:VaultStore? {activeEnvironment.flatMap{stores[$0.id]}}
     var isLocked:Bool{state==nil}
     var storagePath:String{root.path}
@@ -134,8 +175,8 @@ import BankBridge
     }
     private func cancelUnlock(_ id:String){unlockRequests.removeValue(forKey:id);unlockContexts.removeValue(forKey:id)?.invalidate();isBusy = !unlockRequests.isEmpty}
     private func cancelAllUnlocks(){for context in unlockContexts.values{context.invalidate()};unlockContexts.removeAll();unlockRequests.removeAll();isBusy=false}
-    func lockCurrent(){guard let id=activeEnvironment?.id else{return};cancelUnlock(id);stores.removeValue(forKey:id);router.previews=router.previews.filter{$0.value.environmentID != id};state=nil;savedFilters=[];recentChanges=[];agentEnabled=false;agentGrants=[];agentConfiguration=nil;notice=nil;ask.clearAll()}
-    func lockAll(){cancelAllUnlocks();stores.removeAll();router.previews.removeAll();state=nil;savedFilters=[];recentChanges=[];agentEnabled=false;agentGrants=[];agentConfiguration=nil;notice=nil;ask.clearAll()}
+    func lockCurrent(){guard let id=activeEnvironment?.id else{return};invalidateBridgeSession();cancelUnlock(id);stores.removeValue(forKey:id);router.previews=router.previews.filter{$0.value.environmentID != id};state=nil;savedFilters=[];recentChanges=[];agentEnabled=false;agentGrants=[];agentConfiguration=nil;notice=nil;ask.clearAll()}
+    func lockAll(){invalidateBridgeSession();cancelAllUnlocks();stores.removeAll();router.previews.removeAll();state=nil;savedFilters=[];recentChanges=[];agentEnabled=false;agentGrants=[];agentConfiguration=nil;notice=nil;ask.clearAll()}
     func createEnvironment(name:String,demo:Bool){
         error=nil;let name=name.trimmingCharacters(in:.whitespacesAndNewlines);guard !name.isEmpty else{error="Give this environment a name.";return}
         cancelAllUnlocks()
@@ -211,7 +252,11 @@ import BankBridge
     func handleAgent(_ request:BrokerRequest) async -> BrokerResponse{
         guard let env=registry.environments.first(where:{$0.id==request.environmentID && !$0.archived})else{return BrokerResponse(success:false,error:"ACCESS_DENIED")}
         guard let store=stores[env.id]else{return BrokerResponse(success:false,error:"ENVIRONMENT_LOCKED",environmentID:env.id)}
-        if request.tool.hasPrefix("bridge_"){return await handleBridge(request,store:store,env:env)}
+        if BridgeAgentRouter.handles(request.tool){
+            return await BridgeAgentRouter.dispatch(request,document:store.document){_ in
+                await self.handleBridge(request,store:store,env:env)
+            }
+        }
         let previousRevision=store.document.revision
         let response=router.handle(request,store:store,environmentName:env.name)
         if response.success,store.document.revision != previousRevision,activeEnvironment?.id==env.id{refresh()}
@@ -251,16 +296,62 @@ import BankBridge
         guard panel.runModal() == .OK,let url=panel.url else{return}
         do{try PortableBackup.encrypt(store.document,password:password).write(to:url,options:.atomic);notice="Encrypted backup saved."}catch{self.error=error.localizedDescription}
     }
-    func restore(){
-        let panel=NSOpenPanel();panel.allowedContentTypes=[UTType(filenameExtension:"tallybook") ?? .data,UTType(filenameExtension:"hearthbackup") ?? .data];panel.message="Restore into a new isolated environment. Existing environments are preserved.";guard panel.runModal() == .OK,let url=panel.url,let password=passwordPrompt(title:"Restore encrypted backup",detail:"Enter the backup password. Agent connections are never restored.")else{return}
-        do{
-            var doc=try PortableBackup.decrypt(Data(contentsOf:url),password:password)
-            let env=EnvironmentInfo(name:doc.state.householdName+" · Restored"),key=try KeychainKeys.random();doc.environmentID=env.id;doc.grants=[];doc.receipts=[:]
-            try KeychainKeys.store(key,for:env.id)
-            let store=try VaultStore(url:vaultURL(env.id),environmentID:env.id,key:key,initial:doc.state);try store.replaceMetadata{$0=doc}
-            cancelAllUnlocks();registry.environments.append(env);registry.selectedID=env.id;try registry.save(at:root);if !keepUnlocked{stores.removeAll()};stores[env.id]=store;environments=registry.environments.filter{!$0.archived};archivedEnvironments=registry.environments.filter{$0.archived};activeEnvironment=env;refresh();notice="Restored into a new environment. Agent access is disabled."
-        }catch{self.error=error.localizedDescription}
+    func verifyBackup() {
+        guard let (url, password) = backupFile(title: "Verify encrypted backup",
+            detail: "Enter the backup password to test recovery into a temporary encrypted vault.") else { return }
+        do {
+            try PortableBackup.verifyRestore(Data(contentsOf: url, options: .mappedIfSafe), password: password)
+            notice = "Recovery verified. The backup opened successfully in a temporary vault."
+        } catch { self.error = error.localizedDescription }
     }
+
+    func restore() {
+        guard let (file, password) = backupFile(title: "Restore encrypted backup",
+            detail: "Enter the backup password to recover into a new environment with agent access disabled.") else { return }
+        do {
+            let document = try PortableBackup.decrypt(Data(contentsOf: file, options: .mappedIfSafe), password: password)
+            let environment = EnvironmentInfo(name: document.state.householdName + " · Restored")
+            let key = try KeychainKeys.random()
+            let url = vaultURL(environment.id)
+            var nextRegistry = registry
+            nextRegistry.environments.append(environment)
+            nextRegistry.selectedID = environment.id
+
+            let store: VaultStore
+            do {
+                try KeychainKeys.store(key, for: environment.id)
+                store = try PortableBackup.restoreVault(document, to: url, environmentID: environment.id, key: key)
+                try nextRegistry.save(at: root)
+            } catch {
+                // A registry save can report a permissions error after its atomic write.
+                if let saved = try? EnvironmentRegistry.read(at: root),
+                   !saved.environments.contains(where: { $0.id == environment.id }) {
+                    KeychainKeys.remove(for: environment.id)
+                    try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+                }
+                throw error
+            }
+            cancelAllUnlocks()
+            registry = nextRegistry
+            if !keepUnlocked { stores.removeAll() }
+            stores[environment.id] = store
+            environments = registry.environments.filter { !$0.archived }
+            archivedEnvironments = registry.environments.filter { $0.archived }
+            activeEnvironment = environment
+            refresh()
+            notice = "Restored and verified in a new environment. Agent access is disabled."
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func backupFile(title: String, detail: String) -> (URL, String)? {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "tallybook") ?? .data, UTType(filenameExtension: "hearthbackup") ?? .data]
+        panel.message = title
+        guard panel.runModal() == .OK, let url = panel.url,
+              let password = passwordPrompt(title: title, detail: detail) else { return nil }
+        return (url, password)
+    }
+
     private func passwordPrompt(title:String,detail:String)->String?{let alert=NSAlert();alert.messageText=title;alert.informativeText=detail;let field=NSSecureTextField(frame:NSRect(x:0,y:0,width:320,height:26));field.placeholderString="Backup password";alert.accessoryView=field;alert.addButton(withTitle:"Continue");alert.addButton(withTitle:"Cancel");guard alert.runModal() == .alertFirstButtonReturn else{return nil};return field.stringValue}
     func exportCSV(){
         guard let state,let env=activeEnvironment else{return};let panel=NSSavePanel();panel.nameFieldStringValue=env.name+"-transactions.csv";panel.allowedContentTypes=[.commaSeparatedText];panel.message="This explicit export is plaintext. Choose a private destination."
@@ -377,20 +468,25 @@ import BankBridge
     /// where each one goes. No transactions are imported until you press sync.
     func enableBridge(setupToken:String) async {
         error=nil
-        guard let env=activeEnvironment,currentStore != nil else{error="Unlock this environment first.";return}
+        guard let env=activeEnvironment,let store=currentStore else{error="Unlock this environment first.";return}
         let token=setupToken.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !token.isEmpty else{error="Paste the setup token SimpleFIN gave you.";return}
         guard let state else{return}
-        bridgeBusy=true;defer{bridgeBusy=false}
+        guard !bridgeBusy else{return}
+        let sessionID=bridgeSessionID
+        let operation=BridgeOperationSession(sessionID:sessionID,store:store)
+        bridgeBusy=true;defer{if bridgeSessionID==sessionID{bridgeBusy=false}}
         let started=Date()
         do{
             let accessURL=try await SimpleFINClient.claim(setupToken:token)
+            guard bridgeOperationIsCurrent(operation) else{return}
             guard let access=SimpleFINAccess(accessURL:accessURL) else{throw SimpleFINError.credentialsMissing}
-            logBridge(action:"Link a SimpleFIN bridge", request:"POST https://bridge.simplefin.org/simplefin/create · setup token (not recorded)", response:"Access to \(SimpleFINPolicy.label(for:accessURL)) confirmed", started:started)
+            logBridge(store:store,action:"Link a SimpleFIN bridge", request:"POST https://bridge.simplefin.org/simplefin/create · setup token (not recorded)", response:"Access to \(SimpleFINPolicy.label(for:accessURL)) confirmed", started:started)
             let client=SimpleFINClient(access:access)
             let start=Self.bridgeDefaultStart
             let payload=try await client.accounts(startDate:start,pending:false)
-            logBridge(action:"Read the account list from the bridge", request:client.requestDescription(startDate:start), response:"\(payload.accounts.count) accounts", started:Date())
+            guard bridgeOperationIsCurrent(operation) else{return}
+            logBridge(store:store,action:"Read the account list from the bridge", request:client.requestDescription(startDate:start), response:"\(payload.accounts.count) accounts", started:Date())
             var settings=BridgeSettings(enabled:true,accessURL:accessURL.absoluteString,linkedAt:FinanceDate.timestamp())
             settings.accounts=payload.accounts.map{account in
                 BridgeAccountLink(id:account.id,name:account.name,organization:account.org?.name ?? "",currency:account.currency ?? state.currency,balance:account.balance ?? "",accountID:Self.suggestedAccount(for:account,in:state))
@@ -399,7 +495,8 @@ import BankBridge
             bridge=settings
             notice=payload.accounts.isEmpty ? "The bridge is linked but reports no accounts yet." : "SimpleFIN is on. Choose where each of the \(payload.accounts.count) accounts imports, then sync."
         }catch{
-            logBridge(action:"Link a SimpleFIN bridge", request:"POST https://bridge.simplefin.org/simplefin/create · setup token (not recorded)", response:"", outcome:"failed", detail:error.localizedDescription, started:started)
+            guard bridgeOperationIsCurrent(operation) else{return}
+            logBridge(store:store,action:"Link a SimpleFIN bridge", request:"POST https://bridge.simplefin.org/simplefin/create · setup token (not recorded)", response:"", outcome:"failed", detail:error.localizedDescription, started:started)
             self.error=error.localizedDescription
         }
     }
@@ -408,36 +505,49 @@ import BankBridge
     /// preview, review, and commit path, so provenance and deduplication are the
     /// same as for a downloaded file.
     @discardableResult
-    func syncBridge() async -> BridgeSyncResult? {
+    func syncBridge(agentRequest:BrokerRequest?=nil,receipt:BridgeSyncCommit?=nil) async -> BridgeSyncResult? {
         error=nil
         guard let env=activeEnvironment,let store=currentStore else{error="Unlock this environment first.";return nil}
         guard var settings=bridgeStore.read(env.id),settings.enabled,let access=settings.access else{error="SimpleFIN is not turned on for this environment.";return nil}
         guard !settings.linkedAccounts.isEmpty else{error="Choose a Tally Book account for at least one SimpleFIN account first.";return nil}
-        bridgeBusy=true;defer{bridgeBusy=false}
+        guard !bridgeBusy else{return nil}
+        let sessionID=bridgeSessionID
+        let operation=BridgeOperationSession(sessionID:sessionID,store:store,agentRequest:agentRequest)
+        guard bridgeOperationIsCurrent(operation) else{return nil}
+        bridgeBusy=true;defer{if bridgeSessionID==sessionID{bridgeBusy=false}}
         let start=Self.bridgeStartDate(settings)
         let end=FinanceDate.today
         let client=SimpleFINClient(access:access)
         let started=Date()
         do{
             let payload=try await client.accounts(startDate:start,pending:false)
-            logBridge(action:"Read statements from the SimpleFIN bridge", request:client.requestDescription(startDate:start), response:"\(payload.accounts.count) accounts · \(payload.accounts.reduce(0){$0+$1.transactions.count}) transactions", started:started)
+            guard bridgeOperationIsCurrent(operation) else{return nil}
+            logBridge(store:store,action:"Read statements from the SimpleFIN bridge", request:client.requestDescription(startDate:start), response:"\(payload.accounts.count) accounts · \(payload.accounts.reduce(0){$0+$1.transactions.count}) transactions", started:started)
             var result=BridgeSyncResult()
+            var staged=store.document.state
+            var attachments:[StoredAttachment]=[]
             for account in payload.accounts {
                 guard let link=settings.link(for:account.id),link.isLinked else{continue}
                 guard !account.transactions.isEmpty else{continue}
                 let text=SimpleFINStatement.ofx(account:account,transactions:account.transactions,startDate:start,endDate:end)
                 let fileName=SimpleFINStatement.fileName(account:account,startDate:start,endDate:end)
                 var preview=try ImportEngine.previewOFX(text:text,fileName:fileName,accountID:link.accountID,environmentID:env.id)
-                preview=ImportEngine.review(preview,in:store.document.state)
+                preview=ImportEngine.review(preview,in:staged)
                 guard preview.canCommit else{result.needsReview+=1;continue}
-                var commit:ImportCommitResult?
-                try store.mutate(label:"Import "+fileName,attachment:StoredAttachment(fileName:fileName,data:Data(text.utf8))){state in
-                    commit=try ImportEngine.commit(preview,into:&state,environmentID:env.id)
-                }
+                let commit=try ImportEngine.commit(preview,into:&staged,environmentID:env.id)
+                attachments.append(StoredAttachment(fileName:fileName,data:Data(text.utf8)))
                 result.accounts+=1
-                result.imported+=commit?.added ?? 0
-                result.updated+=commit?.updated ?? 0
-                result.skipped+=commit?.skipped ?? 0
+                result.imported+=commit.added
+                result.updated+=commit.updated
+                result.skipped+=commit.skipped
+            }
+            if let receipt {
+                _ = try receipt.commit(state:staged,attachments:attachments){revision in
+                    let data:[String:JSONValue]=["imported":.number(Decimal(result.imported)),"updated":.number(Decimal(result.updated)),"skipped":.number(Decimal(result.skipped)),"needs_review":.number(Decimal(result.needsReview)),"accounts":.number(Decimal(result.accounts)),"state_revision":.number(Decimal(revision))]
+                    return BrokerResponse(success:true,result:.object(["environment_id":.string(env.id),"environment_name":.string(env.name),"data":.object(data)]),environmentID:env.id)
+                }
+            }else{
+                try store.mutate(label:"Sync bridge",additionalAttachments:attachments){$0=staged}
             }
             settings.lastSyncAt=FinanceDate.timestamp();settings.lastError=""
             for account in payload.accounts {
@@ -445,16 +555,19 @@ import BankBridge
                 if !account.name.isEmpty{settings.accounts[index].name=account.name}
                 if let balance=account.balance{settings.accounts[index].balance=balance}
             }
-            try bridgeStore.write(settings,for:env.id)
+            // Financial state and its replay receipt are already durable. A
+            // connector-metadata failure must not turn that commit into a retry.
+            do{try bridgeStore.write(settings,for:env.id)}catch{self.error=error.localizedDescription}
             refresh()
             let parts=[result.imported>0 ? "\(result.imported) new" : nil,result.updated>0 ? "\(result.updated) updated" : nil,result.needsReview>0 ? "\(result.needsReview) need review" : nil].compactMap{$0}
             notice=parts.isEmpty ? "The bridge had nothing new." : "Synced \(result.accounts) \(result.accounts==1 ? "account" : "accounts") · "+parts.joined(separator:" · ")
             return result
         }catch{
+            guard bridgeOperationIsCurrent(operation) else{return nil}
             settings.lastError=error.localizedDescription
             try? bridgeStore.write(settings,for:env.id)
             bridge=settings
-            logBridge(action:"Read statements from the SimpleFIN bridge", request:client.requestDescription(startDate:start), response:"", outcome:"failed", detail:error.localizedDescription, started:started)
+            logBridge(store:store,action:"Read statements from the SimpleFIN bridge", request:client.requestDescription(startDate:start), response:"", outcome:"failed", detail:error.localizedDescription, started:started)
             self.error=error.localizedDescription
             return nil
         }
@@ -463,6 +576,7 @@ import BankBridge
     /// Remembers which Tally Book account a bridge account imports into.
     func linkBridgeAccount(_ bridgeAccountID:String,to accountID:String){
         guard let env=activeEnvironment,var settings=bridgeStore.read(env.id) else{return}
+        invalidateBridgeSession()
         settings.assign(accountID,to:bridgeAccountID)
         do{try bridgeStore.write(settings,for:env.id);bridge=settings;notice=accountID.isEmpty ? "That bridge account will be skipped." : "Saved where that bridge account imports."}catch{self.error=error.localizedDescription}
     }
@@ -470,6 +584,7 @@ import BankBridge
     /// Forgets the credential file. Imported transactions and their provenance stay.
     func disableBridge(){
         guard let env=activeEnvironment else{return}
+        invalidateBridgeSession()
         do{try bridgeStore.remove(env.id);bridge=nil;notice="SimpleFIN turned off and its credential deleted. Imported transactions are untouched."}catch{self.error=error.localizedDescription}
     }
 
@@ -492,16 +607,16 @@ import BankBridge
     }
     private static func normalized(_ value:String)->String{value.lowercased().filter{$0.isLetter||$0.isNumber}}
 
-    private func logBridge(action:String,request:String,response:String="",outcome:String="ok",detail:String="",started:Date){
-        let settings=activeEnvironment.flatMap{bridgeStore.read($0.id)}
+    private func logBridge(store:VaultStore,action:String,request:String,response:String="",outcome:String="ok",detail:String="",started:Date){
+        let settings=bridgeStore.read(store.environmentID)
         let record=EgressRecord(destination:settings?.destination ?? "bridge.simplefin.org",provider:"SimpleFIN bridge",model:"read-only token",question:action,request:request,response:response,outcome:outcome,detail:detail,requestBytes:request.utf8.count,seconds:Date().timeIntervalSince(started),sensitiveNumbers:EgressLedger.sensitiveNumberRuns(in:request))
-        appendEgress(record)
+        do{let records=try store.appendEgress(record);if currentStore === store{egress=records}}
+        catch{self.error=error.localizedDescription}
     }
 
-    /// Agent surface for the connector. Reading status is allowed to any grant;
-    /// syncing needs write access to imports and full-environment access.
+    /// Called after BridgeAgentRouter enforces environment, account and scope access.
+    /// Read-only import grants may inspect status; syncing requires write access.
     private func handleBridge(_ request:BrokerRequest,store:VaultStore,env:EnvironmentInfo) async -> BrokerResponse{
-        guard store.document.grants.contains(where:{$0.authenticates(request.token)}) else{return BrokerResponse(success:false,error:"ACCESS_DENIED")}
         switch request.tool {
         case "bridge_status":
             let settings=bridgeStore.read(env.id)
@@ -509,18 +624,21 @@ import BankBridge
             fields["accounts"]=(try? JSONValue.encode(settings?.accounts ?? [])) ?? .array([])
             return BrokerResponse(success:true,result:.object(["environment_id":.string(env.id),"environment_name":.string(env.name),"data":.object(fields)]),environmentID:env.id)
         case "sync_bridge":
-            guard let grant=store.document.grants.first(where:{$0.authenticates(request.token)}) else{return BrokerResponse(success:false,error:"ACCESS_DENIED")}
-            guard !grant.readOnly,grant.scopes.contains("imports"),grant.accountIDs.isEmpty else{return BrokerResponse(success:false,error:"READ_ONLY_OR_SCOPE_DENIED")}
-            guard activeEnvironment?.id==env.id else{return BrokerResponse(success:false,error:"ENVIRONMENT_LOCKED")}
-            if request.arguments["dry_run"]?.boolValue==true{
-                let settings=bridgeStore.read(env.id)
-                let data:[String:JSONValue]=["dry_run":.bool(true),"enabled":.bool(settings?.enabled ?? false),"linked_accounts":.number(Decimal(settings?.linkedAccounts.count ?? 0)),"destination":.string(settings?.destination ?? "bridge.simplefin.org")]
+            let operation=BridgeOperationSession(sessionID:bridgeSessionID,store:store,agentRequest:request)
+            return await bridgeSyncExecutor.execute(request,store:store,validate:{
+                try operation.validate(sessionID:self.bridgeSessionID,activeEnvironmentID:self.activeEnvironment?.id,store:self.currentStore)
+            }) { receipt in
+                if request.arguments["dry_run"]?.boolValue==true{
+                    let settings=self.bridgeStore.read(env.id)
+                    let data:[String:JSONValue]=["dry_run":.bool(true),"enabled":.bool(settings?.enabled ?? false),"linked_accounts":.number(Decimal(settings?.linkedAccounts.count ?? 0)),"destination":.string(settings?.destination ?? "bridge.simplefin.org")]
+                    return BrokerResponse(success:true,result:.object(["environment_id":.string(env.id),"environment_name":.string(env.name),"data":.object(data)]),environmentID:env.id)
+                }
+                let result=await self.syncBridge(agentRequest:request,receipt:receipt)
+                guard self.bridgeOperationIsCurrent(operation) else{return BrokerResponse(success:false,error:"STALE_BRIDGE_OPERATION")}
+                guard let result else{return BrokerResponse(success:false,error:self.error ?? "The bridge sync did not run.")}
+                let data:[String:JSONValue]=["imported":.number(Decimal(result.imported)),"updated":.number(Decimal(result.updated)),"skipped":.number(Decimal(result.skipped)),"needs_review":.number(Decimal(result.needsReview)),"accounts":.number(Decimal(result.accounts)),"state_revision":.number(Decimal(store.document.revision))]
                 return BrokerResponse(success:true,result:.object(["environment_id":.string(env.id),"environment_name":.string(env.name),"data":.object(data)]),environmentID:env.id)
             }
-            let result=await syncBridge()
-            guard let result else{return BrokerResponse(success:false,error:self.error ?? "The bridge sync did not run.")}
-            let data:[String:JSONValue]=["imported":.number(Decimal(result.imported)),"updated":.number(Decimal(result.updated)),"skipped":.number(Decimal(result.skipped)),"needs_review":.number(Decimal(result.needsReview)),"accounts":.number(Decimal(result.accounts)),"state_revision":.number(Decimal(store.document.revision))]
-            return BrokerResponse(success:true,result:.object(["environment_id":.string(env.id),"environment_name":.string(env.name),"data":.object(data)]),environmentID:env.id)
         default:
             return BrokerResponse(success:false,error:"UNKNOWN_TOOL")
         }

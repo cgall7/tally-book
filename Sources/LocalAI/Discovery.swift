@@ -128,7 +128,7 @@ public enum LocalAIDiscovery {
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.waitsForConnectivity = false
-        let session = URLSession(configuration: config)
+        let session = URLSession(configuration: config, delegate: LocalAIRedirectPolicy(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         do {
             let (data, response) = try await session.data(for: request)

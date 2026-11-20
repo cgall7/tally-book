@@ -223,7 +223,8 @@ public struct ImportProfile: Codable, Sendable, Identifiable, Equatable {
 
 public struct Reconciliation: Codable, Sendable, Identifiable, Equatable {
     public var id: String; public var accountID: String; public var date: String; public var statementBalance: Decimal; public var ledgerBalance: Decimal; public var isStale: Bool
-    public init(id: String = UUID().uuidString, accountID: String, date: String, statementBalance: Decimal, ledgerBalance: Decimal, isStale: Bool = false) { self.id=id; self.accountID=accountID; self.date=date; self.statementBalance=statementBalance; self.ledgerBalance=ledgerBalance; self.isStale=isStale }
+    public var statementStartDate: String?
+    public init(id: String = UUID().uuidString, accountID: String, date: String, statementBalance: Decimal, ledgerBalance: Decimal, isStale: Bool = false, statementStartDate: String? = nil) { self.id=id; self.accountID=accountID; self.date=date; self.statementBalance=statementBalance; self.ledgerBalance=ledgerBalance; self.isStale=isStale; self.statementStartDate=statementStartDate }
     public var difference: Decimal { statementBalance - ledgerBalance }
 }
 public struct ImportBatch: Codable, Sendable, Identifiable, Equatable {
@@ -231,6 +232,7 @@ public struct ImportBatch: Codable, Sendable, Identifiable, Equatable {
     public init(id: String = UUID().uuidString, fileName: String, fileHash: String, accountID: String, createdAt: String = FinanceDate.today, transactionIDs: [String] = [], startDate: String? = nil, endDate: String? = nil) { self.id=id; self.fileName=fileName; self.fileHash=fileHash; self.accountID=accountID; self.createdAt=createdAt; self.transactionIDs=transactionIDs; self.startDate=startDate; self.endDate=endDate }
 }
 public struct AccountValuation: Codable, Sendable, Identifiable, Equatable {
+    public var provenance: ValuationProvenance?
     public var id: String; public var accountID: String; public var date: String; public var value: Decimal; public var source: String
     public init(id: String = UUID().uuidString, accountID: String, date: String, value: Decimal, source: String = "Manual") { self.id=id; self.accountID=accountID; self.date=date; self.value=value; self.source=source }
 }

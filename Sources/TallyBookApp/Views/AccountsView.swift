@@ -42,7 +42,26 @@ struct AccountsView: View {
             VStack(alignment: .leading, spacing: 5) { Text(account.name).font(.system(size: 14, weight: .medium)); Text([account.institution, account.kind.displayName, account.owner].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) }
             Spacer()
             if !account.includedInNetWorth { Pill(text: "Excluded") }
-            if let last = state.reconciliations.filter({ $0.accountID == account.id }).sorted(by: { $0.date > $1.date }).first { Pill(text: last.isStale || last.difference != 0 ? "Needs review" : "Reconciled", color: last.isStale || last.difference != 0 ? TallyBookTheme.coral : TallyBookTheme.forest, icon: last.isStale ? "exclamationmark.circle" : "checkmark.circle") }
+            let end = tallyToday()
+            let start = FinanceDate.addingMonths(-3, to: end)
+            let coverage = FinanceEngine.accountCoverage(account, in: state, from: start, through: end)
+            VStack(alignment: .trailing, spacing: 5) {
+                if let latest = coverage.latestReconciliation, latest.isStale || latest.difference != 0 {
+                    Pill(text: "Reconciliation needs review", color: TallyBookTheme.coral)
+                } else if coverage.balanceEvidenceDate == nil {
+                    Pill(text: account.valuationMode == .manual ? "No dated valuation" : "Unreconciled", color: TallyBookTheme.coral)
+                }
+                if let evidence = coverage.balanceEvidenceDate {
+                    Text("Balance evidence · \(tallyShortDate(evidence))")
+                    if evidence < FinanceDate.addingMonths(-1, to: end) {
+                        Pill(text: "Balance evidence is over a month old", color: TallyBookTheme.coral)
+                    }
+                }
+                if !coverage.unverifiedPeriods.isEmpty {
+                    Button("Recent statement gaps (\(coverage.unverifiedPeriods.count))") { history = account }
+                        .buttonStyle(.link)
+                }
+            }.font(.system(size: 11))
             VStack(alignment: .trailing, spacing: 5) { AmountText(amount: account.kind.isLiability ? -FinanceEngine.balance(account, in: state) : FinanceEngine.balance(account, in: state), size: 21, currency: account.currency); Text(account.valuationDate.map { "Valued \(tallyShortDate($0))" } ?? (account.kind.isLiability ? (FinanceEngine.balance(account, in: state) > 0 ? "Credit balance · overpaid" : "Amount owed") : "Based on local records")).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }.frame(minWidth: 135, alignment: .trailing)
             Menu {
                 Button("Edit account") { editing = account }
@@ -123,20 +142,26 @@ struct ReconciliationEditor: View {
     @Environment(\.dismiss) var dismiss
     @State private var date = Date()
     @State private var balance = ""
+    @State private var includePeriod = false
+    @State private var periodStart = Date()
     @State private var environmentID = ""
     var body: some View {
-        EditorFrame(title: "Reconcile account", subtitle: account.name, saveTitle: "Save reconciliation", canSave: tallyDecimal(balance) != nil, cancel: { dismiss() }, save: {
+        EditorFrame(title: "Reconcile account", subtitle: account.name, saveTitle: "Save reconciliation", canSave: tallyDecimal(balance) != nil && tallyISODate(date) <= tallyToday() && (!includePeriod || tallyISODate(periodStart) <= tallyISODate(date)), cancel: { dismiss() }, save: {
             guard environmentID == model.activeEnvironment?.id else { model.error = "Reopen this reconciliation in its original environment."; return }
             guard let value = tallyDecimal(balance) else { return }
             model.mutate(label: "Reconciled \(account.name)") { s in
                 guard let current=s.accounts.first(where:{$0.id==account.id}) else{throw FinanceError.invalid("This account is no longer available.")}
                 let ledger=FinanceEngine.balance(current,in:s,asOf:tallyISODate(date))
-                s.reconciliations.append(Reconciliation(accountID:account.id,date:tallyISODate(date),statementBalance:value,ledgerBalance:ledger,isStale:value != ledger))
+                s.reconciliations.append(Reconciliation(accountID:account.id,date:tallyISODate(date),statementBalance:value,ledgerBalance:ledger,isStale:value != ledger,statementStartDate:includePeriod ? tallyISODate(periodStart) : nil))
             }
             if model.error == nil { dismiss() }
         }) {
             VStack(alignment: .leading, spacing: 21) {
                 Field(title: "Statement closing date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() }
+                Toggle("Confirm I entered all transactions for this statement period", isOn: $includePeriod)
+                if includePeriod {
+                    Field(title: "Statement opening date") { DatePicker("", selection: $periodStart, displayedComponents: .date).labelsHidden() }
+                }
                 Field(title: "Statement closing balance") { TextField("0.00", text: $balance) }
                 Text("Use a negative statement balance for money owed. Reconciliation records the comparison without inserting a balancing transaction.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
                 if let value = tallyDecimal(balance), let state = model.state, let current=state.accounts.first(where:{$0.id==account.id}) { let ledger = FinanceEngine.balance(current, in: state, asOf: tallyISODate(date)); TallyBookCard { VStack(spacing: 15) { HStack { Text("Ledger balance"); Spacer(); Text(tallyMoney(ledger,currency:current.currency,decimals:2)) }; HStack { Text("Difference"); Spacer(); Text(tallyMoney(value-ledger,currency:current.currency,decimals:2)).foregroundStyle(value == ledger ? TallyBookTheme.forest : TallyBookTheme.coral) } }.font(.system(size: 12)).monospacedDigit() } }

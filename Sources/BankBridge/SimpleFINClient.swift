@@ -21,7 +21,7 @@ public final class SimpleFINClient: @unchecked Sendable {
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         config.waitsForConnectivity = false
-        self.session = URLSession(configuration: config)
+        self.session = URLSession(configuration: config, delegate: SimpleFINRedirectPolicy(), delegateQueue: nil)
     }
 
     deinit { session.invalidateAndCancel() }
@@ -41,7 +41,7 @@ public final class SimpleFINClient: @unchecked Sendable {
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.waitsForConnectivity = false
-        let session = URLSession(configuration: config)
+        let session = URLSession(configuration: config, delegate: SimpleFINRedirectPolicy(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
