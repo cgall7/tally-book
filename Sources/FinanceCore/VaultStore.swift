@@ -57,7 +57,12 @@ public enum KeychainKeys {
     public static func store(_ data:Data,for id:String) throws {
         let query:[String:Any]=[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:id,kSecAttrSynchronizable as String:false]
         SecItemDelete(query as CFDictionary)
-        var item=query; item[kSecValueData as String]=data; item[kSecAttrAccessible as String]=kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        var item=query; item[kSecValueData as String]=data;
+        #if os(iOS)
+        item[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        #else
+        item[kSecAttrAccessible as String]=kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        #endif
         let status=SecItemAdd(item as CFDictionary,nil)
         guard status==errSecSuccess else { throw VaultError.message("Keychain could not store the vault key (\(status)).") }
     }
@@ -73,9 +78,17 @@ public enum KeychainKeys {
             }
         }
         if status==errSecUserCanceled || status==errSecAuthFailed || status==errSecInteractionNotAllowed {
+            #if os(iOS)
+            throw VaultError.message("Unlock this iPhone and retry opening the local ledger.")
+            #else
             throw VaultError.message("macOS would not let Tally Book read this environment’s key from your login keychain (\(status)). If a password prompt appeared, choose Always Allow so this copy of Tally Book is remembered. Nothing is lost either way; the vault is untouched.")
+            #endif
         }
         guard status==errSecSuccess,let data=value as? Data else { throw VaultError.message("The key for this environment is unavailable in Keychain (\(status)). Restore an encrypted backup to recover it.") }
+        #if os(iOS)
+        let update = SecItemUpdate([kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:id,kSecAttrSynchronizable as String:false] as CFDictionary, [kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as CFDictionary)
+        guard update == errSecSuccess else { throw VaultError.message("Could not protect this device's vault key (\(update)).") }
+        #endif
         return data
     }
     private static func query(for id:String,service:String)->[String:Any] {
@@ -112,6 +125,8 @@ public struct MutationReceipt:Codable,Sendable { var fingerprint:String;var resu
 public struct StoredAttachment:Codable,Identifiable,Sendable { public var id:String;public var fileName:String;public var data:Data;public init(id:String=UUID().uuidString,fileName:String,data:Data){self.id=id;self.fileName=fileName;self.data=data} }
 public struct VaultDocument:Codable,Sendable {
     public var environmentID:String
+    public var backupSourceDevice: String?
+    public var backupCreatedAt: Date?
     public var revision:Int = 0
     public var state:FinanceState
     public var history:[AuditEntry] = []
@@ -127,10 +142,12 @@ public struct VaultDocument:Codable,Sendable {
     /// is an observation, so it must not create audit entries or undo steps.
     public var connectionSeen:[String:StatementObservation] = [:]
     public init(environmentID:String,state:FinanceState){self.environmentID=environmentID;self.state=state}
-    private enum CodingKeys: String, CodingKey { case environmentID, revision, state, history, grants, receipts, attachments, importMappings, savedFilters, reviewSnoozes, egress, connectionSeen }
+    private enum CodingKeys: String, CodingKey { case environmentID, backupSourceDevice, backupCreatedAt, revision, state, history, grants, receipts, attachments, importMappings, savedFilters, reviewSnoozes, egress, connectionSeen }
     public init(from decoder:Decoder) throws {
         let c=try decoder.container(keyedBy:CodingKeys.self)
         environmentID=try c.decode(String.self,forKey:.environmentID)
+        backupSourceDevice=try c.decodeIfPresent(String.self, forKey: .backupSourceDevice)
+        backupCreatedAt=try c.decodeIfPresent(Date.self, forKey: .backupCreatedAt)
         state=try c.decode(FinanceState.self,forKey:.state)
         revision=try c.decodeIfPresent(Int.self,forKey:.revision) ?? 0
         history=try c.decodeIfPresent([AuditEntry].self,forKey:.history) ?? []
@@ -211,6 +228,19 @@ public final class VaultStore {
         try save(next)
         return next.connectionSeen
     }
+    /// Restore only into an unused phone ledger, in a single encrypted write.
+    public func restoreEmptyLedger(from backup: VaultDocument) throws {
+        guard document.revision == 0, document.state == FinanceState() else {
+            throw VaultError.message("Recovery requires an empty phone ledger.")
+        }
+        try FinanceEngine.validate(backup.state)
+        var restored = backup
+        restored.environmentID = environmentID
+        restored.grants = []
+        restored.receipts = [:]
+        try save(restored)
+    }
+
     public func replaceMetadata(_ body:(inout VaultDocument)throws->Void)throws{var next=document;try body(&next);guard next.environmentID==environmentID else{throw VaultError.message("ENVIRONMENT_MISMATCH")};guard next.state==document.state else{throw VaultError.message("Financial changes must use an audited domain command.")};try save(next)}
     @discardableResult public func mutate(label:String,actor:String="You",idempotencyKey:String?=nil,fingerprint:String="",attachment:StoredAttachment?=nil,mappingKey:String?=nil,mapping:CSVMapping?=nil,additionalAttachments:[StoredAttachment]=[],receiptResponse:((MutationResult)->BrokerResponse)?=nil,_ body:(inout FinanceState)throws->Void)throws->MutationResult {
         let receiptKey=idempotencyKey.map{actor+":"+$0}
@@ -405,7 +435,12 @@ public struct BackupEnvelope:Codable{var format:String;var version:Int;var salt:
 public enum PortableBackup {
     public static func encrypt(_ document:VaultDocument,password:String)throws->Data {
         guard password.count>=10 else{throw VaultError.message("Use a backup password with at least 10 characters.")}
-        var copy=document;copy.grants=[];copy.receipts=[:]
+        var copy=document;copy.backupCreatedAt=Date();copy.grants=[];copy.receipts=[:]
+        #if os(macOS)
+        copy.backupSourceDevice = Host.current().localizedName ?? "Mac"
+        #elseif os(iOS)
+        copy.backupSourceDevice = "iPhone"
+        #endif
         let salt=try KeychainKeys.random(count:16),iterations=600_000
         let key=try derive(password,salt:salt,iterations:iterations)
         let box=try AES.GCM.seal(JSONEncoder().encode(copy),using:SymmetricKey(data:key))

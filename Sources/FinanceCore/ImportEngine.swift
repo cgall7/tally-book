@@ -2,7 +2,9 @@ import Foundation
 import CryptoKit
 import PDFKit
 import Vision
+#if canImport(AppKit)
 import AppKit
+#endif
 
 public struct CSVMapping: Codable, Equatable, Sendable {
     public var date: String
@@ -293,6 +295,7 @@ public enum ImportEngine {
             var ocr = false
             if text.trimmingCharacters(in: .whitespacesAndNewlines).count < 25 {
                 ocr = true; usedOCR = true
+                #if canImport(AppKit)
                 let thumbnail = page.thumbnail(of: NSSize(width: 1800, height: 2400), for: .mediaBox)
                 var rect = NSRect(origin: .zero, size: thumbnail.size)
                 if let cgImage = thumbnail.cgImage(forProposedRect: &rect, context: nil, hints: nil) {
@@ -303,6 +306,9 @@ public enum ImportEngine {
                     try handler.perform([request])
                     text = recognizedLines(request.results ?? [])
                 }
+                #else
+                throw ImportError.unsupportedFormat("PDF OCR on iPhone; choose CSV/OFX/QFX")
+                #endif
             }
             rows += extractPDFRows(text: text, fileHash: hash, page: pageIndex + 1, ocr: ocr)
         }

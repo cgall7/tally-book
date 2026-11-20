@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "TallyBook",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v15), .iOS(.v18)],
     products: [
         .library(name: "FinanceCore", targets: ["FinanceCore"]),
         .executable(name: "TallyBook", targets: ["TallyBookApp"]),

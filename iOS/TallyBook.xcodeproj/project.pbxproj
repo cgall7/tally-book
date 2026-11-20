@@ -1,0 +1,29 @@
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+A = {isa = PBXProject; buildConfigurationList = B; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; mainGroup = C; productRefGroup = D; projectDirPath = ""; targets = (E,V); packageReferences = (P); };
+B = {isa = XCConfigurationList; buildConfigurations = (F); defaultConfigurationName = Debug; };
+F = {isa = XCBuildConfiguration; name = Debug; buildSettings = {}; };
+C = {isa = PBXGroup; children = (D,G,H,I,W); sourceTree = "<group>"; };
+D = {isa = PBXGroup; children = (J); name = Products; sourceTree = "<group>"; };
+G = {isa = PBXFileReference; path = TallyBookMobile.swift; lastKnownFileType = sourcecode.swift; sourceTree = "<group>"; };
+H = {isa = PBXFileReference; path = MobileSession.swift; lastKnownFileType = sourcecode.swift; sourceTree = "<group>"; };
+I = {isa = PBXFileReference; path = MappingEditor.swift; lastKnownFileType = sourcecode.swift; sourceTree = "<group>"; };
+J = {isa = PBXFileReference; path = TallyBook.app; explicitFileType = wrapper.application; sourceTree = BUILT_PRODUCTS_DIR; };
+E = {isa = PBXNativeTarget; name = TallyBookMobile; productName = TallyBook; productReference = J; productType = "com.apple.product-type.application"; buildConfigurationList = K; buildPhases = (L,M); packageProductDependencies = (Q); };
+K = {isa = XCConfigurationList; buildConfigurations = (N); defaultConfigurationName = Debug; };
+N = {isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = xyz.tallybook.mobile; PRODUCT_NAME = TallyBook; INFOPLIST_FILE = AppInfo.plist; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 18.0; SWIFT_VERSION = 5.0; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock your local ledger"; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIFileSharingEnabled = YES; INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES; TARGETED_DEVICE_FAMILY = 1; CODE_SIGN_STYLE = Automatic; }; };
+L = {isa = PBXSourcesBuildPhase; files = (R,S,T); };
+M = {isa = PBXFrameworksBuildPhase; files = (U); };
+R = {isa = PBXBuildFile; fileRef = G; }; S = {isa = PBXBuildFile; fileRef = H; }; T = {isa = PBXBuildFile; fileRef = I; };
+P = {isa = XCLocalSwiftPackageReference; relativePath = ..; };
+Q = {isa = XCSwiftPackageProductDependency; package = P; productName = FinanceCore; };
+U = {isa = PBXBuildFile; productRef = Q; };
+V = {isa = PBXNativeTarget; name = MobileUITests; productName = MobileUITests; productReference = X; productType = "com.apple.product-type.bundle.ui-testing"; buildConfigurationList = Y; buildPhases = (ZA,ZB); dependencies = (ZC); };
+W = {isa = PBXFileReference; path = UITests/ImportUITests.swift; lastKnownFileType = sourcecode.swift; sourceTree = "<group>"; };
+X = {isa = PBXFileReference; path = MobileUITests.xctest; explicitFileType = wrapper.cfbundle; sourceTree = BUILT_PRODUCTS_DIR; };
+Y = {isa = XCConfigurationList; buildConfigurations = (ZD); defaultConfigurationName = Debug; };
+ZD = {isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = xyz.tallybook.mobile.uitests; PRODUCT_NAME = MobileUITests; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 18.0; SWIFT_VERSION = 5.0; GENERATE_INFOPLIST_FILE = YES; TEST_TARGET_NAME = TallyBookMobile; CODE_SIGN_STYLE = Automatic; }; };
+ZA = {isa = PBXSourcesBuildPhase; files = (ZE); }; ZB = {isa = PBXFrameworksBuildPhase; files = (); };
+ZE = {isa = PBXBuildFile; fileRef = W; };
+ZC = {isa = PBXTargetDependency; target = E; };
+}; rootObject = A; }

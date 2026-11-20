@@ -1,0 +1,221 @@
+import Foundation
+import FinanceCore
+import LocalAuthentication
+import Combine
+import CryptoKit
+
+struct CompanionSnapshot: Codable {
+    let document: VaultDocument
+    let importedAt: Date
+}
+
+@MainActor final class MobileSession: ObservableObject {
+    @Published private(set) var companion: CompanionSnapshot?
+    @Published var state = FinanceState()
+    @Published var error: String?
+    @Published var authenticationError: String?
+    var sessionToken: UUID { generation }
+    @Published var preview: ImportPreview?
+    @Published var unlocked = false
+    @Published var committing = false
+    @Published var receipt: String?
+    private var store: VaultStore?
+    private var generation = UUID()
+    private var previewGeneration: UUID?
+    private var sourceURL: URL?
+    #if targetEnvironment(simulator)
+    private var environmentID: String { ProcessInfo.processInfo.arguments.contains("--mobile-evidence") ? "simulator-evidence" : "iphone-local" }
+    #else
+    private let environmentID = "iphone-local"
+    #endif
+    private var root: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(environmentID == "simulator-evidence" ? "TallyBookEvidence" : "TallyBook", isDirectory: true) }
+    func unlock() async {
+        let expected = generation
+        do {
+            let context = LAContext()
+            guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock your local ledger") else { return }
+            guard expected == generation else { return }
+            try open()
+        } catch { if expected == generation { authenticationError = error.localizedDescription } }
+    }
+    private func open() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        var url = root
+        var values = URLResourceValues(); values.isExcludedFromBackup = true; try url.setResourceValues(values)
+        let database = root.appendingPathComponent("vault.sqlite")
+        let exists = FileManager.default.fileExists(atPath: database.path)
+        let key: Data
+        if exists { key = try KeychainKeys.read(for: environmentID) }
+        else { key = try KeychainKeys.random(); try KeychainKeys.store(key, for: environmentID) }
+        store = try VaultStore(url: database, environmentID: environmentID, key: key, initial: exists ? nil : FinanceState())
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: database.path)
+        if FileManager.default.fileExists(atPath: companionURL.path) {
+            do {
+                let sealed = try AES.GCM.SealedBox(combined: Data(contentsOf: companionURL))
+                let bytes = try AES.GCM.open(sealed, using: companionKey(key))
+                companion = try JSONDecoder().decode(CompanionSnapshot.self, from: bytes)
+            } catch { self.error = "The saved companion copy could not be opened." }
+        }
+        state = store!.document.state; unlocked = true; generation = UUID()
+    }
+    private var companionURL: URL { root.appendingPathComponent("companion.sealed") }
+
+    private func companionKey(_ key: Data) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: key), info: Data("TallyBook companion v1".utf8), outputByteCount: 32)
+    }
+
+    func saveCompanion(_ document: VaultDocument) throws {
+        guard unlocked else { throw VaultError.message("Unlock your ledger first.") }
+        if FileManager.default.fileExists(atPath: companionURL.path) {
+            guard companion?.document.environmentID == document.environmentID else {
+                throw VaultError.message("This backup belongs to a different environment. Remove the saved companion copy before switching.")
+            }
+        }
+        let next = CompanionSnapshot(document: document, importedAt: Date())
+        let key = companionKey(try KeychainKeys.read(for: environmentID))
+        let bytes = try JSONEncoder().encode(next)
+        guard let sealed = try AES.GCM.seal(bytes, using: key).combined else { throw VaultError.message("Could not seal the companion copy.") }
+        try sealed.write(to: companionURL, options: [.atomic, .completeFileProtection])
+        companion = next
+    }
+
+    func removeCompanion() throws {
+        guard unlocked else { throw VaultError.message("Unlock your ledger first.") }
+        try FileManager.default.removeItem(at: companionURL)
+        companion = nil
+    }
+
+    func lock() { companion = nil; error = nil; receipt = nil; authenticationError = nil; sourceURL = nil; preview = nil; previewGeneration = nil; state = FinanceState(); store = nil; unlocked = false; generation = UUID() }
+    func addAccount(name: String, kind: AccountKind, balance: String, date: String) {
+        perform {
+            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VaultError.message("Enter an account name.") }
+            guard let store else { throw VaultError.message("Unlock the ledger first.") }
+            guard let amount = Decimal(string: balance), !amount.isNaN, ImportEngine.isISODate(date) else { throw VaultError.message("Enter a valid starting balance and date (YYYY-MM-DD).") }
+            try store.mutate(label: "Add account") { $0.accounts.append(Account(name: name, kind: kind, openingBalance: amount, openingDate: date)) }
+            state = store.document.state
+        }
+    }
+    func encryptedBackup(password: String) throws -> Data {
+        guard let store, unlocked else { throw VaultError.message("Unlock the ledger first.") }
+        return try PortableBackup.encrypt(store.document, password: password)
+    }
+
+    func recover(_ document: VaultDocument) throws {
+        guard let store, unlocked else { throw VaultError.message("Unlock the ledger first.") }
+        guard document.environmentID == environmentID else { throw VaultError.message("Use a phone backup for recovery. Mac backups open as read-only companion copies.") }
+        try store.restoreEmptyLedger(from: document)
+        state = store.document.state
+    }
+
+    func stage(url: URL, accountID: String) {
+        perform {
+            guard let store, unlocked else { throw VaultError.message("Unlock the ledger first.") }
+            guard ["csv", "ofx", "qfx"].contains(url.pathExtension.lowercased()) else { throw VaultError.message("Choose CSV, OFX or QFX.") }
+            let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
+            preview = ImportEngine.review(try ImportEngine.preview(url: url, accountID: accountID, environmentID: environmentID, mapping: store.document.importMappings[accountID]), in: store.document.state)
+            previewGeneration = generation
+            sourceURL = url
+        }
+    }
+    func receiveFile(_ result: Result<URL, Error>, accountID: String, token: UUID) {
+        guard unlocked, token == generation else { return }
+        switch result {
+        case .success(let url): stage(url: url, accountID: accountID)
+        case .failure(let failure): error = failure.localizedDescription
+        }
+    }
+    func remap(_ mapping: CSVMapping) {
+        guard let sourceURL, let preview else { return }
+        perform {
+            guard unlocked, previewGeneration == generation, let store else { throw VaultError.message("Import session expired.") }
+            let access = sourceURL.startAccessingSecurityScopedResource()
+            defer { if access { sourceURL.stopAccessingSecurityScopedResource() } }
+            self.preview = ImportEngine.review(try ImportEngine.preview(url: sourceURL, accountID: preview.accountID, environmentID: environmentID, mapping: mapping), in: store.document.state)
+        }
+    }
+    func cancelImport() { preview = nil; previewGeneration = nil; sourceURL = nil }
+    func selectRow(_ id: String, selected: Bool) {
+        guard let index = preview?.rows.firstIndex(where: { $0.id == id }), preview?.rows[index].isReady == true else { return }
+        preview?.rows[index].isSelected = selected
+    }
+    func commit() {
+        guard !committing else { return }
+        committing = true
+        defer { committing = false }
+        perform {
+            guard let store, unlocked, let preview, previewGeneration == generation else { throw VaultError.message("This import session expired. Select the file again.") }
+            try store.mutate(label: "Import statement", mappingKey: preview.accountID, mapping: preview.mapping) { state in
+                let current = ImportEngine.review(preview, in: state)
+                guard current == preview else { throw VaultError.message("Ledger changed. Review the file again.") }
+                _ = try ImportEngine.commit(current, into: &state, environmentID: environmentID)
+            }
+            state = store.document.state; cancelImport(); receipt = "Import saved. Ledger contains \(state.transactions.count) transactions."
+        }
+    }
+    #if targetEnvironment(simulator)
+    func runEvidence() {
+        guard ProcessInfo.processInfo.arguments.contains("--mobile-evidence") else { return }
+        do {
+            if ProcessInfo.processInfo.arguments.contains("--reset-evidence") {
+                try? FileManager.default.removeItem(at: root)
+                KeychainKeys.remove(for: environmentID)
+            }
+            try open()
+            if ProcessInfo.processInfo.arguments.contains("--companion-evidence") {
+                var mac = VaultDocument(environmentID: "fictional-mac", state: FinanceState(householdName: "Fictional Mac"))
+                mac.backupCreatedAt = Date()
+                mac.backupSourceDevice = "Fixture Mac"
+                try saveCompanion(mac)
+                let original = try Data(contentsOf: companionURL)
+                mac.environmentID = "other-environment"
+                do { try saveCompanion(mac) } catch { /* Source mismatch must preserve bytes. */ }
+                guard try Data(contentsOf: companionURL) == original else { throw VaultError.message("Wrong source replaced snapshot") }
+                lock()
+                guard companion == nil else { throw VaultError.message("Lock retained companion") }
+                try open()
+                guard companion?.document.environmentID == "fictional-mac", state == FinanceState() else { throw VaultError.message("Companion did not reopen independently") }
+                return
+            }
+            if !ProcessInfo.processInfo.arguments.contains("--reset-evidence"), state.transactions.count > 1 { return }
+            if state.accounts.isEmpty { addAccount(name: "Fictional checking", kind: .checking, balance: "0", date: "2026-01-01") }
+            guard let account = state.accounts.first else { throw VaultError.message("Fixture account failed") }
+            let file = root.appendingPathComponent("fixture.csv")
+            try "Date,Description,Amount\n09/18/2026,Kimberton Whole Foods,-6.07\n".write(to: file, atomically: true, encoding: .utf8)
+            let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+            try "Date,Description,Amount\n10/02/2026,Files fixture,-9.25\n".write(to: documents.appendingPathComponent("CSV_SAMPLE.csv"), atomically: true, encoding: .utf8)
+            let ofx = "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><ACCTID>FAKE</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261003<TRNAMT>-10.25<FITID>mobile-fixture<NAME>Files OFX fixture</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+            for ext in ["ofx", "qfx"] { try ofx.write(to: documents.appendingPathComponent("\(ext.uppercased())_SAMPLE.\(ext)"), atomically: true, encoding: .utf8) }
+            let before = state.transactions.count
+            stage(url: file, accountID: account.id)
+            cancelImport()
+            guard state.transactions.count == before else { throw VaultError.message("Cancel mutated state") }
+            stage(url: file, accountID: account.id); commit()
+            guard state.transactions.count == 1 else { throw VaultError.message("Import failed") }
+            stage(url: file, accountID: account.id); commit()
+            guard state.transactions.count == 1 else { throw VaultError.message("Reimport duplicated") }
+            error = nil; receipt = nil; cancelImport(); lock(); try open()
+            guard state.transactions.count == 1 else { throw VaultError.message("Reopen lost records") }
+            if ProcessInfo.processInfo.arguments.contains("--screen-review") {
+                let reviewFile = root.appendingPathComponent("review.csv")
+                try "Date,Description,Amount\n10/01/2026,Fictional cafe,-12.50\n".write(to: reviewFile, atomically: true, encoding: .utf8)
+                stage(url: reviewFile, accountID: account.id)
+            }
+            let oldToken = generation
+            receipt = "Private count"; error = "Private file"; sourceURL = file
+            lock()
+            receiveFile(.failure(VaultError.message("Stale failure")), accountID: account.id, token: oldToken)
+            receiveFile(.success(file), accountID: account.id, token: oldToken)
+            guard receipt == nil, error == nil, sourceURL == nil, preview == nil, !unlocked else { throw VaultError.message("Lock retained private state") }
+            try open()
+            receiveFile(.failure(VaultError.message("Stale after reopen")), accountID: account.id, token: oldToken)
+            guard error == nil else { throw VaultError.message("Old picker published after reopen") }
+            if ProcessInfo.processInfo.arguments.contains("--screen-review") {
+                stage(url: root.appendingPathComponent("review.csv"), accountID: account.id)
+            }
+            try "PASS lock clearing and stale picker rejection; native MobileSession stage/cancel/import/reimport/reopen; Files picker and authentication bypassed for isolated simulator fixture".write(to: root.appendingPathComponent("evidence.txt"), atomically: true, encoding: .utf8)
+        } catch { self.error = error.localizedDescription }
+    }
+    #endif
+    private func perform(_ body: () throws -> Void) { do { try body() } catch { self.error = error.localizedDescription } }
+}
