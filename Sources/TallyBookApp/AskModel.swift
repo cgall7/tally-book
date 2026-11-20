@@ -25,10 +25,12 @@ struct AskMessage: Identifiable, Equatable {
     func statementEvidenceIsCurrent(in state: FinanceState?) -> Bool {
         guard !supportingReconciliationIDs.isEmpty else { return true }
         guard let state else { return false }
-        let validIDs = Set(state.reconciliations.lazy.filter {
-            !$0.isStale && $0.difference == 0 && $0.statementStartDate != nil
-        }.map(\.id))
-        return validIDs.isSuperset(of: supportingReconciliationIDs)
+        return supportingReconciliationIDs.allSatisfy { id in
+            guard let record = state.reconciliations.first(where: { $0.id == id }),
+                  let account = state.accounts.first(where: { $0.id == record.accountID }) else { return false }
+            let closingDay = FinanceEngine.accountCoverage(account, in: state, from: record.date, through: record.date)
+            return closingDay.statementReconciliationIDs.contains(id)
+        }
     }
 
     /// The egress ledger row for this answer, so the footer can show what left.

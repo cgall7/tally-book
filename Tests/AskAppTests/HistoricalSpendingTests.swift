@@ -67,5 +67,12 @@ import FinanceCore
         XCTAssertFalse(answer.statementEvidenceIsCurrent(in: changed))
         changed.reconciliations = []
         XCTAssertFalse(answer.statementEvidenceIsCurrent(in: changed))
+        changed = state
+        changed.reconciliations.append(.init(id: "unrelated", accountID: other.id, date: "2025-09-30",
+            statementBalance: 1, ledgerBalance: 0, statementStartDate: "2025-09-01"))
+        XCTAssertTrue(answer.statementEvidenceIsCurrent(in: changed))
+        changed.reconciliations.append(.init(id: "new-mismatch", accountID: account.id, date: "2025-09-30",
+            statementBalance: 1, ledgerBalance: 0, statementStartDate: "2025-09-01"))
+        XCTAssertFalse(answer.statementEvidenceIsCurrent(in: changed))
     }
 }
