@@ -21,7 +21,7 @@ struct AskBar: View {
     @State private var expandedReasoning: Set<UUID> = []
     @State private var suggestions: [String] = []
     @State private var teach: TeachDraft?
-    @State private var reclassify = true
+    @State private var ruleHistoryPreview: RuleHistoryPreview?
     @State private var historicalScope: EnvironmentInfo?
     @State private var supportingStatement: SupportingRecord?
     @State private var supportingRecord: SupportingRecord?
@@ -81,6 +81,9 @@ struct AskBar: View {
                 }
             }
         }
+        .sheet(item: $ruleHistoryPreview) { preview in
+            RuleHistoryPreviewSheet(preview: preview, onApply: { teach = nil })
+        }
         .sheet(isPresented: $setup) { AskSetupSheet(ask: ask) }
         .sheet(item: $inspecting) { selection in
             if model.activeEnvironment?.id == selection.environmentID,
@@ -99,6 +102,8 @@ struct AskBar: View {
             draft = ""
             hidden = false
             historicalScope = nil
+            teach = nil
+            ruleHistoryPreview = nil
             supportingStatement = nil
             supportingRecord = nil
             inspecting = nil
@@ -255,35 +260,18 @@ struct AskBar: View {
             if let note = draft.note {
                 Text(note).font(.system(size: 10)).foregroundStyle(TallyBookTheme.coral).fixedSize(horizontal: false, vertical: true)
             }
-            if !draft.affected.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle(isOn: $reclassify) {
-                        Text(draft.changes == 0
-                             ? "\(draft.affected.count) existing transactions already match; nothing to change"
-                             : "Also recategorize \(draft.changes) existing transaction\(draft.changes == 1 ? "" : "s")")
-                            .font(.system(size: 11))
-                    }
-                    .toggleStyle(.checkbox)
-                    .disabled(draft.changes == 0)
-                    ForEach(draft.affected.prefix(3)) { transaction in
-                        HStack(spacing: 8) {
-                            Text(transaction.date).font(.system(size: 10, design: .monospaced)).foregroundStyle(TallyBookTheme.secondary)
-                            Text(transaction.merchant).font(.system(size: 10)).lineLimit(1)
-                            Spacer(minLength: 8)
-                            Text(money(transaction.amount)).font(.system(size: 10, design: .monospaced)).foregroundStyle(TallyBookTheme.secondary)
-                        }
-                    }
-                    if draft.affected.count > 3 {
-                        Text("and \(draft.affected.count - 3) more").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
-                    }
-                }
-            }
             HStack(spacing: 8) {
-                Text("Future imports match this rule too.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
+                Text("Applies to future imports").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
                 Spacer()
                 Button("Cancel") { teach = nil }.buttonStyle(TallyBookButtonStyle())
-                Button("Create rule") { createRule(draft) }.buttonStyle(TallyBookButtonStyle(prominent: true))
-                    .disabled(draft.categoryID.isEmpty)
+                Button("Create rule for future imports") { createRule(draft) }
+                    .buttonStyle(TallyBookButtonStyle()).disabled(draft.categoryID.isEmpty)
+                if let environmentID = model.activeEnvironment?.id, let state = model.state,
+                   let preview = RuleHistoryPreview(environmentID: environmentID, phrase: draft.phrase,
+                       categoryID: draft.categoryID, state: state) {
+                    Button("Review \(preview.transactions.count) existing transactions") { ruleHistoryPreview = preview }
+                        .buttonStyle(TallyBookButtonStyle(prominent: true))
+                }
             }
         }
         .padding(.horizontal, 32).padding(.vertical, 14)
@@ -293,25 +281,12 @@ struct AskBar: View {
     private func createRule(_ draft: TeachDraft) {
         guard !draft.categoryID.isEmpty else { return }
         guard let category = model.state?.categories.first(where: { $0.id == draft.categoryID }) else { return }
-        var changed = 0
-        let includeExisting = reclassify && draft.changes > 0
-        model.mutate(label: "Taught Tally Book: “\(draft.phrase)” → \(category.name)") { state in
-            changed = RuleTeaching.apply(phrase: draft.phrase, categoryID: draft.categoryID, reclassifyExisting: includeExisting, in: &state)
+        model.mutate(label: "Taught Tally Book to categorize “\(draft.phrase)” as \(category.name)") { state in
+            RuleTeaching.apply(phrase: draft.phrase, categoryID: draft.categoryID, reclassifyExisting: false, in: &state)
         }
         guard model.error == nil else { return }
         teach = nil
-        let rows = includeExisting
-            ? " \(changed) existing transaction\(changed == 1 ? "" : "s") recategorized."
-            : ""
-        model.notice = "Rule saved: any description containing “\(draft.phrase)” is \(category.name).\(rows) Future imports match automatically. ⌘Z undoes it."
-    }
-
-    private func money(_ value: Decimal) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.minimumFractionDigits = 2
-        formatter.maximumFractionDigits = 2
-        return formatter.string(from: value as NSDecimalNumber) ?? "\(value)"
+        model.notice = "Rule saved for future imports. Use Undo to reverse it."
     }
 
     // MARK: Panel
@@ -466,14 +441,12 @@ struct AskBar: View {
         switch RuleTeaching.parse(question, in: state) {
         case .rule(let proposal):
             draft = ""
-            reclassify = true
-            teach = TeachDraft(proposal: proposal)
+            teach = TeachDraft(phrase: proposal.phrase, sentence: proposal.sentence, categoryID: proposal.categoryID, note: proposal.note)
             return
         case .unknownCategory(let name):
             draft = ""
             let phrase = RuleTeaching.phrase(in: question)
-            reclassify = !phrase.isEmpty
-            teach = TeachDraft(phrase: phrase, sentence: question, categoryID: "", affected: [], alreadyCorrect: 0, note: "No category is called “\(name)”. Choose the one this rule should use.", categoryMissing: true)
+            teach = TeachDraft(phrase: phrase, sentence: question, categoryID: "", note: "No category is called “\(name)”. Choose the one this rule should use.")
             return
         case .notARule:
             break
@@ -657,26 +630,9 @@ struct PrivateAICard: View {
 
 /// The rule being confirmed, kept in view state so nothing is written until the
 /// user presses Create rule.
-private struct TeachDraft: Equatable {
+private struct TeachDraft {
     var phrase: String
     var sentence: String
     var categoryID: String
-    var affected: [Transaction]
-    var alreadyCorrect: Int
     var note: String?
-    var categoryMissing: Bool
-
-    init(proposal: RuleProposal) {
-        phrase = proposal.phrase; sentence = proposal.sentence; categoryID = proposal.categoryID
-        affected = proposal.affected; alreadyCorrect = proposal.alreadyCorrect
-        note = proposal.note; categoryMissing = false
-    }
-
-    init(phrase: String, sentence: String, categoryID: String, affected: [Transaction], alreadyCorrect: Int, note: String?, categoryMissing: Bool) {
-        self.phrase = phrase; self.sentence = sentence; self.categoryID = categoryID
-        self.affected = affected; self.alreadyCorrect = alreadyCorrect
-        self.note = note; self.categoryMissing = categoryMissing
-    }
-
-    var changes: Int { max(0, affected.count - alreadyCorrect) }
 }

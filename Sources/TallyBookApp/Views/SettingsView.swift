@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var editingRecurring: RecurringItem?
     @State private var editingCategory: FinanceCore.Category?
     @State private var editingRule: CategorizationRule?
+    @State private var ruleHistoryPreview: RuleHistoryPreview?
     @State private var recurringSuggestions = false
     @State private var statementLibrary = false
     @State private var payees = false
@@ -123,8 +124,21 @@ struct SettingsView: View {
                             Divider()
                             HStack { TextField("Merchant contains…", text: $ruleMatch).textFieldStyle(.roundedBorder); Picker("Category", selection: $ruleCategory) { Text("Choose category").tag(""); ForEach(state.categories) { Text($0.name).tag($0.id) } }.labelsHidden().frame(width: 170); Button("Save rule") { addRule() }.buttonStyle(TallyBookButtonStyle()).disabled(ruleMatch.isEmpty || ruleCategory.isEmpty) }
                             ForEach(state.rules.sorted{$0.priority > $1.priority}) { rule in
-                                let pending = RuleTeaching.matches(phrase: rule.contains, categoryID: rule.categoryID, in: state).filter { $0.categoryID != rule.categoryID }.count
-                                HStack { Image(systemName: "arrow.turn.down.right"); Text("\(rule.contains) → \(FinanceEngine.categoryName(rule.categoryID, in: state))"); Spacer(); if pending > 0 { Button("Apply to \(pending)") { model.mutate(label: "Applied rule “\(rule.contains)” to \(pending) transactions") { state in RuleTeaching.apply(phrase: rule.contains, categoryID: rule.categoryID, reclassifyExisting: true, in: &state) } }.buttonStyle(.plain).help("Recategorize \(pending) existing transaction\(pending == 1 ? "" : "s")") }; Button("Edit"){editingRule=rule}.buttonStyle(.plain); Button { model.mutate(label: "Removed categorization rule") { $0.rules.removeAll { $0.id == rule.id } } } label: { Image(systemName: "xmark") }.buttonStyle(.plain) }.font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
+                                HStack {
+                                    Image(systemName: "arrow.turn.down.right")
+                                    Text("\(rule.contains) → \(FinanceEngine.categoryName(rule.categoryID, in: state))")
+                                    Spacer()
+                                    if let environmentID = model.activeEnvironment?.id,
+                                       let preview = RuleHistoryPreview(environmentID: environmentID, phrase: rule.contains,
+                                           categoryID: rule.categoryID, rule: rule, state: state) {
+                                        Button("Review \(preview.transactions.count) changes") { ruleHistoryPreview = preview }
+                                            .buttonStyle(.plain)
+                                    }
+                                    Button("Edit") { editingRule = rule }.buttonStyle(.plain)
+                                    Button {
+                                        model.mutate(label: "Removed categorization rule") { $0.rules.removeAll { $0.id == rule.id } }
+                                    } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
+                                }.font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
                             }
                         }
                     }
@@ -165,6 +179,7 @@ struct SettingsView: View {
         .sheet(item: $editingRecurring) { RecurringEditor(item: $0) }
         .sheet(item: $editingCategory) { CategoryEditor(original: $0) }
         .sheet(item: $editingRule) { RuleEditor(original: $0) }
+        .sheet(item: $ruleHistoryPreview) { RuleHistoryPreviewSheet(preview: $0) }
         .sheet(isPresented: $recurringSuggestions) { RecurringSuggestionsView() }
         .sheet(isPresented: $statementLibrary) { StatementLibrary() }
         .sheet(isPresented: $payees) { PayeeLibrary() }

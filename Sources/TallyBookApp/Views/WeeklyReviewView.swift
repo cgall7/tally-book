@@ -21,6 +21,12 @@ struct WeeklyReviewView: View {
         }
     }
 
+    private struct RecurringCharge: Identifiable {
+        let plan: RecurringItem
+        let transaction: FinanceCore.Transaction
+        var id: String { plan.id + ":" + transaction.id }
+    }
+
     var body: some View {
         if let state = model.state {
             ScrollView {
@@ -58,7 +64,17 @@ struct WeeklyReviewView: View {
         let recentExpenses = Dictionary(grouping: state.transactions.filter {
             $0.status == .posted && $0.kind == .expense && $0.date >= start && $0.date <= today && $0.amount > 0
         }, by: \.accountID)
+        let charges = state.recurring.filter { $0.isConfirmed && $0.kind == .expense }.compactMap { plan -> RecurringCharge? in
+            let matches = recentExpenses[plan.accountID, default: []].filter {
+                $0.merchant.caseInsensitiveCompare(plan.name) == .orderedSame
+            }
+            guard matches.count == 1, let transaction = matches.first, transaction.amount != plan.amount else { return nil }
+            return RecurringCharge(plan: plan, transaction: transaction)
+        }
         let snoozes = model.currentStore?.document.reviewSnoozes ?? [:]
+        let hidden = charges.filter { (snoozes[$0.id] ?? "") > today }
+        let visible = charges.filter { (snoozes[$0.id] ?? "") <= today }
+        let environmentID = model.activeEnvironment?.id
         return TallyBookCard {
             VStack(alignment: .leading, spacing: 14) {
                 SectionHeading(title: "Review inbox", subtitle: "Imports from the last seven days and items that need a decision")
@@ -102,22 +118,29 @@ struct WeeklyReviewView: View {
                     Button("Review \(plan.name)") { evidence = .recurring(plan) }
                         .buttonStyle(TallyBookButtonStyle())
                 }
-                ForEach(state.recurring.filter { $0.isConfirmed && $0.kind == .expense }) { plan in
-                    let matches = recentExpenses[plan.accountID, default: []].filter {
-                        $0.merchant.caseInsensitiveCompare(plan.name) == .orderedSame
+                ForEach(visible) { charge in
+                    let currency = state.accounts.first { $0.id == charge.plan.accountID }?.currency ?? state.currency
+                    let observed = tallyMoney(charge.transaction.amount, currency: currency, decimals: 2)
+                    let planned = tallyMoney(charge.plan.amount, currency: currency, decimals: 2)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(charge.plan.name) · Recorded \(observed), planned \(planned)")
+                        HStack {
+                            Button("See transaction") { evidence = .transaction(charge.transaction) }
+                            Button("Review recurring plan") { evidence = .recurring(charge.plan) }
+                            Button("Hide this charge") { dismissCharge(charge, environmentID: environmentID) }
+                        }.buttonStyle(TallyBookButtonStyle())
                     }
-                    if matches.count == 1, let transaction = matches.first, transaction.amount != plan.amount,
-                       (snoozes[plan.id + ":" + transaction.id] ?? "") <= today {
-                        let currency = state.accounts.first { $0.id == plan.accountID }?.currency ?? state.currency
-                        let observed = tallyMoney(transaction.amount, currency: currency, decimals: 2)
-                        let planned = tallyMoney(plan.amount, currency: currency, decimals: 2)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("\(plan.name) · Recorded \(observed), planned \(planned)")
+                }
+                if !hidden.isEmpty {
+                    DisclosureGroup("Hidden recurring charges (\(hidden.count))") {
+                        ForEach(hidden) { charge in
                             HStack {
-                                Button("See transaction") { evidence = .transaction(transaction) }
-                                Button("Review recurring plan") { evidence = .recurring(plan) }
-                                Button("Hide this charge") { dismissCharge(plan: plan, transaction: transaction) }
-                            }.buttonStyle(TallyBookButtonStyle())
+                                Text("\(charge.transaction.date) · \(charge.plan.name)")
+                                Spacer()
+                                Button("Restore to review") { restoreCharge(charge, environmentID: environmentID) }
+                                    .buttonStyle(TallyBookButtonStyle())
+                                    .accessibilityLabel("Restore \(charge.plan.name) charge to review")
+                            }.padding(.top, 6)
                         }
                     }
                 }
@@ -195,16 +218,28 @@ struct WeeklyReviewView: View {
         }
     }
 
-    private func dismissCharge(plan: RecurringItem, transaction: FinanceCore.Transaction) {
+    private func dismissCharge(_ charge: RecurringCharge, environmentID: String?) {
         let today = FinanceDate.today
-        guard let store = model.currentStore, let date = FinanceDate.date(transaction.date),
+        guard environmentID == model.activeEnvironment?.id,
+              let store = model.currentStore, let date = FinanceDate.date(charge.transaction.date),
               let expiration = FinanceDate.calendar.date(byAdding: .day, value: 7, to: date) else { return }
         do {
             try store.replaceMetadata {
                 $0.reviewSnoozes = $0.reviewSnoozes.filter { $0.value > today }
-                $0.reviewSnoozes[plan.id + ":" + transaction.id] = FinanceDate.string(expiration)
+                $0.reviewSnoozes[charge.id] = FinanceDate.string(expiration)
             }
             model.refresh()
+        } catch {
+            model.error = error.localizedDescription
+        }
+    }
+
+    private func restoreCharge(_ charge: RecurringCharge, environmentID: String?) {
+        guard environmentID == model.activeEnvironment?.id, let store = model.currentStore else { return }
+        do {
+            try store.replaceMetadata { $0.reviewSnoozes.removeValue(forKey: charge.id) }
+            model.refresh()
+            model.notice = "Charge restored to review."
         } catch {
             model.error = error.localizedDescription
         }
