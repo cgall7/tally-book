@@ -28,6 +28,11 @@ public struct HistoricalMerchantAlias: Codable, Identifiable, Sendable, Equatabl
 }
 
 extension VaultStore {
+    public func revokeHistoricalMerchantAlias(id: String) throws {
+        guard document.historicalMerchantAliases.contains(where: { $0.id == id }) else { return }
+        try replaceMetadata { $0.historicalMerchantAliases.removeAll { $0.id == id } }
+    }
+
     public func approveHistoricalMerchantAlias(merchant: String, alias: String, accountID: String,
                                                startMonth: String, endMonth: String) throws {
         func same(_ left: String, _ right: String) -> Bool {

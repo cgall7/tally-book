@@ -5,6 +5,7 @@ struct HistoricalAskAnswer: Equatable {
     let text: String
     let transactionIDs: [String]
     let reconciliationIDs: [String]
+    let approvalIDs: [String]
 
     static func calculate(merchant: String, start: String, end: String, account: Account,
                           state: FinanceState, aliases: [HistoricalMerchantAlias]) throws -> Self {
@@ -81,6 +82,7 @@ struct HistoricalAskAnswer: Equatable {
             summary.insert("Gross \(money(Money.exactString(gross))) · Refunds \(money(Money.exactString(refunds))) · Net \(money(net))", at: 2)
         }
         let aliases = result["applied_aliases"]?.arrayValue ?? []
+        approvalIDs = aliases.compactMap { $0["id"]?.stringValue }
         if aliases.isEmpty {
             summary.append("Merchant match: exact ledger descriptor, ignoring case.")
         } else {

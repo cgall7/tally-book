@@ -299,7 +299,19 @@ import BankBridge
         guard let store=currentStore,let env=activeEnvironment else{return};guard let password=passwordPrompt(title:"Protect your backup",detail:"Use at least 10 characters. Keep this password somewhere safe; it restores your data without this Mac’s Keychain.")else{return}
         let panel=NSSavePanel();panel.nameFieldStringValue=env.name+"-"+FinanceDate.today+".tallybook";panel.allowedContentTypes=[UTType(filenameExtension:"tallybook") ?? .data]
         guard panel.runModal() == .OK,let url=panel.url else{return}
-        do{try PortableBackup.encrypt(store.document,password:password).write(to:url,options:.atomic);notice="Encrypted backup saved."}catch{self.error=error.localizedDescription}
+        guard currentStore === store else { return }
+        do {
+            try store.writePortableBackup(to: url, password: password)
+            refresh()
+            notice = "Encrypted backup saved."
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func remindAboutBackupLater() {
+        do {
+            try currentStore?.deferBackupReminder()
+            refresh()
+        } catch { self.error = error.localizedDescription }
     }
     func verifyBackup() {
         guard let (url, password) = backupFile(title: "Verify encrypted backup",

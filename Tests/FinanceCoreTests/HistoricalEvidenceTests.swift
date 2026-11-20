@@ -50,6 +50,34 @@ final class HistoricalEvidenceTests: XCTestCase {
         XCTAssertEqual(other["merchant_match"]?.stringValue, "exact")
     }
 
+    func testRevocationRemovesOnlyTheSelectedApprovalAfterReopen() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("vault.db")
+        let key = Data(repeating: 42, count: 32)
+        let state = FinanceState(accounts: [.init(id: "checking", name: "Checking")], transactions: [
+            .init(accountID: "checking", date: "2025-08-10", merchant: "Orchard Mkt", amount: 20),
+            .init(accountID: "checking", date: "2025-09-10", merchant: "Orchard Mkt", amount: 30),
+            .init(accountID: "checking", date: "2025-09-10", merchant: "Orchard Market", amount: 100)
+        ])
+        do {
+            let store = try VaultStore(url: url, environmentID: "fixture", key: key, initial: state)
+            for month in ["2025-08", "2025-09"] {
+                try store.approveHistoricalMerchantAlias(merchant: "Orchard Market", alias: "Orchard Mkt",
+                                                         accountID: "checking", startMonth: month, endMonth: month)
+            }
+            let id = try XCTUnwrap(store.document.historicalMerchantAliases.last?.id)
+            try store.revokeHistoricalMerchantAlias(id: id)
+            try store.revokeHistoricalMerchantAlias(id: id)
+        }
+        let store = try VaultStore(url: url, environmentID: "fixture", key: key)
+        let approvals = store.document.historicalMerchantAliases
+        XCTAssertEqual(approvals.map(\.startMonth), ["2025-08"])
+        let result = try HistoricalQueries.execute(tool: "get_monthly_spending", arguments: arguments,
+                                                    state: state, accountID: "checking", approvedAliases: approvals)
+        XCTAssertEqual(result["net"]?.stringValue, "120")
+    }
+
     func testZeroRequiresCompleteStatementEvidenceForSelectedAccountAndMonth() throws {
         let checking = Account(id: "checking", name: "Checking")
         let card = Account(id: "card", name: "Card")

@@ -354,7 +354,8 @@ struct AskBar: View {
     }
 
     private func answer(_ message: AskMessage) -> some View {
-        let evidenceIsCurrent = message.statementEvidenceIsCurrent(in: model.state)
+        let approvalsAreCurrent = message.aliasApprovalsAreCurrent(in: model.currentStore?.document)
+        let evidenceIsCurrent = approvalsAreCurrent && message.statementEvidenceIsCurrent(in: model.state)
         return VStack(alignment: .leading, spacing: 8) {
 
             if !message.evidence.isEmpty {
@@ -371,7 +372,8 @@ struct AskBar: View {
                 }.foregroundStyle(TallyBookTheme.coral)
             }
             if !evidenceIsCurrent {
-                Label("Statement evidence has changed. Calculate again to refresh this answer.", systemImage: "exclamationmark.triangle")
+                Label(approvalsAreCurrent ? "Statement evidence has changed. Calculate again to refresh this answer."
+                      : "A merchant alias approval was revoked. Calculate again to refresh this answer.", systemImage: "exclamationmark.triangle")
                     .font(.system(size: 12)).foregroundStyle(TallyBookTheme.coral)
             } else if !message.text.isEmpty {
                 Text(message.text).font(.system(size: 13)).lineSpacing(4)
@@ -379,7 +381,7 @@ struct AskBar: View {
             } else if message.isStreaming && message.reasoning.isEmpty {
                 Text("Reading the ledger…").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
             }
-            if let environmentID = message.environmentID,
+            if evidenceIsCurrent, let environmentID = message.environmentID,
                environmentID == model.activeEnvironment?.id,
                let state = model.state, !message.supportingTransactionIDs.isEmpty {
                 DisclosureGroup("Supporting transactions (\(message.supportingTransactionIDs.count))") {
@@ -394,7 +396,7 @@ struct AskBar: View {
                     if records.count < ids.count { Text("Some supporting records are no longer in this ledger.").font(.caption) }
                 }.font(.system(size: 11))
             }
-            if let environmentID = message.environmentID, environmentID == model.activeEnvironment?.id,
+            if evidenceIsCurrent, let environmentID = message.environmentID, environmentID == model.activeEnvironment?.id,
                let state = model.state, !message.supportingReconciliationIDs.isEmpty {
                 DisclosureGroup("Supporting statement reconciliations") {
                     let ids = Set(message.supportingReconciliationIDs)

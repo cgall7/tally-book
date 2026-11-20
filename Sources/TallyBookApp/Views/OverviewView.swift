@@ -27,6 +27,7 @@ struct OverviewView: View {
                         Spacer()
                         Pill(text: calculatedRevision == analyticsKey ? "Stored locally" : "Updating…", icon: calculatedRevision == analyticsKey ? "lock.shield" : "arrow.triangle.2.circlepath").padding(.top, 7)
                     }
+                    BackupStatusView(showCurrentStatus: false)
                     netWorthCard(state, overview: overview)
                     HStack(alignment: .top, spacing: 22) {
                         spendingCard(state, overview: overview).frame(maxWidth: .infinity)

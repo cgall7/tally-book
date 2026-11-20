@@ -4,6 +4,32 @@ import FinanceCore
 import LocalAI
 
 @MainActor final class AskLoopTests: XCTestCase {
+    func testRevokedAliasInvalidatesOnlyDependentHistoricalAnswers() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account = Account(id: "checking", name: "Checking")
+        let state = FinanceState(accounts: [account], transactions: [
+            .init(accountID: account.id, date: "2025-09-12", merchant: "Orchard Mkt", amount: 30),
+            .init(accountID: account.id, date: "2025-09-10", merchant: "Orchard Market", amount: 100)
+        ])
+        let store = try VaultStore(url: directory.appendingPathComponent("vault.db"), environmentID: "alias-vault",
+                                   key: Data(repeating: 42, count: 32), initial: state)
+        try store.approveHistoricalMerchantAlias(merchant: "Orchard Market", alias: "Orchard Mkt",
+                                                 accountID: account.id, startMonth: "2025-09", endMonth: "2025-09")
+        let approval = try XCTUnwrap(store.document.historicalMerchantAliases.first)
+        let calculation = try HistoricalAskAnswer.calculate(merchant: "Orchard Market", start: "2025-09",
+            end: "2025-09", account: account, state: state, aliases: store.document.historicalMerchantAliases)
+        XCTAssertEqual(calculation.approvalIDs, [approval.id])
+        var dependent = AskMessage(role: .answer)
+        dependent.environmentID = store.environmentID
+        dependent.historicalAliasApprovalIDs = calculation.approvalIDs
+        let exact = AskMessage(role: .answer)
+        XCTAssertTrue(dependent.aliasApprovalsAreCurrent(in: store.document))
+        try store.revokeHistoricalMerchantAlias(id: approval.id)
+        XCTAssertFalse(dependent.aliasApprovalsAreCurrent(in: store.document))
+        XCTAssertTrue(exact.aliasApprovalsAreCurrent(in: store.document))
+    }
+
     private func model() -> AskModel {
         let m = AskModel()
         m.provider = .custom

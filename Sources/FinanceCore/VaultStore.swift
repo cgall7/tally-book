@@ -127,6 +127,7 @@ public struct VaultDocument:Codable,Sendable {
     public var environmentID:String
     public var backupSourceDevice: String?
     public var backupCreatedAt: Date?
+    public internal(set) var localBackupStatus: VaultBackupStatus?
     public var revision:Int = 0
     public var state:FinanceState
     public var history:[AuditEntry] = []
@@ -143,12 +144,13 @@ public struct VaultDocument:Codable,Sendable {
     /// is an observation, so it must not create audit entries or undo steps.
     public var connectionSeen:[String:StatementObservation] = [:]
     public init(environmentID:String,state:FinanceState){self.environmentID=environmentID;self.state=state}
-    private enum CodingKeys: String, CodingKey { case environmentID, backupSourceDevice, backupCreatedAt, revision, state, history, grants, receipts, attachments, importMappings, savedFilters, historicalMerchantAliases, reviewSnoozes, egress, connectionSeen }
+    private enum CodingKeys: String, CodingKey { case environmentID, backupSourceDevice, backupCreatedAt, localBackupStatus, revision, state, history, grants, receipts, attachments, importMappings, savedFilters, historicalMerchantAliases, reviewSnoozes, egress, connectionSeen }
     public init(from decoder:Decoder) throws {
         let c=try decoder.container(keyedBy:CodingKeys.self)
         environmentID=try c.decode(String.self,forKey:.environmentID)
         backupSourceDevice=try c.decodeIfPresent(String.self, forKey: .backupSourceDevice)
         backupCreatedAt=try c.decodeIfPresent(Date.self, forKey: .backupCreatedAt)
+        localBackupStatus = try c.decodeIfPresent(VaultBackupStatus.self, forKey: .localBackupStatus)
         state=try c.decode(FinanceState.self,forKey:.state)
         revision=try c.decodeIfPresent(Int.self,forKey:.revision) ?? 0
         history=try c.decodeIfPresent([AuditEntry].self,forKey:.history) ?? []
@@ -238,6 +240,7 @@ public final class VaultStore {
         try FinanceEngine.validate(backup.state)
         var restored = backup
         restored.environmentID = environmentID
+        restored.localBackupStatus = nil
         restored.grants = []
         restored.receipts = [:]
         try save(restored)
@@ -437,7 +440,7 @@ public struct BackupEnvelope:Codable{var format:String;var version:Int;var salt:
 public enum PortableBackup {
     public static func encrypt(_ document:VaultDocument,password:String)throws->Data {
         guard password.count>=10 else{throw VaultError.message("Use a backup password with at least 10 characters.")}
-        var copy=document;copy.backupCreatedAt=Date();copy.grants=[];copy.receipts=[:]
+        var copy=document;copy.backupCreatedAt=Date();copy.localBackupStatus=nil;copy.grants=[];copy.receipts=[:]
         #if os(macOS)
         copy.backupSourceDevice = Host.current().localizedName ?? "Mac"
         #elseif os(iOS)
@@ -475,6 +478,7 @@ public enum PortableBackup {
         }
         var restored = document
         restored.environmentID = environmentID
+        restored.localBackupStatus = nil
         restored.grants = []
         restored.receipts = [:]
         try writeRestoredVault(restored, to: url, key: key)

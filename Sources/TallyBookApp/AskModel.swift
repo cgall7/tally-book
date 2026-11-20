@@ -19,9 +19,16 @@ struct AskMessage: Identifiable, Equatable {
     var disclosure = ""
     var evidence: [String] = []
     var localCalculation = false
+    var historicalAliasApprovalIDs: [String] = []
     var supportingReconciliationIDs: [String] = []
     var supportingTransactionIDs: [String] = []
     var environmentID: String?
+    func aliasApprovalsAreCurrent(in document: VaultDocument?) -> Bool {
+        guard !historicalAliasApprovalIDs.isEmpty else { return true }
+        guard let document, document.environmentID == environmentID else { return false }
+        return Set(historicalAliasApprovalIDs).isSubset(of: Set(document.historicalMerchantAliases.map(\.id)))
+    }
+
     func statementEvidenceIsCurrent(in state: FinanceState?) -> Bool {
         guard !supportingReconciliationIDs.isEmpty else { return true }
         guard let state else { return false }
@@ -207,6 +214,7 @@ struct AskThread {
         answer.providerName = "Calculated on this Mac"
         answer.supportingTransactionIDs = calculation.transactionIDs
         answer.supportingReconciliationIDs = calculation.reconciliationIDs
+        answer.historicalAliasApprovalIDs = calculation.approvalIDs
         update(focus) { $0.messages += [question, answer] }
     }
 

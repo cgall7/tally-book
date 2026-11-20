@@ -14,6 +14,8 @@ struct HistoricalSpendingSheet: View {
     @State private var endMonth = FinanceDate.month(FinanceDate.today)
     @State private var useAliases = true
     @State private var confirmingAlias = false
+    @State private var confirmingRevoke = false
+    @State private var selectedApproval: HistoricalMerchantAlias?
     @State private var approvedAlias = ""
     @State private var error: String?
 
@@ -44,6 +46,24 @@ struct HistoricalSpendingSheet: View {
                     Button("Review alias approval") { confirmingAlias = true }
                         .buttonStyle(TallyBookButtonStyle())
                         .disabled(!validScope || exactAlias.isEmpty || exactAlias.caseInsensitiveCompare(exactMerchant) == .orderedSame)
+                    if !accountApprovals.isEmpty {
+                        DisclosureGroup("Approved aliases for this account") {
+                            ForEach(accountApprovals) { approval in
+                                HStack {
+                                    VStack(alignment: .leading) {
+                                        Text("\(approval.alias) → \(approval.merchant)")
+                                        Text("\(approval.startMonth) through \(approval.endMonth)")
+                                            .font(.caption).foregroundStyle(TallyBookTheme.secondary)
+                                    }
+                                    Spacer()
+                                    Button("Revoke…") {
+                                        selectedApproval = approval
+                                        confirmingRevoke = true
+                                    }.buttonStyle(TallyBookButtonStyle())
+                                }
+                            }
+                        }
+                    }
                     if !approvedAlias.isEmpty {
                         Label("Alias approved for this account and month range", systemImage: "checkmark.circle")
                             .font(.caption).foregroundStyle(TallyBookTheme.forest)
@@ -63,10 +83,20 @@ struct HistoricalSpendingSheet: View {
         } message: {
             Text("Include transactions recorded as “\(exactAlias)” when calculating spending at “\(exactMerchant)” in \(account?.name ?? "this account") from \(startMonth) through \(endMonth).")
         }
+        .confirmationDialog("Revoke merchant alias?", isPresented: $confirmingRevoke, presenting: selectedApproval) { approval in
+            Button("Revoke alias", role: .destructive) { revoke(approval) }
+        } message: { approval in
+            Text("Remove the approval for \(approval.alias) → \(approval.merchant) in \(account?.name ?? "this account") from \(approval.startMonth) through \(approval.endMonth)? Other approvals still apply.")
+        }
         .onChange(of: accountID) { _, _ in approvedAlias = "" }
         .onChange(of: merchant) { _, _ in approvedAlias = "" }
         .onChange(of: startMonth) { _, _ in approvedAlias = "" }
         .onChange(of: endMonth) { _, _ in approvedAlias = "" }
+    }
+
+    private var accountApprovals: [HistoricalMerchantAlias] {
+        guard model.activeEnvironment?.id == environmentID else { return [] }
+        return model.currentStore?.document.historicalMerchantAliases.filter { $0.accountID == accountID } ?? []
     }
 
     private var account: Account? { model.state?.accounts.first { $0.id == accountID } }
@@ -88,9 +118,23 @@ struct HistoricalSpendingSheet: View {
         do {
             try store.approveHistoricalMerchantAlias(merchant: exactMerchant, alias: exactAlias, accountID: accountID,
                                                        startMonth: startMonth, endMonth: endMonth)
+            model.refresh()
             approvedAlias = exactAlias
             useAliases = true
             alias = ""
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func revoke(_ approval: HistoricalMerchantAlias) {
+        guard model.activeEnvironment?.id == environmentID, approval.accountID == accountID,
+              let store = model.currentStore else { return }
+        do {
+            try store.revokeHistoricalMerchantAlias(id: approval.id)
+            model.refresh()
+            approvedAlias = ""
             error = nil
         } catch {
             self.error = error.localizedDescription
