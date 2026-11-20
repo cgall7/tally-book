@@ -23,8 +23,14 @@ struct AskBar: View {
     @State private var suggestions: [String] = []
     @State private var teach: TeachDraft?
     @State private var reclassify = true
+    @State private var supportingRecord: SupportingRecord?
     @State private var inspecting: EgressRecord?
     @FocusState private var focused: Bool
+
+    private struct SupportingRecord: Identifiable {
+        let id: String
+        let environmentID: String
+    }
 
     private var messages: [AskMessage] { ask.messages(focus) }
     private var streaming: Bool { ask.isStreaming(focus) }
@@ -42,6 +48,25 @@ struct AskBar: View {
             bar
         }
         .background(TallyBookTheme.canvas)
+        .sheet(item: $supportingRecord) { record in
+            if model.activeEnvironment?.id == record.environmentID,
+               let state = model.state, let transaction = state.transactions.first(where: { $0.id == record.id }) {
+                let account = state.accounts.first { $0.id == transaction.accountID }
+                EditorFrame(title: transaction.merchant, subtitle: account?.name ?? "Ledger transaction",
+                            saveTitle: "Done", canSave: true, cancel: { supportingRecord = nil }, save: { supportingRecord = nil }) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(transaction.date)
+                        Text(tallyMoney(transaction.amount, currency: account?.currency ?? state.currency, decimals: 2))
+                        Text(FinanceEngine.categoryName(transaction.categoryID, in: state))
+                        if let batch = state.importBatches.first(where: { $0.id == transaction.importBatchID }) {
+                            Text(batch.fileName)
+                            if let row = transaction.sourceRow { Text("Source row \(row)") }
+                        }
+                        if !transaction.notes.isEmpty { Text(transaction.notes) }
+                    }.textSelection(.enabled)
+                }
+            }
+        }
         .sheet(isPresented: $setup) { AskSetupSheet(ask: ask) }
         .sheet(item: $inspecting) { EgressRecordDetail(record: $0) }
         .task(id: focus) {
@@ -319,10 +344,25 @@ struct AskBar: View {
                 }.foregroundStyle(TallyBookTheme.coral)
             }
             if !message.text.isEmpty {
-                Text(markdown(message.text)).font(.system(size: 13)).lineSpacing(4)
+                Text(message.text).font(.system(size: 13)).lineSpacing(4)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             } else if message.isStreaming && message.reasoning.isEmpty {
                 Text("Reading the ledger…").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
+            }
+            if let environmentID = message.environmentID,
+               environmentID == model.activeEnvironment?.id,
+               let state = model.state, !message.supportingTransactionIDs.isEmpty {
+                DisclosureGroup("Supporting transactions (\(message.supportingTransactionIDs.count))") {
+                    let ids = Set(message.supportingTransactionIDs)
+                    let records = state.transactions.filter { ids.contains($0.id) }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+                    ForEach(records) { transaction in
+                        let currency = state.accounts.first { $0.id == transaction.accountID }?.currency ?? state.currency
+                        Button("\(transaction.date) · \(transaction.merchant) · \(tallyMoney(transaction.amount, currency: currency, decimals: 2))") {
+                            supportingRecord = SupportingRecord(id: transaction.id, environmentID: environmentID)
+                        }.buttonStyle(TallyBookButtonStyle())
+                    }
+                    if records.count < ids.count { Text("Some supporting records are no longer in this ledger.").font(.caption) }
+                }.font(.system(size: 11))
             }
             if !message.reasoning.isEmpty { reasoning(message) }
             HStack(spacing: 10) {
@@ -397,17 +437,12 @@ struct AskBar: View {
         guard ask.isReady else { setup = true; return }
         draft = ""
         hidden = false
-        ask.ask(question, focus: focus, state: state, environmentName: model.activeEnvironment?.name ?? "this environment", context: try? model.makeAskActionContext(question: question, allowWeb: allowWeb, allowWrites: allowWrites))
+        ask.ask(question, focus: focus, state: state, environmentName: model.activeEnvironment?.name ?? "this environment", environmentID: model.activeEnvironment?.id, context: try? model.makeAskActionContext(question: question, allowWeb: allowWeb, allowWrites: allowWrites))
     }
 
     private func scroll(_ proxy: ScrollViewProxy) {
         guard let last = messages.last else { return }
         withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) }
-    }
-
-    private func markdown(_ text: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 
     private func installed(_ service: LocalAIService) -> Bool {

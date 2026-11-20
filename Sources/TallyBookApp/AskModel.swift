@@ -18,6 +18,8 @@ struct AskMessage: Identifiable, Equatable {
     var seconds: Double = 0
     var disclosure = ""
     var evidence: [String] = []
+    var supportingTransactionIDs: [String] = []
+    var environmentID: String?
     /// The egress ledger row for this answer, so the footer can show what left.
     var egressID: String?
 }
@@ -177,7 +179,7 @@ struct AskThread {
 
     // MARK: Asking
 
-    func ask(_ question: String, focus: AskFocus, state: FinanceState, environmentName: String, context: AskActionContext? = nil) {
+    func ask(_ question: String, focus: AskFocus, state: FinanceState, environmentName: String, environmentID: String? = nil, context: AskActionContext? = nil) {
         stop(focus)
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let service = readyService, let baseURL = service.baseURL else { return }
@@ -185,6 +187,7 @@ struct AskThread {
         let chosen = selectedModel
 
         var answer = AskMessage(role: .answer, isStreaming: true)
+        answer.environmentID = environmentID
         answer.providerName = service.provider.displayName
         answer.modelName = chosen
         let answerID = answer.id
@@ -241,6 +244,8 @@ struct AskThread {
                 var completed = false
                 var historicalLookupCompleted = false
                 var observedRows: [String] = []
+                var observedIDs = Set<String>()
+                var scopedAnswers: [HistoricalAskAnswer] = []
                 for _ in 0..<8 {
                     try Task.checkCancellation()
                     guard context.isValid() else { throw LocalAIError.cancelled }
@@ -259,10 +264,18 @@ struct AskThread {
                         guard historicalLookupCompleted else {
                             throw LocalAIError.invalidRequest("The AI did not search ledger history. This answer cannot establish whether transactions exist. Please ask again.")
                         }
-                        let summary = observedRows.isEmpty
+                        let wantsAverage = trimmed.range(of: #"\baverage\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+                        let summary = wantsAverage
+                            ? "Inconclusive: I couldn’t verify this monthly average. Name one exact ledger merchant after “at” and include a month or continuous month range with the year. Statement completeness is unknown."
+                            : observedRows.isEmpty
                             ? "Inconclusive: the executed queries do not establish an answer to your full question. Review their filters and coverage in Evidence. This does not establish that transactions are absent."
                             : "Observed transaction records for the executed filters:\n\n" + observedRows.joined(separator: "\n") + "\n\nThese are observed records, not proof of complete statement coverage. Review the exact query filters in Evidence; relevance to every part of your question is unverified."
-                        self.appendContent(focus, answerID, summary)
+                        let scoped = scopedAnswers.count == 1 ? scopedAnswers.first : nil
+                        self.update(focus) { thread in
+                            guard let index = thread.messages.firstIndex(where: { $0.id == answerID }) else { return }
+                            thread.messages[index].text = scoped?.text ?? summary
+                            thread.messages[index].supportingTransactionIDs = scoped?.transactionIDs ?? (wantsAverage ? [] : observedIDs.sorted())
+                        }
                         completed = true
                         break
                     }
@@ -280,6 +293,11 @@ struct AskThread {
                         if HistoricalQueries.tools.contains(where: { $0.name == call.function.name }) {
                             result = try HistoricalQueries.execute(tool: call.function.name, arguments: args, state: state)
                             historicalLookupCompleted = true
+                            if call.function.name == "get_monthly_spending",
+                               let scoped = try HistoricalAskAnswer(question: trimmed, arguments: args, result: result, state: state),
+                               !scopedAnswers.contains(scoped) {
+                                scopedAnswers.append(scoped)
+                            }
                             if call.function.name == "get_supporting_transactions",
                                let rows = result["transactions"]?.arrayValue {
                                 for row in rows {
@@ -288,6 +306,7 @@ struct AskThread {
                                           let amount = row["expense_amount"]?.stringValue,
                                           let currency = row["currency"]?.stringValue,
                                           let accountID = row["account_id"]?.stringValue else { continue }
+                                    guard let id = row["id"]?.stringValue, observedIDs.insert(id).inserted else { continue }
                                     let account = state.accounts.first(where: { $0.id == accountID })?.name ?? accountID
                                     observedRows.append("• \(date) · \(merchant) · \(currency) \(amount) · \(account)")
                                 }
@@ -344,13 +363,6 @@ struct AskThread {
         update(focus) { thread in
             guard let index = thread.messages.firstIndex(where: { $0.id == id }) else { return }
             thread.messages[index].disclosure = text
-        }
-    }
-
-    private func appendContent(_ focus: AskFocus, _ id: UUID, _ piece: String) {
-        update(focus) { thread in
-            guard let index = thread.messages.firstIndex(where: { $0.id == id }) else { return }
-            thread.messages[index].text += piece
         }
     }
 
