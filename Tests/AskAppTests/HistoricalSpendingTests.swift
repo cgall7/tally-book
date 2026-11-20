@@ -61,5 +61,11 @@ import FinanceCore
         XCTAssertEqual(ask.messages(.overview, environmentID: "fixture").count, 2)
         XCTAssertTrue(ask.messages(.overview, environmentID: "other-vault").isEmpty)
         XCTAssertTrue(ask.messages(.overview, environmentID: nil).isEmpty)
+        XCTAssertTrue(answer.statementEvidenceIsCurrent(in: state))
+        var changed = state
+        changed.reconciliations[0].isStale = true
+        XCTAssertFalse(answer.statementEvidenceIsCurrent(in: changed))
+        changed.reconciliations = []
+        XCTAssertFalse(answer.statementEvidenceIsCurrent(in: changed))
     }
 }

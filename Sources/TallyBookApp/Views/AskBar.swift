@@ -25,7 +25,7 @@ struct AskBar: View {
     @State private var historicalScope: EnvironmentInfo?
     @State private var supportingStatement: SupportingRecord?
     @State private var supportingRecord: SupportingRecord?
-    @State private var inspecting: EgressRecord?
+    @State private var inspecting: SupportingRecord?
     @FocusState private var focused: Bool
 
     private struct SupportingRecord: Identifiable {
@@ -82,7 +82,12 @@ struct AskBar: View {
             }
         }
         .sheet(isPresented: $setup) { AskSetupSheet(ask: ask) }
-        .sheet(item: $inspecting) { EgressRecordDetail(record: $0) }
+        .sheet(item: $inspecting) { selection in
+            if model.activeEnvironment?.id == selection.environmentID,
+               let record = model.egress.first(where: { $0.id == selection.id }) {
+                EgressRecordDetail(record: record)
+            }
+        }
         .task(id: focus) {
             if ask.lastChecked == nil { await ask.refresh() }
             buildSuggestions()
@@ -96,6 +101,7 @@ struct AskBar: View {
             historicalScope = nil
             supportingStatement = nil
             supportingRecord = nil
+            inspecting = nil
         }
     }
 
@@ -348,7 +354,8 @@ struct AskBar: View {
     }
 
     private func answer(_ message: AskMessage) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let evidenceIsCurrent = message.statementEvidenceIsCurrent(in: model.state)
+        return VStack(alignment: .leading, spacing: 8) {
 
             if !message.evidence.isEmpty {
                 DisclosureGroup("Evidence and history coverage (\(message.evidence.count) queries)") {
@@ -363,7 +370,10 @@ struct AskBar: View {
                     Text(error).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
                 }.foregroundStyle(TallyBookTheme.coral)
             }
-            if !message.text.isEmpty {
+            if !evidenceIsCurrent {
+                Label("Statement evidence has changed. Calculate again to refresh this answer.", systemImage: "exclamationmark.triangle")
+                    .font(.system(size: 12)).foregroundStyle(TallyBookTheme.coral)
+            } else if !message.text.isEmpty {
                 Text(message.text).font(.system(size: 13)).lineSpacing(4)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             } else if message.isStreaming && message.reasoning.isEmpty {
@@ -402,8 +412,9 @@ struct AskBar: View {
                     Button("Stop") { ask.stop(focus) }.buttonStyle(.plain)
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(TallyBookTheme.coral)
                 } else {
-                    if let id = message.egressID, let record = model.egress.first(where: { $0.id == id }) {
-                        Button { inspecting = record } label: {
+                    if let id = message.egressID, let environmentID = message.environmentID,
+                       let record = model.egress.first(where: { $0.id == id }) {
+                        Button { inspecting = SupportingRecord(id: id, environmentID: environmentID) } label: {
                             Text("Sent to \(record.provider) · \(tallyBytes(record.requestBytes)) · View")
                                 .font(.system(size: 9, weight: .medium))
                                 .foregroundStyle(TallyBookTheme.forest)
@@ -415,7 +426,7 @@ struct AskBar: View {
                     if message.seconds > 0 { Text(String(format: "%.1fs", message.seconds)).font(.system(size: 9)).foregroundStyle(TallyBookTheme.secondary) }
                     if !message.disclosure.isEmpty { Text(message.disclosure).font(.system(size: 9)).foregroundStyle(TallyBookTheme.secondary).lineLimit(1) }
                     Spacer()
-                    if !message.text.isEmpty {
+                    if evidenceIsCurrent && !message.text.isEmpty {
                         Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(message.text, forType: .string) }
                             .buttonStyle(.plain).font(.system(size: 9, weight: .semibold)).foregroundStyle(TallyBookTheme.forest)
                     }

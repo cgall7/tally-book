@@ -22,6 +22,15 @@ struct AskMessage: Identifiable, Equatable {
     var supportingReconciliationIDs: [String] = []
     var supportingTransactionIDs: [String] = []
     var environmentID: String?
+    func statementEvidenceIsCurrent(in state: FinanceState?) -> Bool {
+        guard !supportingReconciliationIDs.isEmpty else { return true }
+        guard let state else { return false }
+        let validIDs = Set(state.reconciliations.lazy.filter {
+            !$0.isStale && $0.difference == 0 && $0.statementStartDate != nil
+        }.map(\.id))
+        return validIDs.isSuperset(of: supportingReconciliationIDs)
+    }
+
     /// The egress ledger row for this answer, so the footer can show what left.
     var egressID: String?
 }
