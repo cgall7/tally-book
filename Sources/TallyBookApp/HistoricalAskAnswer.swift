@@ -4,44 +4,100 @@ import FinanceCore
 struct HistoricalAskAnswer: Equatable {
     let text: String
     let transactionIDs: [String]
+    let reconciliationIDs: [String]
+
+    static func calculate(merchant: String, start: String, end: String, account: Account,
+                          state: FinanceState, aliases: [HistoricalMerchantAlias]) throws -> Self {
+        let arguments: [String: JSONValue] = ["merchant": .string(merchant), "start_month": .string(start), "end_month": .string(end)]
+        let result = try HistoricalQueries.execute(tool: "get_monthly_spending", arguments: arguments,
+            state: state, accountID: account.id, approvedAliases: aliases)
+        var evidenceArguments = arguments
+        evidenceArguments["limit"] = .number(100)
+        let evidence = try HistoricalQueries.execute(tool: "get_supporting_transactions", arguments: evidenceArguments,
+            state: state, accountID: account.id, approvedAliases: aliases)
+        guard let answer = Self(merchant: merchant, start: start, end: end, result: result, evidence: evidence,
+                                state: state, account: account) else {
+            throw FinanceError.invalid("This scope could not be calculated.")
+        }
+        return answer
+    }
 
     init?(question: String, arguments: [String: JSONValue], result: JSONValue, state: FinanceState) throws {
         guard let merchant = arguments["merchant"]?.stringValue,
               let start = arguments["start_month"]?.stringValue,
               let end = arguments["end_month"]?.stringValue,
-              Self.matches(question: question, merchant: merchant, start: start, end: end),
-              let denominator = result["denominator"]?.intValue, denominator > 0,
-              let months = result["months"]?.arrayValue,
-              let net = result["net"]?.stringValue, let average = result["average"]?.stringValue else { return nil }
+              Self.matches(question: question, merchant: merchant, start: start, end: end) else { return nil }
 
         var evidenceArguments = arguments
         evidenceArguments["limit"] = .number(100)
         let evidence = try HistoricalQueries.execute(tool: "get_supporting_transactions", arguments: evidenceArguments, state: state)
-        guard let count = evidence["total"]?.intValue, count > 0,
+        self.init(merchant: merchant, start: start, end: end, result: result, evidence: evidence, state: state)
+    }
+
+    private init?(merchant: String, start: String, end: String, result: JSONValue, evidence: JSONValue, state: FinanceState, account: Account? = nil) {
+        guard let denominator = result["denominator"]?.intValue, denominator > 0,
+              let months = result["months"]?.arrayValue,
+              let net = result["net"]?.stringValue, let average = result["average"]?.stringValue,
+              let count = evidence["total"]?.intValue, count > 0 || account != nil,
               let rows = evidence["transactions"]?.arrayValue else { return nil }
         transactionIDs = rows.compactMap { $0["id"]?.stringValue }
+        let coveredZeroMonths = months.filter {
+            $0["statement_backed_zero"]?.boolValue == true
+                && $0["statement_reconciliation_ids"]?.arrayValue?.isEmpty == false
+        }
+        reconciliationIDs = Set(coveredZeroMonths.flatMap {
+            ($0["statement_reconciliation_ids"]?.arrayValue ?? []).compactMap(\.stringValue)
+        }).sorted()
 
-        func money(_ value: String) -> String { Money.format(Money.decimal(value), currency: state.currency) }
+        let currency = account?.currency ?? state.currency
+        func money(_ value: String) -> String { Money.format(Money.decimal(value), currency: currency) }
         let refunds = months.reduce(Decimal.zero) { $0 + Money.decimal($1["refunds"]?.stringValue ?? "") }
         let gross = Money.decimal(net) + refunds
         let breakdown = months.compactMap { month -> String? in
             guard let date = month["month"]?.stringValue, let value = month["net"]?.stringValue else { return nil }
-            if month["transaction_count"]?.intValue == 0 { return "\(date) · No matching records observed" }
+            if month["statement_backed_zero"]?.boolValue == true {
+                return "\(date) · \(money("0")) spending verified by statement coverage"
+            }
+            if month["transaction_count"]?.intValue == 0 {
+                return "\(date) · No matching records observed"
+            }
             let gross = money(month["gross"]?.stringValue ?? "0")
             let refunds = money(month["refunds"]?.stringValue ?? "0")
             return "\(date) · \(gross) gross · \(refunds) refunds · \(money(value)) net"
         }
-        let accounts = state.accounts.map(\.name).sorted().joined(separator: ", ")
+        let accounts = account?.name ?? state.accounts.map(\.name).sorted().joined(separator: ", ")
         let units = denominator == 1 ? "month" : "months"
-        var summary = [
-            "Observed monthly average for \(merchant): \(money(average))",
-            "\(start) through \(end) · \(denominator) calendar \(units)",
-            "Gross \(Money.format(gross, currency: state.currency)) · Refunds \(Money.format(refunds, currency: state.currency)) · Net \(money(net))",
-            "Accounts searched: \(accounts)",
-            "Merchant match: exact ledger descriptor, ignoring case.",
-            "Statement completeness is unknown. The denominator includes all requested months, including months without observed records."
-        ]
-        if breakdown.count <= 12 { summary.append(contentsOf: breakdown) }
+        let hasVerifiedZero = count == 0 && coveredZeroMonths.count == denominator
+        let headline: String
+        if hasVerifiedZero {
+            headline = "Statement-backed monthly average for \(merchant): \(money("0"))"
+        } else if count == 0 {
+            headline = "Monthly average unavailable for \(merchant)"
+        } else {
+            headline = "Observed monthly average for \(merchant): \(money(average))"
+        }
+        var summary = [headline, "\(start) through \(end) · \(denominator) calendar \(units)", "Accounts searched: \(accounts)"]
+        if count > 0 {
+            summary.insert("Gross \(money(Money.exactString(gross))) · Refunds \(money(Money.exactString(refunds))) · Net \(money(net))", at: 2)
+        }
+        let aliases = result["applied_aliases"]?.arrayValue ?? []
+        if aliases.isEmpty {
+            summary.append("Merchant match: exact ledger descriptor, ignoring case.")
+        } else {
+            summary.append("Merchant match: exact ledger descriptor plus approved aliases.")
+            for approval in aliases {
+                guard let alias = approval["alias"]?.stringValue,
+                      let first = approval["start_month"]?.stringValue,
+                      let last = approval["end_month"]?.stringValue else { continue }
+                summary.append("Approved alias: \(alias) · \(accounts) · \(first) through \(last)")
+            }
+        }
+        if !hasVerifiedZero {
+            summary.append(count == 0
+                ? "Statement completeness is unknown for at least one requested month."
+                : "Statement completeness is unknown. The denominator includes all requested months, including months without observed records.")
+        }
+        if breakdown.count <= 12 || !coveredZeroMonths.isEmpty { summary.append(contentsOf: breakdown) }
         if transactionIDs.count < count {
             summary.append("Showing \(transactionIDs.count) of \(count) supporting transactions.")
         }

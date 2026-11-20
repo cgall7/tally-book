@@ -7,8 +7,7 @@ import LocalAI
 /// on Transactions the brief carries the year's largest expenses and top
 /// merchants, on Accounts the balances and their dates, and so on.
 ///
-/// Read-only by construction: Tally Book sends a summary and renders text. Nothing
-/// the model writes is executed, and no request leaves the loopback interface.
+/// Historical calculations with a user-selected account run locally in this panel.
 struct AskBar: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var ask: AskModel
@@ -23,6 +22,8 @@ struct AskBar: View {
     @State private var suggestions: [String] = []
     @State private var teach: TeachDraft?
     @State private var reclassify = true
+    @State private var historicalScope: EnvironmentInfo?
+    @State private var supportingStatement: SupportingRecord?
     @State private var supportingRecord: SupportingRecord?
     @State private var inspecting: EgressRecord?
     @FocusState private var focused: Bool
@@ -41,6 +42,9 @@ struct AskBar: View {
             Toggle("Allow property web lookup for this question", isOn: $allowWeb).toggleStyle(.checkbox)
             Toggle("Allow the valuation update requested in this question", isOn: $allowWrites).toggleStyle(.checkbox)
 
+            Button("Historical spending…") { historicalScope = model.activeEnvironment }
+                .buttonStyle(TallyBookButtonStyle())
+                .disabled(model.state == nil || streaming)
             Rectangle().fill(TallyBookTheme.line).frame(height: 1)
             if showsSuggestions { suggestionsRow }
             if let teach { teachCard(teach) }
@@ -48,6 +52,16 @@ struct AskBar: View {
             bar
         }
         .background(TallyBookTheme.canvas)
+        .sheet(item: $historicalScope) { environment in
+            HistoricalSpendingSheet(environmentID: environment.id, focus: focus)
+        }
+        .sheet(item: $supportingStatement) { record in
+            if model.activeEnvironment?.id == record.environmentID,
+               let state = model.state, let comparison = state.reconciliations.first(where: { $0.id == record.id }),
+               let account = state.accounts.first(where: { $0.id == comparison.accountID }) {
+                ReconciliationHistory(account: account, reconciliationID: record.id)
+            }
+        }
         .sheet(item: $supportingRecord) { record in
             if model.activeEnvironment?.id == record.environmentID,
                let state = model.state, let transaction = state.transactions.first(where: { $0.id == record.id }) {
@@ -362,6 +376,17 @@ struct AskBar: View {
                         }.buttonStyle(TallyBookButtonStyle())
                     }
                     if records.count < ids.count { Text("Some supporting records are no longer in this ledger.").font(.caption) }
+                }.font(.system(size: 11))
+            }
+            if let environmentID = message.environmentID, environmentID == model.activeEnvironment?.id,
+               let state = model.state, !message.supportingReconciliationIDs.isEmpty {
+                DisclosureGroup("Supporting statement reconciliations") {
+                    let ids = Set(message.supportingReconciliationIDs)
+                    ForEach(state.reconciliations.filter { ids.contains($0.id) }) { comparison in
+                        Button("Statement ending \(comparison.date)") {
+                            supportingStatement = SupportingRecord(id: comparison.id, environmentID: environmentID)
+                        }.buttonStyle(TallyBookButtonStyle())
+                    }
                 }.font(.system(size: 11))
             }
             if !message.reasoning.isEmpty { reasoning(message) }

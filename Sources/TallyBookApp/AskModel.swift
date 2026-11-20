@@ -18,6 +18,8 @@ struct AskMessage: Identifiable, Equatable {
     var seconds: Double = 0
     var disclosure = ""
     var evidence: [String] = []
+    var localCalculation = false
+    var supportingReconciliationIDs: [String] = []
     var supportingTransactionIDs: [String] = []
     var environmentID: String?
     /// The egress ledger row for this answer, so the footer can show what left.
@@ -179,6 +181,19 @@ struct AskThread {
 
     // MARK: Asking
 
+    func showHistoricalCalculation(_ calculation: HistoricalAskAnswer, title: String, focus: AskFocus, environmentID: String) {
+        stop(focus)
+        var question = AskMessage(role: .question, text: title)
+        question.localCalculation = true
+        var answer = AskMessage(role: .answer, text: calculation.text)
+        answer.localCalculation = true
+        answer.environmentID = environmentID
+        answer.providerName = "Calculated on this Mac"
+        answer.supportingTransactionIDs = calculation.transactionIDs
+        answer.supportingReconciliationIDs = calculation.reconciliationIDs
+        update(focus) { $0.messages += [question, answer] }
+    }
+
     func ask(_ question: String, focus: AskFocus, state: FinanceState, environmentName: String, environmentID: String? = nil, context: AskActionContext? = nil) {
         stop(focus)
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -207,7 +222,7 @@ struct AskThread {
 
         let started = Date()
         // Prior turns come from this page's conversation only.
-        let history = messages(focus).dropLast(2).suffix(6).filter { !$0.text.isEmpty }
+        let history = messages(focus).dropLast(2).filter { !$0.localCalculation && !$0.text.isEmpty }.suffix(6)
         let priorTurns: [LocalAIMessage] = history.map {
             LocalAIMessage(role: $0.role == .question ? .user : .assistant, content: $0.text)
         }

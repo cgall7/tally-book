@@ -3,6 +3,7 @@ import FinanceCore
 
 struct ReconciliationHistory: View {
     let account:Account
+    var reconciliationID: String? = nil
     @EnvironmentObject var model:AppModel
     @Environment(\.dismiss) private var dismiss
     var body:some View{
@@ -24,7 +25,7 @@ struct ReconciliationHistory: View {
                     }.font(.system(size: 12))
                 }
             }
-            let records=model.state?.reconciliations.filter{$0.accountID==account.id}.sorted{$0.date > $1.date} ?? []
+            let records=model.state?.reconciliations.filter{$0.accountID==account.id && (reconciliationID == nil || $0.id == reconciliationID)}.sorted{$0.date > $1.date} ?? []
             if records.isEmpty{EmptyState(icon:"checkmark.seal",title:"Ready for your first comparison.",detail:"Choose Reconcile statement from this account’s menu and enter its closing balance.").frame(height:220)}
             else{ScrollView{LazyVStack(spacing:14){ForEach(records){record in
                 VStack(alignment:.leading,spacing:14){
