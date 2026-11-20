@@ -29,6 +29,32 @@ final class AffordabilityTests: XCTestCase {
         XCTAssertEqual(withoutIncome.project(purchase: 1000, purchaseDay: 2, additionalObligations: 0, buffer: 400)?.lowestCash, 0)
     }
 
+    func testReconciledCashProjectionStillDisclosesOmittedAccountsAndAnnualObligations() throws {
+        let day = "2026-11-01"
+        let checking = Account(id: "checking", name: "Checking", openingBalance: 1000)
+        let omitted = Account(id: "omitted", name: "Other cash", kind: .savings, isArchived: true)
+        let comparison = Reconciliation(accountID: checking.id, date: day, statementBalance: 1000,
+                                        ledgerBalance: 1000, statementStartDate: day)
+        // The ledger supports monthly plans. An annual premium due today is an external obligation.
+        let annualPremium: Decimal = 900
+        let state = FinanceState(accounts: [checking, omitted], reconciliations: [comparison])
+        try FinanceEngine.validate(state)
+        let coverage = FinanceEngine.accountCoverage(checking, in: state, from: day, through: day)
+        XCTAssertTrue(coverage.unverifiedPeriods.isEmpty)
+        XCTAssertEqual(coverage.balanceEvidenceDate, day)
+
+        let scenario = Affordability(state: state, day: day)
+        XCTAssertEqual(scenario.cash.map(\.account.id), [checking.id])
+        XCTAssertTrue(scenario.flows.isEmpty)
+        let estimate = try XCTUnwrap(scenario.project(purchase: 200, purchaseDay: 0, additionalObligations: 0, buffer: 100))
+        XCTAssertGreaterThan(estimate.lowestCash, estimate.floor)
+        XCTAssertTrue(estimate.scopeNotice.contains("Omitted accounts"))
+        XCTAssertTrue(estimate.scopeNotice.contains("annual"))
+        let adjusted = try XCTUnwrap(scenario.project(purchase: 200, purchaseDay: 0, additionalObligations: annualPremium, buffer: 100))
+        XCTAssertLessThan(adjusted.lowestCash, adjusted.floor)
+        XCTAssertEqual(adjusted.scopeNotice, estimate.scopeNotice)
+    }
+
     func testMissingCashOrConversionWithholdsProjection() {
         var state = FinanceState()
         XCTAssertNil(Affordability(state: state).project(purchase: 10, purchaseDay: 0, additionalObligations: 0, buffer: 0))

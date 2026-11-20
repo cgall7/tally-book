@@ -69,6 +69,10 @@ public struct Affordability {
         public let lowestDate: String
         public let endingCash: Decimal
         public let floor: Decimal
+
+        public var scopeNotice: String {
+            "This estimate uses included cash accounts and confirmed monthly cash flows. Omitted accounts and annual or other nonmonthly obligations can change the result, even when included balances reconcile. Enter any missing outflows under Extra obligations."
+        }
     }
 
     public func project(purchase: Decimal, purchaseDay: Int, additionalObligations: Decimal, buffer: Decimal) -> Projection? {

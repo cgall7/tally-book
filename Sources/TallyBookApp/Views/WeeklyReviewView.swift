@@ -143,13 +143,15 @@ struct WeeklyReviewView: View {
                 SectionHeading(title: "Can I afford this?", subtitle: "Compare a purchase against 30 days of known cash flows.")
                 Field(title: "Purchase amount (\(state.currency))") { TextField("Enter an amount", text: $purchase) }
                 Stepper(purchaseDay == 0 ? "Purchase today" : "Purchase in \(purchaseDay) days", value: $purchaseDay, in: 0...Affordability.days)
-                Field(title: "Other obligations and pending payments (\(state.currency))") { TextField("0", text: $obligations) }
+                Field(title: "Extra obligations (\(state.currency))") { TextField("0", text: $obligations) }
                 Field(title: "Additional cash buffer (\(state.currency))") { TextField("0", text: $buffer) }
                 if incompleteCash {
                     Label("Cash coverage through today is unverified. Treat the calculation as provisional.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(TallyBookTheme.ochre)
                 }
                 if let projection {
+                    Label(projection.scopeNotice, systemImage: "exclamationmark.circle")
+                        .font(.callout).foregroundStyle(TallyBookTheme.secondary)
                     Text("Projected low · \(money(projection.lowestCash, state)) on \(projection.lowestDate)")
                         .font(.title3.weight(.semibold)).monospacedDigit()
                     Text("Cash floor \(money(projection.floor, state)) · Ending cash \(money(projection.endingCash, state))")
@@ -162,7 +164,7 @@ struct WeeklyReviewView: View {
                 } else if !purchase.isEmpty || amount(obligations) == nil || amount(buffer) == nil {
                     Text("Enter nonnegative amounts with up to two decimal places.")
                 }
-                Label("The estimate uses posted cash balances and confirmed monthly cash flows. Enter debt payments, pending outflows and other missing obligations above. Extra obligations apply today, and same-day outflows are applied before inflows.", systemImage: "exclamationmark.circle")
+                Label("Enter planned debt payments and pending outflows under Extra obligations. Extra obligations apply today. Same-day outflows are applied before inflows.", systemImage: "exclamationmark.circle")
                     .font(.callout).foregroundStyle(TallyBookTheme.secondary)
                 Divider()
                 DisclosureGroup("Posted cash · \(money(estimate.cashTotal, state))") {
