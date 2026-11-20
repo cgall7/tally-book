@@ -134,6 +134,7 @@ public struct VaultDocument:Codable,Sendable {
     public var receipts:[String:MutationReceipt] = [:]
     public var attachments:[StoredAttachment] = []
     public var importMappings:[String:CSVMapping] = [:]
+    public internal(set) var historicalMerchantAliases: [HistoricalMerchantAlias] = []
     public var reviewSnoozes: [String: String] = [:]
     public var savedFilters:[SavedTransactionFilter] = []
     /// Requests Tally Book has sent off this Mac. Not financial state: no revisions, no undo.
@@ -142,7 +143,7 @@ public struct VaultDocument:Codable,Sendable {
     /// is an observation, so it must not create audit entries or undo steps.
     public var connectionSeen:[String:StatementObservation] = [:]
     public init(environmentID:String,state:FinanceState){self.environmentID=environmentID;self.state=state}
-    private enum CodingKeys: String, CodingKey { case environmentID, backupSourceDevice, backupCreatedAt, revision, state, history, grants, receipts, attachments, importMappings, savedFilters, reviewSnoozes, egress, connectionSeen }
+    private enum CodingKeys: String, CodingKey { case environmentID, backupSourceDevice, backupCreatedAt, revision, state, history, grants, receipts, attachments, importMappings, savedFilters, historicalMerchantAliases, reviewSnoozes, egress, connectionSeen }
     public init(from decoder:Decoder) throws {
         let c=try decoder.container(keyedBy:CodingKeys.self)
         environmentID=try c.decode(String.self,forKey:.environmentID)
@@ -155,6 +156,7 @@ public struct VaultDocument:Codable,Sendable {
         receipts=try c.decodeIfPresent([String:MutationReceipt].self,forKey:.receipts) ?? [:]
         attachments=try c.decodeIfPresent([StoredAttachment].self,forKey:.attachments) ?? []
         importMappings=try c.decodeIfPresent([String:CSVMapping].self,forKey:.importMappings) ?? [:]
+        historicalMerchantAliases = try c.decodeIfPresent([HistoricalMerchantAlias].self, forKey: .historicalMerchantAliases) ?? []
         reviewSnoozes = try c.decodeIfPresent([String: String].self, forKey: .reviewSnoozes) ?? [:]
         savedFilters=try c.decodeIfPresent([SavedTransactionFilter].self,forKey:.savedFilters) ?? []
         egress=try c.decodeIfPresent([EgressRecord].self,forKey:.egress) ?? []
