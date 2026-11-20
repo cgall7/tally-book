@@ -35,6 +35,16 @@ final class RuleHistoryPreviewTests: XCTestCase {
         XCTAssertTrue(store.document.state.rules.isEmpty)
     }
 
+    func testPreviewAccessEndsOnLockAndVaultSwitch() throws {
+        let state = fixture()
+        let preview = try XCTUnwrap(RuleHistoryPreview(environmentID: "fixture", phrase: rule.contains,
+                                                       categoryID: category.id, state: state))
+        XCTAssertEqual(preview.unlockedState(environmentID: "fixture", state: state), state)
+        XCTAssertNil(preview.unlockedState(environmentID: "fixture", state: nil))
+        XCTAssertNil(preview.unlockedState(environmentID: "other-vault", state: state))
+        XCTAssertNil(preview.unlockedState(environmentID: nil, state: nil))
+    }
+
     func testSettingsPreviewRejectsNewMatchAndPreservesRule() throws {
         var state = fixture()
         state.rules = [rule]

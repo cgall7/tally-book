@@ -22,6 +22,11 @@ struct RuleHistoryPreview: Identifiable {
         self.transactions = transactions
     }
 
+    func unlockedState(environmentID: String?, state: FinanceState?) -> FinanceState? {
+        guard environmentID == self.environmentID else { return nil }
+        return state
+    }
+
     static func affected(_ phrase: String, categoryID: String, state: FinanceState) -> [FinanceCore.Transaction] {
         RuleTeaching.matches(phrase: phrase, categoryID: categoryID, in: state)
             .filter { $0.categoryID != categoryID }
@@ -50,37 +55,50 @@ struct RuleHistoryPreviewSheet: View {
     let preview: RuleHistoryPreview
     var onApply: () -> Void = {}
 
+    private var unlockedState: FinanceState? {
+        preview.unlockedState(environmentID: model.activeEnvironment?.id, state: model.state)
+    }
+
     var body: some View {
+        Group {
+            if let state = unlockedState {
+                editor(state)
+            } else {
+                Color.clear.frame(width: 1, height: 1)
+            }
+        }
+        .onChange(of: unlockedState != nil, initial: true) { _, unlocked in
+            if !unlocked { dismiss() }
+        }
+    }
+
+    private func editor(_ state: FinanceState) -> some View {
         EditorFrame(title: "Review category changes",
                     subtitle: "“\(preview.phrase)” → \(preview.category.name) · \(preview.transactions.count) transactions",
                     saveTitle: preview.savesRule ? "Create rule and apply" : "Apply category changes",
-                    canSave: model.activeEnvironment?.id == preview.environmentID && model.state != nil,
                     cancel: { dismiss() }, save: apply) {
-            if model.activeEnvironment?.id == preview.environmentID, let state = model.state {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    let accounts = Dictionary(uniqueKeysWithValues: state.accounts.map { ($0.id, $0) })
-                    ForEach(preview.transactions) { transaction in
-                        let account = accounts[transaction.accountID]
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack {
-                                Text(transaction.merchant).fontWeight(.semibold)
-                                Spacer()
-                                Text(tallyMoney(transaction.signedAmount, currency: account?.currency ?? state.currency, decimals: 2))
-                                    .monospacedDigit()
-                            }
-                            Text("\(transaction.date) · \(account?.name ?? "Unknown account")")
-                            Text("\(FinanceEngine.categoryName(transaction.categoryID, in: state)) → \(preview.category.name)")
-                        }.font(.system(size: 12)).padding(.vertical, 8)
-                        Divider()
-                    }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                let accounts = Dictionary(uniqueKeysWithValues: state.accounts.map { ($0.id, $0) })
+                ForEach(preview.transactions) { transaction in
+                    let account = accounts[transaction.accountID]
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Text(transaction.merchant).fontWeight(.semibold)
+                            Spacer()
+                            Text(tallyMoney(transaction.signedAmount, currency: account?.currency ?? state.currency, decimals: 2))
+                                .monospacedDigit()
+                        }
+                        Text("\(transaction.date) · \(account?.name ?? "Unknown account")")
+                        Text("\(FinanceEngine.categoryName(transaction.categoryID, in: state)) → \(preview.category.name)")
+                    }.font(.system(size: 12)).padding(.vertical, 8)
+                    Divider()
                 }
             }
         }
-        .onChange(of: model.activeEnvironment?.id) { _, _ in dismiss() }
     }
 
     private func apply() {
-        guard model.activeEnvironment?.id == preview.environmentID, model.state != nil else { return }
+        guard unlockedState != nil else { return }
         model.mutate(label: "Applied “\(preview.phrase)” to \(preview.transactions.count) transactions") {
             try preview.apply(to: &$0)
         }
