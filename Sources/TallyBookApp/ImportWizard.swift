@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import FinanceCore
 
 struct ImportWizard:View {
+    var inboxException: InboxException? = nil
     @EnvironmentObject var model:AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var environmentID=""
@@ -32,11 +33,17 @@ struct ImportWizard:View {
                 Text("Import into").font(.system(size:12,weight:.medium))
                 Picker("Account",selection:$accountID){Text("Choose an account").tag("");ForEach(model.state?.accounts.filter{!$0.isArchived} ?? []){Text($0.name).tag($0.id)}}.labelsHidden().frame(width:260)
                 Spacer()
-                if source != nil{Button("Choose another file"){chooseFile()}.buttonStyle(TallyBookButtonStyle());if preview?.format=="CSV" || preview?.mapping != nil{Button("Column mapping"){showMapping=true}.buttonStyle(TallyBookButtonStyle())}}
+                if source != nil{if inboxException == nil { Button("Choose another file"){chooseFile()}.buttonStyle(TallyBookButtonStyle()) };if preview?.format=="CSV" || preview?.mapping != nil{Button("Column mapping"){showMapping=true}.buttonStyle(TallyBookButtonStyle())}}
             }.padding(.horizontal,28).padding(.vertical,18)
             if let localError{Label(localError,systemImage:"exclamationmark.triangle").font(.system(size:12)).foregroundStyle(TallyBookTheme.coral).padding(.horizontal,28).padding(.bottom,12)}
             if loading{VStack(spacing:16){ProgressView();Text("Reading file…").foregroundStyle(TallyBookTheme.secondary);Button("Cancel extraction"){parseTask?.cancel();loading=false}}.frame(maxWidth:.infinity,maxHeight:.infinity)}
             else if let preview{reviewContent(preview)}
+            else if let inboxException {
+                VStack(spacing: 12) {
+                    Text(inboxException.file.lastPathComponent).font(.headline)
+                    Text(accountID.isEmpty ? "Choose a destination account to review this file." : inboxException.reason)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             else{
                 VStack(spacing:16){Image(systemName:"doc.badge.arrow.up").font(.system(size:38,weight:.light)).foregroundStyle(TallyBookTheme.forest);Text("Choose a file").font(.system(size:23,weight:.semibold));Text("Drop a CSV, OFX, QFX, or PDF statement here.\nYour files stay on this Mac.").font(.system(size:13)).foregroundStyle(TallyBookTheme.secondary).multilineTextAlignment(.center);Button("Choose a file…"){chooseFile()}.buttonStyle(TallyBookButtonStyle(prominent:true)).disabled(accountID.isEmpty);if model.state?.accounts.isEmpty==true{Text("Create an account first in Accounts.").font(.system(size:12)).foregroundStyle(TallyBookTheme.coral)}}
                     .frame(maxWidth:.infinity,maxHeight:.infinity).background(TallyBookTheme.raised.opacity(0.4),in:RoundedRectangle(cornerRadius:18)).padding(28)
@@ -45,7 +52,18 @@ struct ImportWizard:View {
             Divider()
             HStack{VStack(alignment:.leading,spacing:3){Text(preview.map{"\($0.selectedRecordCount) selected · \($0.unresolvedCount) need review"} ?? "Nothing is saved until you import.").font(.system(size:11,weight:.medium));Text("Import destination stays bound to \(environmentName).").font(.system(size:10)).foregroundStyle(TallyBookTheme.secondary)};Spacer();Button("Cancel"){parseTask?.cancel();dismiss()}.buttonStyle(TallyBookButtonStyle()).keyboardShortcut(.cancelAction);Button("Import \(preview?.selectedRecordCount ?? 0) records"){commitPreview()}.buttonStyle(TallyBookButtonStyle(prominent:true)).disabled(!canCommit)}.padding(20)
         }.frame(width:900,height:640).background(TallyBookTheme.canvas).foregroundStyle(TallyBookTheme.ink)
-        .onAppear{environmentID=model.activeEnvironment?.id ?? "";environmentName=model.activeEnvironment?.name ?? "";accountID=model.state?.accounts.first(where:{!$0.isArchived})?.id ?? ""}
+        .onAppear {
+            environmentID = model.activeEnvironment?.id ?? ""
+            environmentName = model.activeEnvironment?.name ?? ""
+            if let inboxException {
+                guard inboxException.environmentID == environmentID else { dismiss(); return }
+                source = inboxException.file
+                accountID = model.state?.accounts.first { !$0.isArchived && $0.id == inboxException.accountID }?.id ?? ""
+            } else {
+                accountID = model.state?.accounts.first { !$0.isArchived }?.id ?? ""
+            }
+        }
+        .onChange(of: model.activeEnvironment?.id) { _, id in if id != environmentID { dismiss() } }
         .onChange(of:accountID){_,_ in if source != nil{parse()}}
         .onDisappear{parseTask?.cancel()}
         .sheet(item:$editingRow){row in ImportRowEditor(row:row,accounts:model.state?.accounts ?? [],categories:model.state?.categories ?? []){updated in if let i=preview?.rows.firstIndex(where:{$0.id==updated.id}){preview?.rows[i]=updated}}}
@@ -252,9 +270,11 @@ struct ImportWizard:View {
     private func chooseFile(){let panel=NSOpenPanel();panel.allowsMultipleSelection=false;panel.allowedContentTypes=[.commaSeparatedText,.tabSeparatedText,.pdf,.data];panel.message="Choose a local bank or card statement.";if panel.runModal() == .OK,let url=panel.url{source=url;parse()}}
     private func parse(useMapping:Bool=false){
         guard let source,!accountID.isEmpty,let state=model.state else{return};parseTask?.cancel();loading=true;localError=nil;preview=nil
-        let env=environmentID,account=accountID,map=useMapping ? mapping:model.savedImportMapping(accountID:accountID)
+        let env=environmentID,account=accountID,map=useMapping ? mapping : ((inboxException?.accountID == account ? inboxException?.mapping : nil) ?? model.savedImportMapping(accountID: account))
         parseTask=Task{
-            do{let job=Task.detached(priority:.userInitiated){let p=try ImportEngine.preview(url:source,accountID:account,environmentID:env,mapping:map);return ImportEngine.review(p,in:state)};let p=try await withTaskCancellationHandler(operation:{try await job.value},onCancel:{job.cancel()});guard !Task.isCancelled else{return};preview=p;if let m=p.mapping{mapping=m}}
+            do{let job=Task.detached(priority:.userInitiated){let p=try ImportEngine.preview(url:source,accountID:account,environmentID:env,mapping:map);return ImportEngine.review(p,in:state)};let p=try await withTaskCancellationHandler(operation:{try await job.value},onCancel:{job.cancel()});guard !Task.isCancelled else{return}
+                try inboxException?.validate(p)
+                preview=p;if let m=p.mapping{mapping=m}}
             catch{if !Task.isCancelled{localError=error.localizedDescription}}
             if !Task.isCancelled{loading=false}
         }

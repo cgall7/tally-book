@@ -5,12 +5,38 @@ import UniformTypeIdentifiers
 import FinanceCore
 import BankBridge
 
+struct InboxException: Identifiable {
+    let environmentID: String
+    let file: URL
+    let reason: String
+    let accountID: String?
+    let mapping: CSVMapping?
+    let fingerprint: String?
+    var id: URL { file }
+
+    static func destinations(for file: URL, in state: FinanceState) -> Set<String> {
+        let name = file.lastPathComponent
+        let profiles = state.importProfiles.filter { $0.fileName?.lowercased() == name.lowercased() }
+        let connections = state.connections.filter { Connections.matches(pattern: $0.filePattern, fileName: name) }
+        return Set(profiles.map(\.accountID) + connections.map(\.accountID))
+    }
+
+    func validate(_ preview: ImportPreview) throws {
+        guard preview.environmentID == environmentID, preview.fileHash == fingerprint,
+              preview.fileName == file.lastPathComponent else {
+            throw FinanceError.invalid("The file changed after the folder check. Check the folder again before reviewing it.")
+        }
+    }
+}
+
 @MainActor final class AppModel:ObservableObject {
     @Published var environments:[EnvironmentInfo] = []
     @Published var archivedEnvironments:[EnvironmentInfo] = []
     @Published var activeEnvironment:EnvironmentInfo? {
         didSet {
             if oldValue?.id != activeEnvironment?.id {
+                inboxExceptions = []
+                inboxSummary = nil
                 invalidateBridgeSession()
                 ask.clearAll()
             }
@@ -78,6 +104,7 @@ import BankBridge
     @Published var bridgeBusy=false
     /// The folder statements are dropped into, per environment.
     @Published var inboxPath:String?
+    @Published var inboxExceptions: [InboxException] = []
     @Published var inboxSummary:String?
     /// Conversation state for the Ask panel. Held here so switching pages does not
     /// discard an answer, and cleared whenever a vault locks.
@@ -395,7 +422,7 @@ import BankBridge
                 attachment=StoredAttachment(fileName:preview.fileName,data:data)
             }else{attachment=nil}
             try store.mutate(label:"Import "+preview.fileName,attachment:attachment,mappingKey:preview.accountID,mapping:preview.mapping){s in _=try ImportEngine.commit(preview,into:&s,environmentID:preview.environmentID)}
-            refresh();showingImport=false;notice="Import committed and saved locally."
+            inboxExceptions.removeAll { $0.environmentID == preview.environmentID && $0.file == source && $0.fingerprint == preview.fileHash };refresh();showingImport=false;notice="Import committed and saved locally."
         }catch{self.error=error.localizedDescription}
     }
 
@@ -407,16 +434,17 @@ import BankBridge
         let panel=NSOpenPanel();panel.canChooseFiles=false;panel.canChooseDirectories=true;panel.allowsMultipleSelection=false;panel.prompt="Use this folder";panel.message="Tally Book imports statements from this folder when it recognizes the file."
         guard panel.runModal() == .OK,let url=panel.url else{return}
         UserDefaults.standard.set(url.path,forKey:inboxKey(env.id))
-        inboxPath=url.path;inboxSummary=nil
+        inboxPath=url.path;inboxSummary=nil;inboxExceptions=[]
         notice="Statements in \(url.lastPathComponent) import when Tally Book recognizes the file."
     }
     func forgetInboxFolder(){
         guard let env=activeEnvironment else{return}
-        UserDefaults.standard.removeObject(forKey:inboxKey(env.id));inboxPath=nil;inboxSummary=nil
+        UserDefaults.standard.removeObject(forKey:inboxKey(env.id));inboxPath=nil;inboxSummary=nil;inboxExceptions=[]
     }
     /// Imports every statement in the folder that Tally Book already knows how to read. A file
     /// needing a decision is left for the import wizard; a file already recorded is skipped.
     func checkInbox(){
+        inboxExceptions=[]
         error=nil
         guard let store=currentStore,let env=activeEnvironment,let path=inboxPath else{return}
         let folder=URL(fileURLWithPath:path,isDirectory:true)
@@ -428,25 +456,42 @@ import BankBridge
             // The file's own saved layout wins. Failing that, a layout remembered
             // for the account this connection points at, so next month's
             // differently-named statement still imports without a wizard visit.
-            guard let profile=ImportProfile.matches(file,in:store.document.state) ?? connection.flatMap({recipeProfile(for:$0,file:file,state:store.document.state)}) else {
-                if let connection { noteSeen(.unrecognized,connection:connection,file:file,store:store,failures:&failures) }
-                unrecognized+=1;continue
+            let state = store.document.state
+            let destinations = InboxException.destinations(for: file, in: state)
+            let destination = destinations.count == 1 ? destinations.first : nil
+            let profile = ImportProfile.matches(file, in: state) ?? connection.flatMap { recipeProfile(for: $0, file: file, state: state) }
+            var fingerprint: String?
+            func recordException(_ reason: String) {
+                inboxExceptions.append(InboxException(environmentID: env.id, file: file, reason: reason,
+                    accountID: destination, mapping: profile?.mapping, fingerprint: fingerprint))
             }
             do{
+                let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
+                guard values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+                guard (values.fileSize ?? 0) <= ImportEngine.maximumBytes else { throw ImportError.fileTooLarge }
                 let data=try Data(contentsOf:file)
                 guard data.count<=ImportEngine.maximumBytes else{throw ImportError.fileTooLarge}
                 let hash=ImportEngine.fingerprint(data)
-                if store.document.state.importBatches.contains(where:{$0.fileHash==hash && $0.accountID==profile.accountID}){unchanged+=1;continue}
+                fingerprint = hash
+                if let destination, state.importBatches.contains(where: { $0.fileHash == hash && $0.accountID == destination }) { unchanged += 1; continue }
+                guard let profile, destination == profile.accountID, state.accounts.contains(where: { $0.id == destination && !$0.isArchived }) else {
+                    if let connection { noteSeen(.unrecognized,connection:connection,file:file,store:store,failures:&failures) }
+                    recordException(destinations.count > 1 ? "Multiple destinations match this file." : "Choose a destination or review the statement layout.")
+                    unrecognized += 1
+                    continue
+                }
                 let parsed=try ImportEngine.preview(url:file,accountID:profile.accountID,environmentID:env.id,mapping:profile.mapping)
+                guard parsed.fileHash == hash else { throw FinanceError.invalid("File changed during scan. Check the folder again.") }
                 let staged=ImportEngine.review(parsed,in:store.document.state)
                 guard staged.canCommit,staged.selectedRecordCount>0 else{
                     if let connection { noteSeen(.waiting,connection:connection,file:file,store:store,failures:&failures) }
+                    recordException(staged.unresolvedCount > 0 ? "\(staged.unresolvedCount) rows need review." : "Review the selected records before importing.")
                     needsReview+=1;continue
                 }
                 try store.mutate(label:"Import "+parsed.fileName,attachment:StoredAttachment(fileName:parsed.fileName,data:data),mappingKey:profile.accountID,mapping:parsed.mapping){s in _=try ImportEngine.commit(staged,into:&s,environmentID:env.id)}
                 if let connection { noteSeen(.imported,connection:connection,file:file,store:store,failures:&failures) }
                 imported+=1
-            }catch{failures.append("\(file.lastPathComponent): \(error.localizedDescription)")}
+            }catch{recordException(error.localizedDescription);failures.append("\(file.lastPathComponent): \(error.localizedDescription)")}
         }
         refresh()
         var parts:[String]=[]

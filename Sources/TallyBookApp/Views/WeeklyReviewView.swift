@@ -11,11 +11,13 @@ struct WeeklyReviewView: View {
 
     private enum Evidence: Identifiable {
         case transaction(FinanceCore.Transaction), account(Account), recurring(RecurringItem), patterns
+        case statement(InboxException)
         var id: String {
             switch self {
             case .transaction(let item): "transaction-" + item.id
             case .account(let item): "account-" + item.id
             case .recurring(let item): "recurring-" + item.id
+            case .statement(let item): item.file.path
             case .patterns: "patterns"
             }
         }
@@ -42,6 +44,7 @@ struct WeeklyReviewView: View {
                 case .transaction(let transaction): TransactionEditor(transaction: transaction)
                 case .account(let account): ReconciliationHistory(account: account)
                 case .recurring(let plan): RecurringEditor(item: plan)
+                case .statement(let item): ImportWizard(inboxException: item)
                 case .patterns: RecurringSuggestionsView()
                 }
             }
@@ -87,9 +90,20 @@ struct WeeklyReviewView: View {
                     let status = Connections.status(connection, state: state, observation: model.connectionSeen[connection.id])
                     if status.state != .current {
                         let name = state.accounts.first { $0.id == connection.accountID }?.name ?? "Account"
-                        Button("\(name) · \(statementDetail(status))") { model.showingImport = true }
-                            .buttonStyle(TallyBookButtonStyle())
+                        Text("\(name) · \(statementDetail(status))").font(.caption)
                     }
+                }
+                ForEach(model.inboxExceptions) { item in
+                    VStack(alignment: .leading) {
+                        Text(item.file.lastPathComponent).font(.headline)
+                        Text(item.reason)
+                        Text(state.accounts.first { $0.id == item.accountID && !$0.isArchived }?.name ?? "Choose destination during review")
+                        if item.fingerprint != nil {
+                            Button("Review file") { evidence = .statement(item) }
+                        } else {
+                            Text("Check the folder again after correcting the file.")
+                        }
+                    }.font(.caption)
                 }
                 ForEach(accounts) { account in
                     let coverage = FinanceEngine.accountCoverage(account, in: state, from: max(account.openingDate, start), through: today)
