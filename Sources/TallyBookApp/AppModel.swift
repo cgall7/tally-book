@@ -9,7 +9,12 @@ import BankBridge
     @Published var environments:[EnvironmentInfo] = []
     @Published var archivedEnvironments:[EnvironmentInfo] = []
     @Published var activeEnvironment:EnvironmentInfo? {
-        didSet { if oldValue?.id != activeEnvironment?.id { invalidateBridgeSession() } }
+        didSet {
+            if oldValue?.id != activeEnvironment?.id {
+                invalidateBridgeSession()
+                ask.clearAll()
+            }
+        }
     }
     func makeAskActionContext(question:String, allowWeb:Bool, allowWrites:Bool) throws -> AskActionContext {
         guard let store=currentStore else { throw VaultError.message("ENVIRONMENT_LOCKED") }

@@ -104,6 +104,10 @@ struct AskThread {
 
     func messages(_ focus: AskFocus) -> [AskMessage] { threads[focus]?.messages ?? [] }
 
+    func messages(_ focus: AskFocus, environmentID: String?) -> [AskMessage] {
+        messages(focus).filter { $0.environmentID == environmentID }
+    }
+
     func isStreaming(_ focus: AskFocus) -> Bool { threads[focus]?.streaming ?? false }
 
     /// True when any page is mid-answer, for a quiet global indicator.
@@ -185,6 +189,7 @@ struct AskThread {
         stop(focus)
         var question = AskMessage(role: .question, text: title)
         question.localCalculation = true
+        question.environmentID = environmentID
         var answer = AskMessage(role: .answer, text: calculation.text)
         answer.localCalculation = true
         answer.environmentID = environmentID
@@ -207,7 +212,7 @@ struct AskThread {
         answer.modelName = chosen
         let answerID = answer.id
         update(focus) { thread in
-            thread.messages.append(AskMessage(role: .question, text: trimmed))
+            thread.messages.append(AskMessage(role: .question, text: trimmed, environmentID: environmentID))
             thread.messages.append(answer)
             thread.streaming = true
         }
@@ -222,7 +227,7 @@ struct AskThread {
 
         let started = Date()
         // Prior turns come from this page's conversation only.
-        let history = messages(focus).dropLast(2).filter { !$0.localCalculation && !$0.text.isEmpty }.suffix(6)
+        let history = messages(focus, environmentID: environmentID).dropLast(2).filter { !$0.localCalculation && !$0.text.isEmpty }.suffix(6)
         let priorTurns: [LocalAIMessage] = history.map {
             LocalAIMessage(role: $0.role == .question ? .user : .assistant, content: $0.text)
         }
@@ -389,6 +394,7 @@ struct AskThread {
     }
 
     private func finish(_ focus: AskFocus, _ id: UUID, error: String?, seconds: Double = 0, stopped: Bool = false) {
+        guard threads[focus]?.messages.contains(where: { $0.id == id }) == true else { return }
         update(focus) { thread in
             guard let index = thread.messages.firstIndex(where: { $0.id == id }) else { return }
             thread.messages[index].isStreaming = false

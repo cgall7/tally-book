@@ -33,7 +33,7 @@ struct AskBar: View {
         let environmentID: String
     }
 
-    private var messages: [AskMessage] { ask.messages(focus) }
+    private var messages: [AskMessage] { ask.messages(focus, environmentID: model.activeEnvironment?.id) }
     private var streaming: Bool { ask.isStreaming(focus) }
     private var showsPanel: Bool { !messages.isEmpty && !hidden }
 
@@ -90,7 +90,13 @@ struct AskBar: View {
         .onChange(of: focused) { _, isFocused in if isFocused { buildSuggestions() } }
         .onChange(of: focus) { _, _ in buildSuggestions(); draft = ""; hidden = false }
         .onChange(of: messages.count) { _, _ in hidden = false }
-        .onChange(of: model.activeEnvironment?.id) { _, _ in draft = ""; hidden = false }
+        .onChange(of: model.activeEnvironment?.id) { _, _ in
+            draft = ""
+            hidden = false
+            historicalScope = nil
+            supportingStatement = nil
+            supportingRecord = nil
+        }
     }
 
     /// Three questions this page can actually answer, shown the moment the field

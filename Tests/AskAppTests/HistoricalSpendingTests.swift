@@ -58,5 +58,8 @@ import FinanceCore
         XCTAssertTrue(answer.localCalculation)
         XCTAssertEqual(answer.environmentID, "fixture")
         XCTAssertEqual(answer.supportingReconciliationIDs, ["september"])
+        XCTAssertEqual(ask.messages(.overview, environmentID: "fixture").count, 2)
+        XCTAssertTrue(ask.messages(.overview, environmentID: "other-vault").isEmpty)
+        XCTAssertTrue(ask.messages(.overview, environmentID: nil).isEmpty)
     }
 }
