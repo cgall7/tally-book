@@ -266,6 +266,8 @@ struct WeeklyReviewView: View {
                     if projection.lowestCash < projection.floor {
                         Text("\(money(projection.floor - projection.lowestCash, state)) below the cash floor")
                             .foregroundStyle(TallyBookTheme.coral)
+                    } else if projection.lowestCash == projection.floor {
+                        Text("At the cash floor")
                     } else {
                         Text("\(money(projection.lowestCash - projection.floor, state)) above the cash floor")
                     }
