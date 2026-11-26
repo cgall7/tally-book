@@ -33,11 +33,13 @@ struct WeeklyReviewView: View {
         if let state = model.state {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    Text("Weekly review").font(.system(size: 29, weight: .semibold, design: .serif))
-                        .accessibilityAddTraits(.isHeader)
+                    ViewThatFits(in: .horizontal) {
+                        HStack { reviewTitle; Spacer(); importButton }
+                        VStack(alignment: .leading, spacing: 12) { reviewTitle; importButton }
+                    }
                     inbox(state)
                     scenario(state)
-                }.padding(32).frame(maxWidth: 1050)
+                }.frame(maxWidth: 680).padding(24)
             }.frame(maxWidth: .infinity)
             .sheet(item: $evidence) { item in
                 switch item {
@@ -49,6 +51,34 @@ struct WeeklyReviewView: View {
                 }
             }
         }
+    }
+
+    private var reviewTitle: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(weekRange).font(.subheadline.weight(.medium)).foregroundStyle(TallyBookTheme.forest)
+            Text("Weekly review").font(.system(size: 34, weight: .medium, design: .serif))
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private var importButton: some View {
+        Button { model.showingImport = true } label: { Label("Import statement", systemImage: "tray.and.arrow.down") }
+            .buttonStyle(TallyBookButtonStyle())
+    }
+
+    private func dateRange(_ first: String, _ last: String) -> String {
+        guard let from = FinanceDate.date(first), let to = FinanceDate.date(last) else { return first + " – " + last }
+        let formatter = DateIntervalFormatter()
+        formatter.timeZone = FinanceDate.calendar.timeZone
+        formatter.dateTemplate = "MMMd"
+        return formatter.string(from: from, to: to)
+    }
+
+    private var weekRange: String {
+        let today = FinanceDate.today
+        guard let end = FinanceDate.date(today),
+              let start = FinanceDate.calendar.date(byAdding: .day, value: -6, to: end) else { return today }
+        return dateRange(FinanceDate.string(start), today)
     }
 
     private func inbox(_ state: FinanceState) -> some View {
@@ -78,13 +108,44 @@ struct WeeklyReviewView: View {
         let hidden = charges.filter { (snoozes[$0.id] ?? "") > today }
         let visible = charges.filter { (snoozes[$0.id] ?? "") <= today }
         let environmentID = model.activeEnvironment?.id
+        let checks = accounts.compactMap { account -> (account: Account, coverage: AccountCoverage)? in
+            let coverage = FinanceEngine.accountCoverage(account, in: state, from: max(account.openingDate, start), through: today)
+            guard !coverage.unverifiedPeriods.isEmpty || (coverage.balanceEvidenceDate ?? "") < start else { return nil }
+            return (account, coverage)
+        }
+        let quiet = checks.isEmpty && model.inboxExceptions.isEmpty && review.isEmpty && visible.isEmpty
+            && state.recurring.allSatisfy(\.isConfirmed) && state.connections.allSatisfy {
+                Connections.status($0, state: state, observation: model.connectionSeen[$0.id]).state == .current
+            }
         return TallyBookCard {
             VStack(alignment: .leading, spacing: 14) {
-                SectionHeading(title: "Review inbox", subtitle: "Imports from the last seven days and items that need a decision")
-                Text("\(imports.count) statements imported in the last seven days")
-                    .font(.subheadline)
-                ForEach(imports.prefix(5)) { batch in
-                    Text(batch.fileName).font(.caption).foregroundStyle(TallyBookTheme.secondary)
+                if !checks.isEmpty {
+                    Text(checks.count == 1 ? "1 account to review" : "\(checks.count) accounts to review")
+                        .font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    ForEach(checks, id: \.account.id) { item in
+                        Divider()
+                        Button { evidence = .account(item.account) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "building.columns").foregroundStyle(TallyBookTheme.ochre)
+                                    .frame(width: 36, height: 36).background(TallyBookTheme.raised, in: Circle())
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.account.name).font(.headline).foregroundStyle(TallyBookTheme.ink)
+                                    if (item.coverage.balanceEvidenceDate ?? "") < start {
+                                        Text(item.coverage.balanceEvidenceDate.map { "Balance last verified " + $0 } ?? "Last verification date unknown")
+                                    }
+                                    ForEach(item.coverage.unverifiedPeriods, id: \.start) { gap in
+                                        Text("Statement coverage missing · \(dateRange(gap.start, gap.end))")
+                                    }
+                                }.font(.subheadline).foregroundStyle(TallyBookTheme.secondary)
+                                Spacer()
+                                Image(systemName: "chevron.right").foregroundStyle(TallyBookTheme.forest)
+                            }.padding(.vertical, 5).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityHint("Opens statement comparisons")
+                    }
+                } else {
+                    Label(quiet ? "Nothing needs review this week" : "Needs your attention",
+                          systemImage: quiet ? "checkmark.circle" : "tray")
+                        .font(.title2.weight(.medium)).foregroundStyle(TallyBookTheme.forest)
                 }
                 ForEach(state.connections) { connection in
                     let status = Connections.status(connection, state: state, observation: model.connectionSeen[connection.id])
@@ -105,29 +166,11 @@ struct WeeklyReviewView: View {
                         }
                     }.font(.caption)
                 }
-                ForEach(accounts) { account in
-                    let coverage = FinanceEngine.accountCoverage(account, in: state, from: max(account.openingDate, start), through: today)
-                    if !coverage.unverifiedPeriods.isEmpty || (coverage.balanceEvidenceDate ?? "") < start {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Button("\(account.name) · Check balance evidence") { evidence = .account(account) }
-                                .buttonStyle(TallyBookButtonStyle())
-                            Text("Last verified balance \(coverage.balanceEvidenceDate ?? "unknown")").font(.caption)
-                            ForEach(coverage.unverifiedPeriods, id: \.start) { gap in
-                                Text("Unverified \(gap.start) through \(gap.end)").font(.caption)
-                            }
-                        }
+                if !review.isEmpty {
+                    DisclosureGroup("\(review.count) uncategorized expenses or pending transfers") {
+                        transactionRows(review, state: state)
                     }
                 }
-                HStack {
-                    Button("Import statement") { model.showingImport = true }
-                    if model.inboxPath != nil { Button("Check statement folder") { model.checkInbox() } }
-                }.buttonStyle(TallyBookButtonStyle())
-                if model.inboxPath != nil, let summary = model.inboxSummary { Text(summary).font(.caption) }
-                Divider()
-                DisclosureGroup("\(review.count) uncategorized expenses or pending transfers") {
-                    transactionRows(review, state: state)
-                }.disabled(review.isEmpty)
-                Divider()
                 ForEach(state.recurring.filter { !$0.isConfirmed }) { plan in
                     Button("Review \(plan.name)") { evidence = .recurring(plan) }
                         .buttonStyle(TallyBookButtonStyle())
@@ -158,10 +201,26 @@ struct WeeklyReviewView: View {
                         }
                     }
                 }
-                Button("Find recurring patterns") { evidence = .patterns }
-                    .buttonStyle(TallyBookButtonStyle())
+                Divider()
+                if imports.isEmpty {
+                    Text("No statements imported this week").foregroundStyle(TallyBookTheme.secondary)
+                } else {
+                    DisclosureGroup("Recent statement imports (\(imports.count))") {
+                        ForEach(imports) { batch in Text(batch.fileName) }
+                    }
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 18) { secondaryActions }
+                    VStack(alignment: .leading, spacing: 10) { secondaryActions }
+                }.buttonStyle(.link)
+                if model.inboxPath != nil, let summary = model.inboxSummary { Text(summary).font(.caption) }
             }
         }
+    }
+
+    @ViewBuilder private var secondaryActions: some View {
+        Button("Find recurring patterns") { evidence = .patterns }
+        if model.inboxPath != nil { Button("Check statement folder") { model.checkInbox() } }
     }
 
     private func scenario(_ state: FinanceState) -> some View {
@@ -178,32 +237,47 @@ struct WeeklyReviewView: View {
         return TallyBookCard {
             VStack(alignment: .leading, spacing: 14) {
                 SectionHeading(title: "Can I afford this?", subtitle: "Compare a purchase against 30 days of known cash flows.")
-                Field(title: "Purchase amount (\(state.currency))") { TextField("Enter an amount", text: $purchase) }
-                Stepper(purchaseDay == 0 ? "Purchase today" : "Purchase in \(purchaseDay) days", value: $purchaseDay, in: 0...Affordability.days)
-                Field(title: "Extra obligations (\(state.currency))") { TextField("0", text: $obligations) }
-                Field(title: "Additional cash buffer (\(state.currency))") { TextField("0", text: $buffer) }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .bottom, spacing: 24) { purchaseFields(state) }
+                    VStack(alignment: .leading, spacing: 10) { purchaseFields(state) }
+                }
+                DisclosureGroup {
+                    Field(title: "Extra obligations today (\(state.currency))") { TextField("0", text: $obligations) }
+                    Field(title: "Additional cash buffer (\(state.currency))") { TextField("0", text: $buffer) }
+                    Label("Enter planned debt payments and pending outflows under Extra obligations. Extra obligations apply today. Same-day outflows are applied before inflows.", systemImage: "exclamationmark.circle")
+                    .font(.callout).foregroundStyle(TallyBookTheme.secondary)
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text("Adjust assumptions")
+                        if amount(obligations) != 0 || amount(buffer) != 0 {
+                            Text("Extra obligations today \(money(amount(obligations), state)) · Buffer \(money(amount(buffer), state))")
+                                .font(.caption).foregroundStyle(TallyBookTheme.secondary)
+                        }
+                    }
+                }
                 if incompleteCash {
                     Label("Cash coverage through today is unverified. Treat the calculation as provisional.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(TallyBookTheme.ochre)
                 }
                 if let projection {
-                    Label(projection.scopeNotice, systemImage: "exclamationmark.circle")
-                        .font(.callout).foregroundStyle(TallyBookTheme.secondary)
                     Text("Projected low · \(money(projection.lowestCash, state)) on \(projection.lowestDate)")
                         .font(.title3.weight(.semibold)).monospacedDigit()
                     Text("Cash floor \(money(projection.floor, state)) · Ending cash \(money(projection.endingCash, state))")
                     if projection.lowestCash < projection.floor {
                         Text("\(money(projection.floor - projection.lowestCash, state)) below the cash floor")
                             .foregroundStyle(TallyBookTheme.coral)
+                    } else {
+                        Text("\(money(projection.lowestCash - projection.floor, state)) above the cash floor")
                     }
+                    Label(projection.scopeNotice, systemImage: "exclamationmark.circle")
+                        .font(.callout).foregroundStyle(TallyBookTheme.secondary)
                 } else if estimate.cashTotal == nil || estimate.billsTotal == nil || estimate.incomeTotal == nil || estimate.reserved == nil {
                     Text(estimate.cash.isEmpty ? "Add a ledger-based cash, checking, or savings account to estimate." : "Add missing exchange rates to estimate.")
                 } else if !purchase.isEmpty || amount(obligations) == nil || amount(buffer) == nil {
                     Text("Enter nonnegative amounts with up to two decimal places.")
                 }
-                Label("Enter planned debt payments and pending outflows under Extra obligations. Extra obligations apply today. Same-day outflows are applied before inflows.", systemImage: "exclamationmark.circle")
-                    .font(.callout).foregroundStyle(TallyBookTheme.secondary)
                 Divider()
+                DisclosureGroup("Calculation details") {
                 DisclosureGroup("Posted cash · \(money(estimate.cashTotal, state))") {
                     ForEach(estimate.cash, id: \.account.id) { cash in
                         Button { evidence = .account(cash.account) } label: {
@@ -228,6 +302,23 @@ struct WeeklyReviewView: View {
                         transactionRows(estimate.pending, state: state)
                     }
                 }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func purchaseFields(_ state: FinanceState) -> some View {
+        Field(title: "Purchase amount (\(state.currency))") { TextField("Enter an amount", text: $purchase) }
+            .frame(minWidth: 125)
+        if let today = FinanceDate.date(FinanceDate.today),
+           let end = FinanceDate.calendar.date(byAdding: .day, value: Affordability.days, to: today) {
+            let selection = Binding<Date>(
+                get: { FinanceDate.calendar.date(byAdding: .day, value: purchaseDay, to: today) ?? today },
+                set: { purchaseDay = FinanceDate.calendar.dateComponents([.day], from: today, to: $0).day ?? 0 }
+            )
+            Field(title: "Purchase date") {
+                DatePicker("Purchase date", selection: selection, in: today...end, displayedComponents: .date)
+                    .labelsHidden().environment(\.timeZone, FinanceDate.calendar.timeZone)
             }
         }
     }
