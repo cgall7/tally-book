@@ -1,9 +1,6 @@
 import SwiftUI
 import FinanceCore
 
-/// One page for the balances a statement cannot supply. Each account that carries a dated
-/// valuation gets a row prefilled with what Tally Book currently shows, so updating is editing
-/// what changed and leaving the rest alone. Everything saves in one change.
 struct BalanceUpdate: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
@@ -20,13 +17,17 @@ struct BalanceUpdate: View {
         var stored: Decimal?
         var storedDate: String?
         var text: String
-        var sameAsLastTime: Bool
-        var value: Decimal? { tallyDecimal(text) }
-        var changed: Bool { !sameAsLastTime && value != stored }
+        var currency: String
+        var revision: Int
+        var value: Decimal? {
+            guard let amount = tallyDecimal(text) else { return nil }
+            return kind.isLiability ? -amount : amount
+        }
+        var hasInput: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     private var canSave: Bool {
-        !entries.isEmpty && entries.allSatisfy { $0.sameAsLastTime || $0.value != nil } && (entries.contains { $0.changed } || entries.contains { !$0.sameAsLastTime && $0.stored == nil })
+        entries.contains(where: \.hasInput) && entries.allSatisfy { !$0.hasInput || $0.value != nil }
     }
 
     var body: some View {
@@ -35,27 +36,27 @@ struct BalanceUpdate: View {
                 VStack(alignment: .leading, spacing: 7) {
                     Eyebrow(text: "Net worth")
                     Text("Update balances").font(.system(size: 27, weight: .semibold))
-                    Text("Accounts with a dated value. Type the new balance; unchanged rows stay as they are.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
+                    Text("Enter a balance for each account you want to update on this date. Leave the others blank.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
                 }
                 Spacer()
-                Button { dismiss() } label: { Image(systemName: "xmark").padding(8) }.buttonStyle(.plain)
+                Button { dismiss() } label: { Image(systemName: "xmark").padding(8) }.buttonStyle(.plain).accessibilityLabel("Close")
             }.padding(28)
             Divider()
             HStack(spacing: 14) {
                 Text("Value date").font(.system(size: 12, weight: .medium))
                 DatePicker("", selection: $date, displayedComponents: .date).labelsHidden()
                 Spacer()
-                Text("\(entries.filter(\.changed).count) changed · \(entries.count) accounts").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
+                Text("\(entries.filter { $0.value != nil }.count) to save").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
             }.padding(.horizontal, 28).padding(.vertical, 16)
             if entries.isEmpty {
                 VStack(spacing: 8) {
                     Text("No account uses a dated value").font(.system(size: 15, weight: .semibold))
-                    Text("Balances update from imports and posted transactions. Set an account to “Dated value” in Accounts to update it here each month.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+                    Text("Balances update from imports and posted transactions. Set an account to “Dated manual valuation” in Accounts to update it here each month.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        HStack { Text("ACCOUNT").frame(maxWidth: .infinity, alignment: .leading); Text("CURRENT").frame(width: 130, alignment: .trailing); Text("NEW BALANCE").frame(width: 160, alignment: .trailing); Text("SAME AS LAST").frame(width: 120, alignment: .trailing) }
+                        HStack(spacing: 14) { Text("ACCOUNT").frame(maxWidth: .infinity, alignment: .leading); Text("CURRENT").frame(width: 130, alignment: .trailing); Text("NEW BALANCE").frame(width: 160, alignment: .trailing) }
                             .font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(TallyBookTheme.secondary).padding(.horizontal, 28).padding(.bottom, 8)
                         ForEach($entries) { $entry in
                             HStack(spacing: 14) {
@@ -64,18 +65,20 @@ struct BalanceUpdate: View {
                                     Text(entry.institution.isEmpty ? entry.kind.displayName : "\(entry.institution) · \(entry.kind.displayName)").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                 VStack(alignment: .trailing, spacing: 3) {
-                                    Text(entry.stored.map { tallyMoney(abs($0), currency: model.state?.currency ?? "USD", decimals: 2) } ?? "Not set").font(.system(size: 12)).monospacedDigit()
+                                    Text(entry.stored.map { tallyMoney($0, currency: entry.currency, decimals: 2) } ?? "Not set").font(.system(size: 12)).monospacedDigit()
                                     if let stored = entry.storedDate { Text(stored).font(.system(size: 9)).foregroundStyle(TallyBookTheme.secondary) }
                                 }.frame(width: 130, alignment: .trailing)
-                                TextField("0.00", text: $entry.text)
+                                TextField(entry.kind.isLiability ? "Owed (\(entry.currency))" : entry.currency, text: $entry.text)
+                                    .accessibilityLabel("\(entry.kind.isLiability ? "Amount owed" : "New balance") for \(entry.name), \(entry.currency)")
                                     .textFieldStyle(.roundedBorder)
                                     .multilineTextAlignment(.trailing)
                                     .monospacedDigit()
                                     .focused($focused, equals: entry.id)
                                     .frame(width: 160)
-                                    .disabled(entry.sameAsLastTime)
-                                Toggle("Same as last time", isOn: $entry.sameAsLastTime).labelsHidden().toggleStyle(.checkbox).frame(width: 120, alignment: .trailing)
-                            }.padding(.vertical, 10).padding(.horizontal, 28).background(entry.changed ? TallyBookTheme.mint.opacity(0.25) : .clear)
+                            }.padding(.vertical, 10).padding(.horizontal, 28).background(entry.value != nil ? TallyBookTheme.mint.opacity(0.25) : .clear)
+                            if entry.hasInput && entry.value == nil {
+                                Text("Enter a valid amount for \(entry.name).").font(.caption).foregroundStyle(TallyBookTheme.coral)
+                            }
                             Divider().overlay(TallyBookTheme.line)
                         }
                     }
@@ -84,15 +87,18 @@ struct BalanceUpdate: View {
             Divider()
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("One change: every updated balance is saved together.").font(.system(size: 11, weight: .medium))
-                    Text("A dated value replaces the account’s net worth contribution from this date. History before it stays as recorded.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
+                    if entries.contains(where: { $0.kind.isLiability }) {
+                        Text("For debt, enter the amount owed. Use a minus sign for overpaid credit.")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    Text("Each amount you enter becomes a dated valuation for that account.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
                 }
                 Spacer()
                 Button("Cancel") { dismiss() }.buttonStyle(TallyBookButtonStyle()).keyboardShortcut(.cancelAction)
                 Button("Save balances") { save() }.buttonStyle(TallyBookButtonStyle(prominent: true)).disabled(!canSave).keyboardShortcut(.defaultAction)
             }.padding(20)
         }
-        .frame(width: 760, height: 560)
+        .frame(width: 760, height: min(560, 300 + CGFloat(max(1, entries.count)) * 55))
         .background(TallyBookTheme.canvas)
         .foregroundStyle(TallyBookTheme.ink)
         .onAppear(perform: load)
@@ -100,12 +106,17 @@ struct BalanceUpdate: View {
 
     private func load() {
         environmentID = model.activeEnvironment?.id ?? ""
-        let accounts = (model.state?.accounts ?? []).filter { !$0.isArchived && $0.valuationMode == .manual }
+        guard let state = model.state else { return }
+        let today = tallyToday()
+        let accounts = state.accounts.filter { !$0.isArchived && $0.valuationMode == .manual }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         entries = accounts.map { account in
-            Entry(id: account.id, name: account.name, institution: account.institution, kind: account.kind,
-                  stored: account.manualValue, storedDate: account.valuationDate,
-                  text: account.manualValue.map { Money.exactString(abs($0)) } ?? "", sameAsLastTime: false)
+            let valuation = FinanceEngine.latestValuation(account, in: state, asOf: today)
+            let hasOpening = account.openingDate <= today && account.openingBalance != 0
+            return Entry(id: account.id, name: account.name, institution: account.institution, kind: account.kind,
+                  stored: valuation?.value ?? (hasOpening ? account.openingBalance : nil),
+                  storedDate: valuation?.date ?? (hasOpening ? account.openingDate : nil),
+                  text: "", currency: account.currency, revision: account.revision)
         }
     }
 
@@ -115,25 +126,22 @@ struct BalanceUpdate: View {
             return
         }
         let stamp = tallyISODate(date)
-        let updated = entries.filter { !$0.sameAsLastTime }.compactMap { entry -> (Entry, Decimal)? in
+        guard canSave else { return }
+        let updated = entries.compactMap { entry -> (Entry, Decimal)? in
             guard let value = entry.value else { return nil }
             return (entry, value)
         }
-        guard !updated.isEmpty else { dismiss(); return }
-        let known = Set(store.document.state.accounts.map(\.id))
         do {
             try store.mutate(label: "Updated \(updated.count) \(updated.count == 1 ? "balance" : "balances")") { state in
                 for (entry, typed) in updated {
-                    guard let index = state.accounts.firstIndex(where: { $0.id == entry.id }), known.contains(entry.id) else {
-                        throw FinanceError.invalid("\(entry.name) no longer exists.")
+                    guard let index = state.accounts.firstIndex(where: { $0.id == entry.id }), state.accounts[index].revision == entry.revision else {
+                        throw FinanceError.invalid("\(entry.name) changed. Reopen Update balances to review it.")
                     }
-                    // Liabilities are stored as negative amounts; the form asks for the balance owed.
-                    let signed = state.accounts[index].kind.isLiability ? -abs(typed) : typed
-                    state.accounts[index].manualValue = signed
+                    state.accounts[index].manualValue = typed
                     state.accounts[index].valuationDate = stamp
                     state.accounts[index].revision += 1
                     state.valuations.removeAll { $0.accountID == entry.id && $0.date == stamp }
-                    state.valuations.append(AccountValuation(accountID: entry.id, date: stamp, value: signed, source: "Manual"))
+                    state.valuations.append(AccountValuation(accountID: entry.id, date: stamp, value: typed, source: "Manual"))
                 }
             }
             model.refresh()

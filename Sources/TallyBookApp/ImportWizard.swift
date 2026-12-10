@@ -16,7 +16,7 @@ struct ImportWizard:View {
     @State private var localError:String?
     @State private var editingRow:ImportRow?
     @State private var editingGroup:PayeeGroup?
-    @State private var expandedGroups:Set<String> = []
+    @State private var groupExpansion: [String: Bool] = [:]
     @State private var editingHolding:ImportHoldingRow?
     @State private var editingActivity:ImportActivityRow?
     @State private var showMapping=false
@@ -129,7 +129,7 @@ struct ImportWizard:View {
                         if isExpanded(group, rows: data.rows) {
                             ForEach(group.rowIDs, id: \.self) { id in
                                 if let row = preview?.rows.first(where: { $0.id == id }) {
-                                    bankRow(row)
+                                    bankRow(row, showSelection: group.count > 1)
                                     Divider().overlay(TallyBookTheme.line)
                                 }
                             }
@@ -144,15 +144,20 @@ struct ImportWizard:View {
     /// rows beneath it are the individual charges that decision applies to.
     private func payeeGroupHeader(_ group: PayeeGroup, rows: [ImportRow]) -> some View {
         let staged = rows.filter { group.rowIDs.contains($0.id) }
-        let allSelected = !staged.isEmpty && staged.allSatisfy(\.isSelected)
+        let selections = staged.map(rowSelection)
         let needsDecision = group.kind == nil && group.categoryID == nil && group.destinationAccountID == nil
         return HStack(spacing: 10) {
-            Toggle("Include all \(group.displayName) rows", isOn: Binding(get: { allSelected }, set: { value in
-                for id in group.rowIDs { if let i = preview?.rows.firstIndex(where: { $0.id == id }) { preview?.rows[i].isSelected = value } }
-            })).labelsHidden().toggleStyle(.checkbox).frame(width: 38)
+            Toggle("Include \(group.displayName)", sources: selections, isOn: \.self)
+                .labelsHidden().toggleStyle(.checkbox).frame(width: 38)
             if group.count > 1 {
-                Button { if expandedGroups.contains(group.key) { expandedGroups.remove(group.key) } else { expandedGroups.insert(group.key) } } label: {
-                    Image(systemName: isExpanded(group, rows: rows) ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold)).frame(width: 12)
+                let expanded = isExpanded(group, rows: rows)
+                Button {
+                    groupExpansion[group.key] = !expanded
+                } label: {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 24)
+                        .contentShape(Rectangle())
+                        .accessibilityLabel("\(expanded ? "Hide" : "Show") \(group.displayName) charges")
                 }.buttonStyle(.plain).foregroundStyle(TallyBookTheme.secondary)
             }
             Text(group.count > 1 ? "\(group.count) charges" : groupDate(staged)).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary).frame(width: 90, alignment: .leading)
@@ -164,13 +169,26 @@ struct ImportWizard:View {
                 Text(groupDescription(group, needsDecision: needsDecision)).font(.system(size: 10)).foregroundStyle(needsDecision ? TallyBookTheme.coral : TallyBookTheme.secondary).lineLimit(1)
             }.frame(maxWidth: .infinity, alignment: .leading)
             Text(tallyMoney(group.total, currency: currency, decimals: 2)).monospacedDigit().font(.system(size: 12, weight: .medium)).frame(width: 110, alignment: .trailing)
-            Button(needsDecision ? "Set" : "Change") { editingGroup = group }.buttonStyle(TallyBookButtonStyle(prominent: needsDecision)).frame(width: 85, alignment: .trailing)
+            Button(needsDecision ? "Classify" : "Change") { editingGroup = group }.buttonStyle(TallyBookButtonStyle(prominent: needsDecision)).frame(width: 85, alignment: .trailing)
         }.padding(.vertical, 10).padding(.horizontal, 8).background(needsDecision ? TallyBookTheme.coral.opacity(0.04) : TallyBookTheme.raised.opacity(0.35))
     }
 
-    private func bankRow(_ row: ImportRow) -> some View {
+    private func rowSelection(_ row: ImportRow) -> Binding<Bool> {
+        Binding(get: { row.isSelected }, set: { value in
+            if let index = preview?.rows.firstIndex(where: { $0.id == row.id }) {
+                preview?.rows[index].isSelected = value
+            }
+        })
+    }
+
+    private func bankRow(_ row: ImportRow, showSelection: Bool) -> some View {
         HStack(spacing: 12) {
-            Toggle("Include row \(row.sourceRow)", isOn: Binding(get: { preview?.rows.first { $0.id == row.id }?.isSelected ?? false }, set: { value in if let i = preview?.rows.firstIndex(where: { $0.id == row.id }) { preview?.rows[i].isSelected = value } })).labelsHidden().toggleStyle(.checkbox).frame(width: 38)
+            if showSelection {
+                Toggle("Include row \(row.sourceRow)", isOn: rowSelection(row))
+                    .labelsHidden().toggleStyle(.checkbox).frame(width: 38)
+            } else {
+                Color.clear.frame(width: 38, height: 1).accessibilityHidden(true)
+            }
             Text(row.date).font(.system(size: 11)).frame(width: 90, alignment: .leading)
             VStack(alignment: .leading, spacing: 3) { Text(row.merchant.isEmpty ? "Missing description" : row.merchant).lineLimit(1).font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary); if !row.isReady { Text(row.issues.joined(separator: " · ")).font(.system(size: 10)).foregroundStyle(TallyBookTheme.coral).lineLimit(2) } }.frame(maxWidth: .infinity, alignment: .leading)
             Text(row.signedAmount.map { tallyMoney($0, currency: currency, decimals: 2) } ?? "Missing").monospacedDigit().font(.system(size: 12)).frame(width: 110, alignment: .trailing)
@@ -182,7 +200,7 @@ struct ImportWizard:View {
 
     private func isExpanded(_ group: PayeeGroup, rows: [ImportRow]) -> Bool {
         if group.count == 1 { return true }
-        if expandedGroups.contains(group.key) { return true }
+        if let expanded = groupExpansion[group.key] { return expanded }
         return rows.contains { group.rowIDs.contains($0.id) && !$0.isReady }
     }
 
@@ -269,6 +287,7 @@ struct ImportWizard:View {
     }
     private func chooseFile(){let panel=NSOpenPanel();panel.allowsMultipleSelection=false;panel.allowedContentTypes=[.commaSeparatedText,.tabSeparatedText,.pdf,.data];panel.message="Choose a local bank or card statement.";if panel.runModal() == .OK,let url=panel.url{source=url;parse()}}
     private func parse(useMapping:Bool=false){
+        groupExpansion.removeAll()
         guard let source,!accountID.isEmpty,let state=model.state else{return};parseTask?.cancel();loading=true;localError=nil;preview=nil
         let env=environmentID,account=accountID,map=useMapping ? mapping : ((inboxException?.accountID == account ? inboxException?.mapping : nil) ?? model.savedImportMapping(accountID: account))
         parseTask=Task{
