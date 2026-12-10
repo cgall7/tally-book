@@ -75,12 +75,10 @@ This is the only networking code Tally Book runs without an explicit decision fr
   question. The `URLSession` is ephemeral, with `connectionProxyDictionary`
   emptied (so no system proxy can carry the request off the Mac), no cookie
   storage, no URL cache, and `waitsForConnectivity = false`.
-* Nothing else in the app has networking code, with one exception you have to
-  turn on: the optional read-only SimpleFIN bridge (`Sources/BankBridge`), which
+* You can also enable the read-only SimpleFIN bridge (`Sources/BankBridge`). It
   speaks https only to `*.simplefin.org` over a session configured the same way.
   It is off until you paste a setup token in Settings; see
-  [SIMPLEFIN.md](SIMPLEFIN.md). There is no telemetry, no crash reporting, and
-  no update check.
+  [SIMPLEFIN.md](SIMPLEFIN.md). The Mac Settings update button contacts GitHub for public release metadata when clicked.
 
 If you point Tally Book at an address that is not loopback, it refuses before
 opening a socket and says so in plain language.

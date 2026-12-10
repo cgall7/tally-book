@@ -34,7 +34,7 @@ Under **What left this Mac** in Settings, Tally Book keeps a receipt for every r
 
 If you would rather not download files at all, SimpleFIN is a small paid service that answers for your bank with read-only access. Turn it on in Settings → **SimpleFIN bridge**, paste the setup token from SimpleFIN's setup page, and choose which Tally Book account each bank account imports into. **Sync now** pulls transactions through the same review, duplicate detection, and provenance path as a downloaded statement, and every request it makes is listed in the egress ledger.
 
-This is the only service Tally Book can contact that is not on your Mac, which is why it is off until you turn it on. Its credential lives in a protected local file rather than in your vault, so backups and exports never carry it, and turning it off deletes it. Imported transactions stay. See [SIMPLEFIN.md](SIMPLEFIN.md).
+The bridge is off until you turn it on. Its credential lives in a protected local file rather than in your vault, so backups and exports never carry it, and turning it off deletes it. Imported transactions stay. See [SIMPLEFIN.md](SIMPLEFIN.md).
 
 ## Shape your plan
 

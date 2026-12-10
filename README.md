@@ -46,7 +46,7 @@ Separate vaults protect against accidental mixing and enforce app/agent permissi
 
 ## Scope and evidence
 
-Tally Book has no required backend, telemetry, cloud AI, or live quote feed. Valuations can be imported or entered manually with dates. Universal PDF parsing, direct bank-login synchronization, tax filing, trading, multi-device sync, and cross-environment consolidation are outside this release. The one optional exception is the read-only [SimpleFIN bridge](docs/SIMPLEFIN.md): it is off until you paste a setup token, talks only to `*.simplefin.org`, and every request it makes appears in the egress ledger.
+Tally Book has no required backend, telemetry, cloud AI, or live quote feed. Valuations can be imported or entered manually with dates. Universal PDF parsing, direct bank-login synchronization, tax filing, trading, multi-device sync, and cross-environment consolidation are outside this release. Settings → About Tally Book shows the installed version and build. **Check for Updates** looks up the latest stable GitHub Release on demand. It sends no vault data. The optional read-only [SimpleFIN bridge](docs/SIMPLEFIN.md) is off until you paste a setup token, talks only to `*.simplefin.org`, and every request it makes appears in the egress ledger.
 
 Reporting currency is USD; foreign account valuations use dated stored exchange rates. Cross-currency transfers are rejected. Budget income comes from recorded transactions; confirmed recurring plans support forecasts.
 

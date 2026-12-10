@@ -23,7 +23,7 @@ struct BankBridgeCard: View {
                          color: settings?.enabled == true ? TallyBookTheme.forest : TallyBookTheme.secondary,
                          icon: settings?.enabled == true ? "antenna.radiowaves.left.and.right" : "arrow.down.circle.dotted")
                 }
-                Text("Everything else in Tally Book stays on this Mac. Turning this on is the one exception: Tally Book may send an authenticated read-only request to your SimpleFIN bridge, which is a paid service you subscribe to. It can read balances and transactions. It cannot move money, and the token can be revoked at the bridge.")
+                Text("Turning this on lets Tally Book send an authenticated read-only request to your SimpleFIN bridge, which is a paid service you subscribe to. It can read balances and transactions. It cannot move money, and the token can be revoked at the bridge.")
                     .font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
                     .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
 

@@ -27,10 +27,7 @@ func tallyLocalMoment(_ stored: String) -> String {
     return f.string(from: date)
 }
 
-/// The receipt book: every request Tally Book has sent off this Mac.
-///
-/// The point is not surveillance of the AI, it is that "nothing leaves this Mac
-/// except what you see here" becomes something you can check.
+/// Request receipts for the current financial environment.
 struct EgressLedgerCard: View {
     @EnvironmentObject var model: AppModel
     @State private var selected: EgressRecord?
@@ -40,7 +37,7 @@ struct EgressLedgerCard: View {
         TallyBookCard {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    SectionHeading(title: "What left this Mac", subtitle: "A receipt for every request Tally Book sent")
+                    SectionHeading(title: "What left this Mac", subtitle: "Requests made for this environment")
                     Spacer()
                     Pill(text: destinationLabel(summary),
                          color: summary.destinations.count <= 1 ? TallyBookTheme.forest : TallyBookTheme.coral,
@@ -53,8 +50,8 @@ struct EgressLedgerCard: View {
                     Spacer()
                 }
                 Text(model.egress.isEmpty
-                     ? "Nothing has been sent yet. When you ask a question, the exact text Tally Book sends is recorded here."
-                     : "Only loopback requests are possible: the single network path in Tally Book is the local AI app on this Mac. Each row keeps the request text and the answer until the oldest are pruned.")
+                     ? "No requests recorded for this environment. When you ask a question, the exact text Tally Book sends is recorded here."
+                     : "Each row shows the destination and keeps the request text and the answer until the oldest are pruned.")
                     .font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
                     .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 if !model.egress.isEmpty {

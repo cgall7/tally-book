@@ -48,7 +48,7 @@ struct SettingsView: View {
                     PageHeading(title: "Settings", subtitle: "Manage this Mac and your financial environments.")
                     Spacer()
                     Menu("Go to section") {
-                        ForEach(["Appearance", "Environments", "Statements", "Bank connection", "Private AI", "Agent access", "Backup & export"], id: \.self) { name in
+                        ForEach(["About Tally Book", "Appearance", "Environments", "Statements", "Bank connection", "Private AI", "Agent access", "Backup & export"], id: \.self) { name in
                             Button(name) { scroll.scrollTo(name, anchor: .top) }
                         }
                         if model.state != nil {
@@ -56,6 +56,7 @@ struct SettingsView: View {
                         }
                     }.fixedSize()
                 }
+                AppUpdateSettings().id("About Tally Book")
                 AppearanceSettings().id("Appearance")
                 TallyBookCard {
                     VStack(alignment: .leading, spacing: 20) {

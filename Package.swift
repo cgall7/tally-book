@@ -17,10 +17,10 @@ let package = Package(
             .define("SQLITE_ENABLE_FTS5"), .define("SQLITE_ENABLE_JSON1")
         ], linkerSettings: [.linkedFramework("Security"), .linkedFramework("CoreFoundation")]),
         .target(name: "FinanceCore", dependencies: ["CSQLCipher"], linkerSettings: [.linkedFramework("PDFKit"), .linkedFramework("Vision"), .linkedFramework("Security")]),
-        // The one place Tally Book is allowed to open a socket: loopback-only calls to
+        // Loopback-only calls to
         // a local AI runtime. See Sources/LocalAI/Policy.swift for the rule.
         .target(name: "LocalAI"),
-        // The single exception to loopback-only networking: an opted-in
+        // An opted-in
         // read-only bank bridge. See Sources/BankBridge/SimpleFIN.swift.
         .target(name: "BankBridge"),
         .testTarget(name: "BankBridgeTests", dependencies: ["BankBridge", "FinanceCore"]),
