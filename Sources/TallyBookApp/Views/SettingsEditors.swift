@@ -10,11 +10,16 @@ struct CategoryEditor: View {
     @State private var isIncome = false
     @State private var environmentID = ""
     var body: some View {
-        EditorFrame(title: "New category", subtitle: "Your existing transactions and budget lines keep this category.", canSave: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, cancel: { dismiss() }, save: save) {
+        EditorFrame(title: "Edit category", subtitle: original.name, canSave: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 20) {
                 Field(title: "Category name") { TextField("Category", text: $name) }
                 Field(title: "Symbol") { Picker("Symbol", selection: $icon) { ForEach(Array(Set([original.icon, "tag", "bag", "cart", "house", "car", "heart", "fork.knife", "airplane", "graduationcap", "gift", "banknote"])).sorted(), id: \.self) { Label($0, systemImage: $0).tag($0) } }.labelsHidden() }
-                Toggle("Income category", isOn: $isIncome).font(.system(size: 12))
+                Field(title: "Category type") {
+                    Picker("Category type", selection: $isIncome) {
+                        Text("Expense").tag(false)
+                        Text("Income").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden()
+                }
                 Text("Category type organizes planning suggestions. Existing transaction types and amounts are unchanged.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
             }
         }.onAppear { name=original.name; icon=original.icon; isIncome=original.isIncome; environmentID=model.activeEnvironment?.id ?? "" }

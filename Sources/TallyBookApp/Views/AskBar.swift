@@ -39,12 +39,6 @@ struct AskBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Toggle("Allow property web lookup for this question", isOn: $allowWeb).toggleStyle(.checkbox)
-            Toggle("Allow the valuation update requested in this question", isOn: $allowWrites).toggleStyle(.checkbox)
-
-            Button("Historical spending…") { historicalScope = model.activeEnvironment }
-                .buttonStyle(TallyBookButtonStyle())
-                .disabled(model.state == nil || streaming)
             Rectangle().fill(TallyBookTheme.line).frame(height: 1)
             if showsSuggestions { suggestionsRow }
             if let teach { teachCard(teach) }
@@ -96,11 +90,12 @@ struct AskBar: View {
             buildSuggestions()
         }
         .onChange(of: focused) { _, isFocused in if isFocused { buildSuggestions() } }
-        .onChange(of: focus) { _, _ in buildSuggestions(); draft = ""; hidden = false }
+        .onChange(of: focus) { _, _ in buildSuggestions(); draft = ""; hidden = false; resetPermissions() }
         .onChange(of: messages.count) { _, _ in hidden = false }
         .onChange(of: model.activeEnvironment?.id) { _, _ in
             draft = ""
             hidden = false
+            resetPermissions()
             historicalScope = nil
             teach = nil
             ruleHistoryPreview = nil
@@ -152,9 +147,33 @@ struct AskBar: View {
 
     // MARK: Bar
 
+    private var toolsTitle: String {
+        switch (allowWeb, allowWrites) {
+        case (true, true): "Web + save"
+        case (true, false): "Web lookup on"
+        case (false, true): "Saving allowed"
+        case (false, false): "Tools"
+        }
+    }
+
     private var bar: some View {
         HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "sparkles").font(.system(size: 12, weight: .medium)).foregroundStyle(TallyBookTheme.forest)
+            Menu {
+                Button("Historical spending…") { historicalScope = model.activeEnvironment }
+                Divider()
+                Section("For this question only") {
+                    Toggle("Look up property values online", isOn: $allowWeb)
+                    Toggle("Save a requested valuation", isOn: $allowWrites)
+                }
+            } label: {
+                Label(toolsTitle,
+                      systemImage: "slider.horizontal.3")
+            }
+            .fixedSize()
+            .disabled(model.state == nil || streaming)
+            .accessibilityLabel("Question tools")
+            .accessibilityValue(toolsTitle)
+            .help("Historical spending and permissions for this question")
             TextField(focus.placeholder, text: $draft, axis: .vertical)
                 .textFieldStyle(.plain).font(.system(size: 13)).lineLimit(1...4)
                 .focused($focused)
@@ -180,7 +199,7 @@ struct AskBar: View {
     private var scopeHelp: String {
         guard let service = ask.readyService else { return "\(focus.scopeLine). Tally Book needs a local AI app on this Mac to answer." }
         let address = service.baseURL.map(LocalAIPolicy.label(for:)) ?? "127.0.0.1"
-        return "\(focus.scopeLine). Answered by \(service.provider.displayName) at \(address). Nothing leaves this Mac."
+        return "\(focus.scopeLine). Answered by \(service.provider.displayName) at \(address). Property web lookups require your permission."
     }
 
     @ViewBuilder private var status: some View {
@@ -433,6 +452,11 @@ struct AskBar: View {
 
     // MARK: Actions
 
+    private func resetPermissions() {
+        allowWeb = false
+        allowWrites = false
+    }
+
     private func send() {
         let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, let state = model.state else { return }
@@ -441,11 +465,13 @@ struct AskBar: View {
         switch RuleTeaching.parse(question, in: state) {
         case .rule(let proposal):
             draft = ""
+            resetPermissions()
             teach = TeachDraft(phrase: proposal.phrase, sentence: proposal.sentence, categoryID: proposal.categoryID, note: proposal.note)
             return
         case .unknownCategory(let name):
             draft = ""
             let phrase = RuleTeaching.phrase(in: question)
+            resetPermissions()
             teach = TeachDraft(phrase: phrase, sentence: question, categoryID: "", note: "No category is called “\(name)”. Choose the one this rule should use.")
             return
         case .notARule:
@@ -455,6 +481,7 @@ struct AskBar: View {
         draft = ""
         hidden = false
         ask.ask(question, focus: focus, state: state, environmentName: model.activeEnvironment?.name ?? "this environment", environmentID: model.activeEnvironment?.id, context: try? model.makeAskActionContext(question: question, allowWeb: allowWeb, allowWrites: allowWrites))
+        resetPermissions()
     }
 
     private func scroll(_ proxy: ScrollViewProxy) {

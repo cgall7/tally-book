@@ -186,13 +186,18 @@ struct EnvironmentEditor: View {
     @State private var name = ""
     @State private var demo = false
     var body: some View {
-        EditorFrame(title: "New environment", subtitle: "Each environment has its own private vault, plans, and agent access.", saveTitle: "Create environment", canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty, cancel: { dismiss() }, save: {
+        EditorFrame(title: "New environment", subtitle: "Choose how to start your private vault.", saveTitle: "Create environment", canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty, cancel: { dismiss() }, save: {
             model.createEnvironment(name: name.trimmingCharacters(in: .whitespaces), demo: demo)
             if model.error == nil { dismiss() }
         }) {
             VStack(alignment: .leading, spacing: 24) {
-                Field(title: "Environment name") { TextField("Latrell, Family, or a name that feels like you", text: $name) }
-                Toggle("Start with fictional demo data", isOn: $demo).font(.system(size: 13))
+                Field(title: "Environment name") { TextField("Personal or Household", text: $name) }
+                Field(title: "Starting data") {
+                    Picker("Starting data", selection: $demo) {
+                        Text("Empty vault").tag(false)
+                        Text("Fictional demo").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden()
+                }
                 Label("Your accounts, transactions, and goals stay separate from every other environment.", systemImage: "lock.shield").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
             }
         }

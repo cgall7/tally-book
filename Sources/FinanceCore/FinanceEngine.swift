@@ -127,14 +127,18 @@ public enum FinanceEngine {
         return isCreditBalance ? abs(amount) : -abs(amount)
     }
 
+    public static func latestValuation(_ account: Account, in state: FinanceState, asOf day: String) -> AccountValuation? {
+        var values = state.valuations.filter { $0.accountID == account.id && $0.date <= day }
+        if let amount = account.manualValue, let date = account.valuationDate, date <= day {
+            values.append(.init(id: "current", accountID: account.id, date: date, value: amount))
+        }
+        return values.sorted { $0.date < $1.date }.last
+    }
+
     public static func balance(_ account: Account, in state: FinanceState, asOf: String? = nil) -> Decimal {
         let day = asOf ?? FinanceDate.today
         if account.valuationMode == .manual {
-            var values = state.valuations.filter { $0.accountID == account.id && $0.date <= day }
-            if let amount = account.manualValue, let date = account.valuationDate, date <= day {
-                values.append(.init(id: "current", accountID: account.id, date: date, value: amount))
-            }
-            if let last = values.sorted(by: { $0.date < $1.date }).last { return last.value }
+            if let last = latestValuation(account, in: state, asOf: day) { return last.value }
             return account.openingDate <= day ? account.openingBalance : 0
         }
         guard account.openingDate <= day else { return 0 }

@@ -105,11 +105,18 @@ struct AccountEditor: View {
                 HStack(spacing: 16) { Field(title: "Account type") { Picker("Type", selection: $kind) { ForEach(AccountKind.allCases) { Text($0.displayName).tag($0) } }.labelsHidden() }; Field(title: "Currency") { TextField("USD", text: $currency).textCase(.uppercase).frame(width: 90).disabled(hasFinancialHistory) } }
                 if hasFinancialHistory { Text("Currency is fixed once an account has financial history. Use a separate account for another currency.").font(.system(size:10)).foregroundStyle(TallyBookTheme.secondary) }
                 Field(title: "How this account is valued") { Picker("Valuation", selection: $mode) { Text("Opening balance + transactions").tag(ValuationMode.ledger).disabled(!modeAllowed(.ledger)); Text("Dated manual valuation").tag(ValuationMode.manual).disabled(!modeAllowed(.manual)); Text("Investment cash + holdings").tag(ValuationMode.holdings).disabled(!modeAllowed(.holdings)) }.labelsHidden() }
+                if kind.isLiability {
+                    Field(title: "Balance type") {
+                        Picker("Balance type", selection: $isCreditBalance) {
+                            Text("Amount owed").tag(false)
+                            Text("Overpaid credit").tag(true)
+                        }.pickerStyle(.segmented).labelsHidden()
+                    }
+                }
                 HStack(spacing: 16) { Field(title: kind.isLiability ? (isCreditBalance ? "Credit balance (overpaid)" : "Amount owed") : mode == .manual ? "Current valuation" : mode == .holdings ? "Opening investment cash" : "Opening balance") { TextField("0.00", text: $balance) }; Field(title: mode == .manual ? "Valuation date" : "Opening date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() } }
                 if mode == .manual { Field(title: "Where this value came from · optional") { TextField("Zillow Zestimate, appraisal, county record", text: $valueSource) } }
-                if kind.isLiability { Toggle("This account has a credit balance (overpaid)", isOn: $isCreditBalance).font(.system(size: 12)) }
-                Text(kind.isLiability ? "Enter the amount owed as a positive number. Tally Book counts debt as a liability and subtracts it from net worth." : mode == .holdings ? "Enter cash only. Your holdings are valued separately and added once." : "The opening balance is the starting point before later transactions. Choose the date carefully when importing history.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
-                Toggle("Include in net worth", isOn: $included).font(.system(size: 12))
+                Text(kind.isLiability ? (isCreditBalance ? "Enter the credit your lender owes you as a positive amount." : "Enter what you owe as a positive amount. Tally Book subtracts it from net worth.") : mode == .holdings ? "Enter cash only. Your holdings are valued separately and added once." : "The opening balance is the starting point before later transactions. Choose the date carefully when importing history.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
+                Toggle("Include in net worth", isOn: $included).toggleStyle(.switch).controlSize(.small).font(.system(size: 12))
             }
         }.onAppear {
             environmentID = model.activeEnvironment?.id ?? ""
