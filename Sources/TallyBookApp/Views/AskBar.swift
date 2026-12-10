@@ -198,7 +198,7 @@ struct AskBar: View {
 
     /// The destination, in one hover.
     private var scopeHelp: String {
-        guard let service = ask.readyService else { return "\(focus.scopeLine). Tally Book needs a local AI app on this Mac to answer." }
+        guard let service = ask.readyService else { return "\(focus.scopeLine). Monthly merchant totals work on this Mac. Connect a local AI for other questions." }
         let address = service.baseURL.map(LocalAIPolicy.label(for:)) ?? "127.0.0.1"
         return "\(focus.scopeLine). Answered by \(service.provider.displayName) at \(address). Property web lookups require your permission."
     }
@@ -382,6 +382,11 @@ struct AskBar: View {
             } else if message.isStreaming && message.reasoning.isEmpty {
                 Text("Reading the ledger…").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
             }
+            if let environmentID = message.environmentID, environmentID == model.activeEnvironment?.id, let state = model.state {
+                if !message.merchantChoices.isEmpty {
+                    merchantChoices(message, environmentID: environmentID, state: state)
+                }
+            }
             if evidenceIsCurrent, let environmentID = message.environmentID,
                environmentID == model.activeEnvironment?.id,
                let state = model.state, !message.supportingTransactionIDs.isEmpty {
@@ -453,6 +458,25 @@ struct AskBar: View {
         }
     }
 
+    private func merchantChoices(_ message: AskMessage, environmentID: String, state: FinanceState) -> some View {
+        let buttons = ForEach(message.merchantChoices, id: \.self) { choice in
+            Button {
+                guard let context = try? model.makeAskActionContext(question: choice.prompt, allowWeb: false, allowWrites: false) else { return }
+                ask.chooseMerchant(choice, from: message.id, focus: focus, state: state, environmentID: environmentID, context: context)
+                resetPermissions()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(choice.merchant)
+                    Image(systemName: "chevron.right").font(.caption2).accessibilityHidden(true)
+                }
+            }.buttonStyle(TallyBookButtonStyle())
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { buttons }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 6) { buttons }
+        }.disabled(streaming)
+    }
+
     private func reasoning(_ message: AskMessage) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Button {
@@ -499,10 +523,12 @@ struct AskBar: View {
         case .notARule:
             break
         }
-        guard ask.isReady else { setup = true; return }
+        guard let environment = model.activeEnvironment,
+              let context = try? model.makeAskActionContext(question: question, allowWeb: allowWeb, allowWrites: allowWrites) else { return }
+        guard ask.ask(question, focus: focus, state: state, environmentName: environment.name,
+                      environmentID: environment.id, context: context) else { setup = true; return }
         draft = ""
         hidden = false
-        ask.ask(question, focus: focus, state: state, environmentName: model.activeEnvironment?.name ?? "this environment", environmentID: model.activeEnvironment?.id, context: try? model.makeAskActionContext(question: question, allowWeb: allowWeb, allowWrites: allowWrites))
         resetPermissions()
     }
 

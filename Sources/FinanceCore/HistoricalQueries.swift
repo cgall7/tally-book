@@ -26,6 +26,31 @@ public enum HistoricalQueries {
         return y*12+m-1
     }
     private static func monthName(_ index:Int)->String{String(format:"%04d-%02d",index/12,index%12+1)}
+    /// Candidate names are suggestions. Only a selected descriptor or an explicitly
+    /// approved alias may contribute transactions to a merchant total.
+    public static func merchantCandidates(for query: String, among names: Set<String>) -> [String] {
+        let normalized = PayeeMemory.normalize(query)
+        return names.filter {
+            $0.localizedCaseInsensitiveContains(query)
+                || (!normalized.isEmpty && PayeeMemory.normalize($0).contains(normalized))
+        }.sorted()
+    }
+
+    public static func postedExpenses(in transactions: [Transaction], from startMonth: String, through endMonth: String,
+                                      merchant: String?, approvedAliases: [HistoricalMerchantAlias] = []) -> [Transaction] {
+        transactions.filter { transaction in
+            let month = FinanceDate.month(transaction.date)
+            guard transaction.kind == .expense, transaction.status == .posted,
+                  startMonth <= month, month <= endMonth else { return false }
+            guard let merchant else { return true }
+            return transaction.merchant.caseInsensitiveCompare(merchant) == .orderedSame || approvedAliases.contains {
+                $0.accountID == transaction.accountID && $0.startMonth <= month && month <= $0.endMonth
+                    && $0.merchant.caseInsensitiveCompare(merchant) == .orderedSame
+                    && $0.alias.caseInsensitiveCompare(transaction.merchant) == .orderedSame
+            }
+        }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+    }
+
     /// Account and alias scope come from trusted local UI state, outside the model tool schema.
     public static func execute(tool: String, arguments: [String: JSONValue], state: FinanceState,
                                accountID: String? = nil, approvedAliases: [HistoricalMerchantAlias] = []) throws -> JSONValue {
@@ -48,8 +73,7 @@ public enum HistoricalQueries {
         if tool == "get_history_coverage" {return coverage}
         if tool == "resolve_merchants" {
             guard let query=arguments["query"]?.stringValue else{throw VaultError.message("INVALID_ARGUMENT: query required")}
-            let normalized=PayeeMemory.normalize(query)
-            let names=Set(transactions.map(\.merchant)).filter{$0.localizedCaseInsensitiveContains(query) || (!normalized.isEmpty && PayeeMemory.normalize($0).contains(normalized))}.sorted()
+            let names = merchantCandidates(for: query, among: Set(transactions.map(\.merchant)))
             return .object(["candidates":.array(names.prefix(100).map{.string($0)}),"total":.number(Decimal(names.count)),"truncated":.bool(names.count>100),"matching":.string("Exact descriptor required for merchant filter; normalized aliases are candidates only")])
         }
         let start=try arguments["start_month"]?.stringValue.map(monthIndex) ?? first.map{try monthIndex(String($0.prefix(7)))}
@@ -64,16 +88,8 @@ public enum HistoricalQueries {
         }
         let aliasEvidence: JSONValue = .array(aliases.map(\.evidence))
         let matchPolicy: JSONValue = .string(aliases.isEmpty ? "exact" : "approved_aliases")
-        let matches = transactions.filter { transaction in
-            let month = FinanceDate.month(transaction.date)
-            guard transaction.kind == .expense, transaction.status == .posted,
-                  startMonth <= month, month <= endMonth else { return false }
-            guard let merchant else { return true }
-            return transaction.merchant.caseInsensitiveCompare(merchant) == .orderedSame || aliases.contains {
-                $0.startMonth <= month && month <= $0.endMonth
-                    && transaction.merchant.caseInsensitiveCompare($0.alias) == .orderedSame
-            }
-        }.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }
+        let matches = postedExpenses(in: transactions, from: startMonth, through: endMonth,
+                                     merchant: merchant, approvedAliases: aliases)
         let matchedAccounts=Set(matches.map(\.accountID))
         guard !state.accounts.contains(where:{matchedAccounts.contains($0.id) && $0.currency != state.currency}) else{throw VaultError.message("MIXED_CURRENCY: Monthly spending requires accounts in the environment currency; no FX conversion is inferred")}
         if tool == "get_supporting_transactions" {

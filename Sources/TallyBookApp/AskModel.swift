@@ -22,6 +22,7 @@ struct AskMessage: Identifiable, Equatable {
     var historicalAliasApprovalIDs: [String] = []
     var supportingReconciliationIDs: [String] = []
     var supportingTransactionIDs: [String] = []
+    var merchantChoices: [MerchantSpendingQuestion] = []
     var environmentID: String?
     func aliasApprovalsAreCurrent(in document: VaultDocument?) -> Bool {
         guard !historicalAliasApprovalIDs.isEmpty else { return true }
@@ -218,10 +219,18 @@ struct AskThread {
         update(focus) { $0.messages += [question, answer] }
     }
 
-    func ask(_ question: String, focus: AskFocus, state: FinanceState, environmentName: String, environmentID: String? = nil, context: AskActionContext? = nil) {
-        stop(focus)
+    @discardableResult
+    func ask(_ question: String, focus: AskFocus, state: FinanceState, environmentName: String, environmentID: String? = nil,
+             context: AskActionContext? = nil, asOf: String = FinanceDate.today) -> Bool {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let service = readyService, let baseURL = service.baseURL else { return }
+        guard !trimmed.isEmpty else { return false }
+        if let spending = MerchantSpendingQuestion.parse(trimmed, asOf: asOf) {
+            guard let context, context.isValid() else { return false }
+            askMerchant(spending, title: trimmed, focus: focus, state: state, environmentID: environmentID, context: context, asOf: asOf)
+            return true
+        }
+        guard let service = readyService, let baseURL = service.baseURL else { return false }
+        stop(focus)
         let key = service.provider == .maple ? MapleConfig.read()?.apiKey : nil
         let chosen = selectedModel
 
@@ -241,7 +250,7 @@ struct AskThread {
             client = try LocalAIClient(baseURL: baseURL, apiKey: key, model: chosen, appName: service.provider.displayName)
         } catch {
             finish(focus, answerID, error: error.localizedDescription)
-            return
+            return true
         }
 
         let started = Date()
@@ -301,13 +310,13 @@ struct AskThread {
                     if calls.isEmpty {
                         guard !reply.content.isEmpty else { throw LocalAIError.empty }
                         guard historicalLookupCompleted else {
-                            throw LocalAIError.invalidRequest("The AI did not search ledger history. This answer cannot establish whether transactions exist. Please ask again.")
+                            throw LocalAIError.invalidRequest("The AI didn’t check the ledger. Try a merchant and month, such as “How much did I spend at Orchard Market last month?”")
                         }
                         let wantsAverage = trimmed.range(of: #"\baverage\b"#, options: [.regularExpression, .caseInsensitive]) != nil
                         let summary = wantsAverage
-                            ? "Inconclusive: I couldn’t verify this monthly average. Name one exact ledger merchant after “at” and include a month or continuous month range with the year. Statement completeness is unknown."
+                            ? "I couldn’t verify a monthly average. Choose Historical spending in Tools to pick a ledger name, account and month range."
                             : observedRows.isEmpty
-                            ? "Inconclusive: the executed queries do not establish an answer to your full question. Review their filters and coverage in Evidence. This does not establish that transactions are absent."
+                            ? "I couldn’t verify an answer from the records searched. Open Evidence to see the dates and filters, or narrow your question to one merchant and month."
                             : "Observed transaction records for the executed filters:\n\n" + observedRows.joined(separator: "\n") + "\n\nThese are observed records, not proof of complete statement coverage. Review the exact query filters in Evidence; relevance to every part of your question is unverified."
                         let scoped = scopedAnswers.count == 1 ? scopedAnswers.first : nil
                         self.update(focus) { thread in
@@ -383,6 +392,47 @@ struct AskThread {
                 self.finish(focus, answerID, error: error.localizedDescription, seconds: Date().timeIntervalSince(started))
             }
         }
+        return true
+    }
+
+    func chooseMerchant(_ choice: MerchantSpendingQuestion, from messageID: UUID, focus: AskFocus, state: FinanceState,
+                        environmentID: String, context: AskActionContext, asOf: String = FinanceDate.today) {
+        guard context.isValid(), messages(focus, environmentID: environmentID).contains(where: {
+            $0.id == messageID && $0.merchantChoices.contains(choice)
+        }) else { return }
+        askMerchant(choice, title: choice.prompt, focus: focus, state: state, environmentID: environmentID,
+                    context: context, asOf: asOf, replacingLast: messages(focus).last?.id == messageID)
+    }
+
+    private func askMerchant(_ spending: MerchantSpendingQuestion, title: String, focus: AskFocus, state: FinanceState,
+                             environmentID: String?, context: AskActionContext, asOf: String, replacingLast: Bool = false) {
+        stop(focus)
+        let pending = AskMessage(role: .answer, isStreaming: true, providerName: "Calculated on this Mac",
+                                 localCalculation: true, environmentID: environmentID)
+        update(focus) { thread in
+            if replacingLast {
+                thread.messages.removeLast()
+            } else {
+                thread.messages.append(AskMessage(role: .question, text: title, localCalculation: true, environmentID: environmentID))
+            }
+            thread.messages.append(pending)
+            thread.streaming = true
+        }
+        tasks[focus] = Task {
+            let result = await spending.answer(in: state, asOf: asOf, aliases: context.historicalMerchantAliases)
+            guard !Task.isCancelled, context.isValid() else {
+                finish(focus, pending.id, error: nil, stopped: true)
+                return
+            }
+            update(focus) { thread in
+                guard let i = thread.messages.firstIndex(where: { $0.id == pending.id }) else { return }
+                thread.messages[i].text = result.text
+                thread.messages[i].supportingTransactionIDs = result.transactionIDs
+                thread.messages[i].historicalAliasApprovalIDs = result.approvalIDs
+                thread.messages[i].merchantChoices = result.choices
+            }
+            finish(focus, pending.id, error: nil)
+        }
     }
 
     // Captures the actual task even when stop() removes its dictionary entry.
@@ -413,16 +463,17 @@ struct AskThread {
     }
 
     private func finish(_ focus: AskFocus, _ id: UUID, error: String?, seconds: Double = 0, stopped: Bool = false) {
-        guard threads[focus]?.messages.contains(where: { $0.id == id }) == true else { return }
+        guard let messages = threads[focus]?.messages, messages.contains(where: { $0.id == id }) else { return }
+        let latest = messages.last?.id == id
         update(focus) { thread in
             guard let index = thread.messages.firstIndex(where: { $0.id == id }) else { return }
             thread.messages[index].isStreaming = false
             thread.messages[index].seconds = seconds
             if let error { thread.messages[index].error = error }
             if stopped && thread.messages[index].text.isEmpty { thread.messages[index].text = "Stopped." }
-            thread.streaming = false
+            if latest { thread.streaming = false }
         }
-        tasks[focus] = nil
+        if latest { tasks[focus] = nil }
     }
 
     /// Records one request in the egress ledger. Called once per answer, whether

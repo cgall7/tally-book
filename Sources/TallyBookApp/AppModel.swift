@@ -72,7 +72,7 @@ struct InboxException: Identifiable {
             let result=try PropertyValuationAction.record(arguments:args,store:store,question:question,allowWrites:allowWrites)
             self.refresh()
             return result
-        },isValid:valid)
+        },isValid:valid, historicalMerchantAliases:store.document.historicalMerchantAliases)
     }
     private var bridgeSessionID=UUID()
     private func invalidateBridgeSession(){bridgeSessionID=UUID();bridgeBusy=false}

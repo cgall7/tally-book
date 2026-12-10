@@ -121,7 +121,7 @@ import LocalAI
               context: AskActionContext(execute: { _,_ in XCTFail("Unexpected action"); return .null }, isValid: { true }))
         await finish(m)
         let answer = try XCTUnwrap(m.messages(.transactions).last)
-        XCTAssertTrue(answer.text.contains("Inconclusive"))
+        XCTAssertTrue(answer.text.contains("couldn’t verify a monthly average"))
         XCTAssertFalse(answer.text.contains("$50"))
         XCTAssertTrue(answer.supportingTransactionIDs.isEmpty)
     }
@@ -163,7 +163,7 @@ import LocalAI
             await finish(m)
             let answer = m.messages(.transactions).last!
             XCTAssertFalse(answer.text.contains("No transactions"))
-            XCTAssertTrue(answer.error != nil || answer.text.contains("Inconclusive"))
+            XCTAssertTrue(answer.error != nil || answer.text.contains("couldn’t verify an answer"))
         }
     }
     func testCancellationAndVaultSwitchDiscardPendingReply() async throws {

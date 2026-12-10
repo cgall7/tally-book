@@ -59,6 +59,14 @@ should be transportation”. Those are parsed locally, not by the model, so
 teaching works with Maple closed and cannot invent a category. See
 [RULES.md](RULES.md).
 
+For a single merchant and calendar month, Ask can calculate the answer directly
+from the unlocked ledger, even with the AI runtime closed. For example, “How much
+did I spend at Orchard Market last month?” uses the previous calendar month on
+this Mac. The answer shows posted purchases net of refunds and links to the
+supporting records. If several ledger names match, select one to keep its total
+separate. Approved aliases apply to their account and month. The question, choice
+and result stay local when you later ask the model another question.
+
 Suggested questions come from the environment's own numbers, not a canned list:
 the largest charge this year, the top merchant, the count of uncategorized
 rows, the account with the oldest balance. They appear when the bar is focused.
