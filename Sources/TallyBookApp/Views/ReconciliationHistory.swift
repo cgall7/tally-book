@@ -26,7 +26,11 @@ struct ReconciliationHistory: View {
                 }
             }
             let records=model.state?.reconciliations.filter{$0.accountID==account.id && (reconciliationID == nil || $0.id == reconciliationID)}.sorted{$0.date > $1.date} ?? []
-            if records.isEmpty{EmptyState(icon:"checkmark.seal",title:"Ready for your first comparison.",detail:"Choose Reconcile statement from this account’s menu and enter its closing balance.").frame(height:220)}
+            if records.isEmpty {
+                EmptyState(icon: "checkmark.seal", title: "No comparisons yet",
+                           detail: "In the account menu, choose Reconcile statement and enter the closing balance.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             else{ScrollView{LazyVStack(spacing:14){ForEach(records){record in
                 VStack(alignment:.leading,spacing:14){
                     HStack{Text(tallyShortDate(record.date)).font(.system(size:13,weight:.semibold));Spacer();Pill(text:record.isStale ? "Records changed" : record.difference == 0 ? "Matched":"Difference",color:record.isStale || record.difference != 0 ? TallyBookTheme.coral:TallyBookTheme.forest)}
