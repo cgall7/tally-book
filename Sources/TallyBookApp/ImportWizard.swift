@@ -25,8 +25,8 @@ struct ImportWizard:View {
     var body:some View {
         VStack(alignment:.leading,spacing:0){
             HStack(alignment:.top){
-                VStack(alignment:.leading,spacing:7){Eyebrow(text:"Import");Text("Import your statements").font(.system(size:27,weight:.semibold));Text("Review before anything is saved.").font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary)}
-                Spacer();Pill(text:environmentName,icon:"person.crop.circle");Button{parseTask?.cancel();dismiss()}label:{Image(systemName:"xmark").padding(8)}.buttonStyle(.plain)
+                VStack(alignment:.leading,spacing:7){Eyebrow(text:"Import");SheetHeading(title: "Import your statements");Text("Review before anything is saved.").font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary)}
+                Spacer();Pill(text:environmentName,icon:"person.crop.circle");Button{parseTask?.cancel();dismiss()}label:{Image(systemName:"xmark").padding(8)}.buttonStyle(.plain).accessibilityLabel("Close import")
             }.padding(28)
             Divider()
             HStack{

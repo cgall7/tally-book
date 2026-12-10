@@ -72,7 +72,7 @@ struct RecurringSuggestionsView: View {
     private var revision:Int{model.currentStore?.document.revision ?? -1}
     var body: some View {
         VStack(alignment:.leading,spacing:20){
-            HStack{VStack(alignment:.leading,spacing:7){Text("Suggested recurring items").font(.system(size:25,weight:.semibold));Text("Possible monthly patterns from the last six months.").font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary)};Spacer();Button("Done"){dismiss()}.buttonStyle(TallyBookButtonStyle())}
+            HStack{VStack(alignment:.leading,spacing:7){SheetHeading(title: "Suggested recurring items");Text("Possible monthly patterns from the last six months.").font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary)};Spacer();Button("Done"){dismiss()}.buttonStyle(TallyBookButtonStyle())}
             Text("At least three consecutive monthly observations, with similar dates and amounts. Review each suggestion before adding it to your cash forecast.").font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
             if suggestions.isEmpty{EmptyState(icon:"repeat",title:"No suggestions yet",detail:"Import more history, or add a recurring item yourself.").frame(height:220)}
             else{ScrollView{LazyVStack(spacing:14){ForEach(suggestions){suggestion in
@@ -89,7 +89,7 @@ struct StatementLibrary: View {
     @Environment(\.dismiss) private var dismiss
     var body:some View{
         VStack(alignment:.leading,spacing:20){
-            HStack{VStack(alignment:.leading,spacing:7){Text("Retained statements").font(.system(size:25,weight:.semibold));Text(model.activeEnvironment?.name ?? "").font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary)};Spacer();Button("Done"){dismiss()}.buttonStyle(TallyBookButtonStyle())}
+            HStack{VStack(alignment:.leading,spacing:7){SheetHeading(title: "Retained statements");Text(model.activeEnvironment?.name ?? "").font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary)};Spacer();Button("Done"){dismiss()}.buttonStyle(TallyBookButtonStyle())}
             Text("Original import files are retained inside this encrypted vault. Exporting saves a readable copy to a location you choose.").font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
             let attachments=model.currentStore?.document.attachments ?? []
             if attachments.isEmpty{EmptyState(icon:"doc.text",title:"No statements yet",detail:"Imported statement files appear here, stored inside this vault.").frame(height:220)}

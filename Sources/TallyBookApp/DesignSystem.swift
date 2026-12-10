@@ -202,6 +202,17 @@ func tallyToday() -> String { let f = DateFormatter(); f.dateFormat = "yyyy-MM-d
 func tallyDate(_ value: String) -> Date { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f.date(from: value) ?? Date() }
 func tallyISODate(_ value: Date) -> String { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f.string(from: value) }
 
+struct SheetHeading: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 25, weight: .medium, design: .serif))
+            .foregroundStyle(TallyBookTheme.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 struct EditorFrame<Content: View>: View {
     let title: String
     var subtitle: String = ""
@@ -213,7 +224,7 @@ struct EditorFrame<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.system(size: 25, weight: .semibold, design: .serif)).foregroundStyle(TallyBookTheme.ink)
+                SheetHeading(title: title)
                 if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
             }.padding(28)
             Divider().overlay(TallyBookTheme.line)

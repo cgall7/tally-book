@@ -6,7 +6,7 @@ struct NetWorthBreakdown: View {
     @Environment(\.dismiss) var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            HStack { VStack(alignment: .leading, spacing: 6) { Text("Net worth").font(.system(size: 25, weight: .medium)); Text("As of \(tallyToday())").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.plain) }
+            HStack { VStack(alignment: .leading, spacing: 6) { SheetHeading(title: "Net worth"); Text("As of \(tallyToday())").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); Button { dismiss() } label: { Image(systemName: "xmark").padding(6) }.buttonStyle(.plain).accessibilityLabel("Close").keyboardShortcut(.cancelAction) }
             if let state = model.state {
                 Text("Included asset balances minus liabilities. Investment balances include cash and current holdings once. Each valuation uses its recorded date.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
                 ScrollView {
@@ -67,11 +67,11 @@ struct BudgetCategoryDetail: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(category.name).font(.system(size: 25, weight: .medium))
+                    SheetHeading(title: category.name)
                     Text("Plan and transactions for this category").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
                 }
                 Spacer()
-                Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
+                Button { dismiss() } label: { Image(systemName: "xmark").padding(6) }.buttonStyle(.plain).accessibilityLabel("Close").keyboardShortcut(.cancelAction)
             }
             HStack(spacing: 8) {
                 Button { switchMonth(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).help("Previous month")

@@ -8,7 +8,7 @@ struct ReconciliationHistory: View {
     @Environment(\.dismiss) private var dismiss
     var body:some View{
         VStack(alignment:.leading,spacing:20){
-            HStack{VStack(alignment:.leading,spacing:7){Text("Reconciliation history").font(.system(size:25,weight:.semibold));Text(account.name).font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary)};Spacer();Button("Done"){dismiss()}.buttonStyle(TallyBookButtonStyle())}
+            HStack{VStack(alignment:.leading,spacing:7){SheetHeading(title: "Reconciliation history");Text(account.name).font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary)};Spacer();Button("Done"){dismiss()}.buttonStyle(TallyBookButtonStyle())}
             Text("Each comparison keeps the ledger balance recorded at that moment. Later edits mark affected comparisons for review.").font(.system(size:12)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
             if let state = model.state {
                 let end = tallyToday()

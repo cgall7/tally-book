@@ -35,7 +35,7 @@ struct BalanceUpdate: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 7) {
                     Eyebrow(text: "Net worth")
-                    Text("Update balances").font(.system(size: 27, weight: .semibold))
+                    SheetHeading(title: "Update balances")
                     Text("Enter a balance for each account you want to update on this date. Leave the others blank.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
                 }
                 Spacer()

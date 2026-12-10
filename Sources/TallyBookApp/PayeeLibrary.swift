@@ -19,7 +19,7 @@ struct PayeeLibrary: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 7) {
-                Text("Payees").font(.system(size: 27, weight: .semibold))
+                SheetHeading(title: "Payees")
                 Text("What Tally Book does with each counterparty on the next import. \(model.state?.payees.count ?? 0) remembered.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
             }.padding(28)
             Divider().overlay(TallyBookTheme.line)
