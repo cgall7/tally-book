@@ -20,7 +20,7 @@ struct BudgetView: View {
                         Spacer()
                         Button { proposal = true } label: { Label("Build from my spending", systemImage: "sparkles") }.buttonStyle(TallyBookButtonStyle(prominent: true))
                     }
-                    HStack(spacing: 8) { Button { changeMonth(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).help("Previous month"); Text(tallyMonthLabel(month)).font(.system(size: 16, weight: .medium)).frame(width: 120); Button { changeMonth(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).help("Next month"); if month != String(tallyToday().prefix(7)) { Button("This month") { month = String(tallyToday().prefix(7)) }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(TallyBookTheme.forest) }; Spacer(); Button("Edit monthly plan") { editBudget = true }.buttonStyle(TallyBookButtonStyle()) }
+                    HStack(spacing: 8) { Button { changeMonth(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).help("Previous month"); Text(tallyMonthLabel(month)).font(.system(size: 16, weight: .medium)).lineLimit(1).fixedSize().frame(minWidth: 135); Button { changeMonth(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).help("Next month"); if month != String(tallyToday().prefix(7)) { Button("This month") { month = String(tallyToday().prefix(7)) }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(TallyBookTheme.forest) }; Spacer(); Button("Edit monthly plan") { editBudget = true }.buttonStyle(TallyBookButtonStyle()) }
                     if overview.spending == 0, let latest = latestMonthWithSpending(state) {
                         Button { month = latest } label: {
                             HStack(spacing: 7) {
@@ -29,11 +29,7 @@ struct BudgetView: View {
                             }.foregroundStyle(TallyBookTheme.secondary)
                         }.buttonStyle(.plain).help("Jump to the most recent month with spending")
                     }
-                    HStack(spacing: 18) {
-                        budgetMetric("TAKE-HOME INCOME", amount: overview.incomeKnown ? overview.income : nil, note: overview.incomeKnown ? "Recorded this month" : "Add income to complete your plan", color: TallyBookTheme.forest)
-                        budgetMetric("SPENDING", amount: overview.spending, note: "Transfers and card payments excluded", color: TallyBookTheme.ink)
-                        budgetMetric("PLAN REMAINING", amount: overview.budgetRemaining, note: "Of \(tallyMoney(overview.budgetTotal)) planned", color: overview.budgetRemaining >= 0 ? TallyBookTheme.forest : TallyBookTheme.coral)
-                    }
+                    BudgetBreakdownCard(state: state, overview: overview)
                     BudgetOverspendCard(month: month, onSelect: { category, cardMonth in detailMonth = cardMonth; detailCategory = category })
                     TallyBookCard {
                         VStack(alignment: .leading, spacing: 23) {
@@ -90,9 +86,6 @@ struct BudgetView: View {
     private func latestMonthWithSpending(_ state: FinanceState) -> String? {
         let months = Set(state.transactions.filter { $0.kind == .expense && $0.status == .posted }.map { String($0.date.prefix(7)) })
         return months.filter { $0 <= String(tallyToday().prefix(7)) }.max()
-    }
-    private func budgetMetric(_ label: String, amount: Decimal?, note: String, color: Color) -> some View {
-        TallyBookCard { VStack(alignment: .leading, spacing: 12) { Eyebrow(text: label); if let amount { AmountText(amount: amount, size: 30, weight: .medium).foregroundStyle(color) } else { Text("Not yet known").font(.system(size: 24, weight: .medium)).foregroundStyle(TallyBookTheme.secondary) }; Text(note).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) } }
     }
     private func budgetRow(_ line: BudgetLine, state: FinanceState) -> some View {
         let spent = FinanceEngine.categorySpending(state, categoryID: line.categoryID, month: month)
