@@ -30,7 +30,7 @@ struct OverviewView: View {
                     BackupStatusView(showCurrentStatus: false)
                     netWorthCard(state, overview: overview)
                     HStack(alignment: .top, spacing: 22) {
-                        spendingCard(state, overview: overview).frame(maxWidth: .infinity)
+                        OverviewSpendingCard(state: state, overview: overview).frame(maxWidth: .infinity)
                         goalsCard(state).frame(width: 295)
                     }
                     HStack(alignment: .top, spacing: 22) {
@@ -135,32 +135,6 @@ struct OverviewView: View {
     }
     private func heroMetric(_ name: String, amount: Decimal, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 7) { HStack(spacing: 5) { Image(systemName: icon).font(.system(size: 9)); Eyebrow(text: name) }.foregroundStyle(TallyBookTheme.secondary); AmountText(amount: amount, size: 21, weight: .medium).tracking(-0.5) }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-    private func spendingCard(_ state: FinanceState, overview: FinancialOverview) -> some View {
-        let lines = state.budgets.filter { $0.month == month }.sorted { $0.planned > $1.planned }
-        return TallyBookCard {
-            VStack(alignment: .leading, spacing: 21) {
-                HStack { SectionHeading(title: "Spending vs. plan", subtitle: tallyMonthLabel(month)); Spacer(); Button { model.selectedPage = "Budget" } label: { Image(systemName: "arrow.up.right").font(.system(size: 14)) }.buttonStyle(.plain).accessibilityLabel("Open budget").help("Open budget") }
-                HStack(alignment: .firstTextBaseline, spacing: 6) { AmountText(amount: overview.spending, size: 28); Text("of \(tallyMoney(overview.budgetTotal)) planned").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
-                GeometryReader { geo in
-                    let ratio = overview.budgetTotal > 0 ? min(tallyNumber(overview.spending / overview.budgetTotal), 1) : 0
-                    ZStack(alignment: .leading) { Capsule().fill(TallyBookTheme.raised); Capsule().fill(TallyBookTheme.chart).frame(width: max(0, geo.size.width * ratio)) }
-                }.frame(height: 7)
-                if lines.isEmpty { Text("No plan for this month yet.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
-                ForEach(Array(lines.prefix(3))) { line in
-                    let category = state.categories.first { $0.id == line.categoryID }
-                    let spent = FinanceEngine.categorySpending(state, categoryID: line.categoryID, month: month)
-                    HStack(spacing: 11) {
-                        Image(systemName: category?.icon ?? "tag").font(.system(size: 13)).foregroundStyle(TallyBookTheme.forest).frame(width: 31, height: 31).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 9))
-                        Text(category?.name ?? "Uncategorized").font(.system(size: 12))
-                        Spacer()
-                        AmountText(amount: spent, size: 12)
-                        Text("/ \(tallyMoney(line.planned))").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
-                    }
-                }
-                HStack { Image(systemName: overview.budgetRemaining >= 0 ? "checkmark.circle" : "exclamationmark.circle"); Text(overview.budgetTotal == 0 ? "No plan for this month yet." : "\(tallyMoney(abs(overview.budgetRemaining))) \(overview.budgetRemaining >= 0 ? "remaining in your plan" : "over your monthly plan")") }.font(.system(size: 11)).foregroundStyle(overview.budgetRemaining >= 0 ? TallyBookTheme.forest : TallyBookTheme.coral)
-            }
-        }
     }
     private func goalsCard(_ state: FinanceState) -> some View {
         VStack(alignment: .leading, spacing: 17) {

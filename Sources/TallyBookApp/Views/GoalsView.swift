@@ -72,6 +72,9 @@ struct GoalEditor: View {
     @State private var inflation = "0"
     @State private var allocations: [String: String] = [:]
     @State private var showOtherAccounts = false
+    @State private var showAllocations = false
+    @FocusState private var nameFocused: Bool
+    @FocusState private var amountFocused: Bool
     @State private var purchase = ""
     @State private var down = "20"
     @State private var closing = "0"
@@ -87,52 +90,166 @@ struct GoalEditor: View {
         Goal(id: goal?.id ?? draftID, name: name, kind: kind, targetAmount: kind == .house ? house.cashTarget : tallyDecimal(target) ?? 0, targetDate: tallyISODate(date), monthlyContribution: tallyDecimal(contribution) ?? 0, beneficiary: beneficiary, priority: goal?.priority ?? 1, annualGrowthRate: tallyDecimal(growth) ?? 0, inflationRate: tallyDecimal(inflation) ?? 0, allocations: allocations.compactMap { id, value in guard let amount = tallyDecimal(value), amount > 0 else { return nil }; return GoalAllocation(accountID: id, amount: amount) }, eligibleAccountIDs: showOtherAccounts ? allocations.filter { (tallyDecimal($0.value) ?? 0) > 0 }.map(\.key) : [], housePlan: kind == .house ? house : nil, revision: (goal?.revision ?? 0) + 1)
     }
     private var valid: Bool { (kind != .house || [purchase, down, closing, moving, reserves, rate, tax, insurance, hoa].allSatisfy { tallyDecimal($0) != nil }) && !name.isEmpty && draft.targetAmount > 0 && tallyDecimal(contribution) != nil && tallyDecimal(growth) != nil && tallyDecimal(inflation) != nil && allocations.values.allSatisfy { $0.isEmpty || tallyDecimal($0) != nil } }
+    private var currency: String { model.state?.currency ?? "USD" }
+
     var body: some View {
         EditorFrame(title: goal == nil ? "New goal" : "Edit goal", subtitle: model.activeEnvironment?.name ?? "", saveTitle: "Save goal", canSave: valid, cancel: { dismiss() }, save: save) {
-            VStack(alignment: .leading, spacing: 20) {
-                Field(title: "Goal name") { TextField("Our dream home", text: $name) }
-                Picker("Goal type", selection: $kind) { Text("Home").tag(GoalKind.house); Text("Education").tag(GoalKind.education); Text("Emergency").tag(GoalKind.emergency); Text("Something else").tag(GoalKind.custom) }.pickerStyle(.segmented)
-                if kind == .house { houseFields }
-                else { HStack(spacing: 15) { Field(title: "Target amount") { TextField("0", text: $target) }; Field(title: "For whom? · optional") { TextField("Beneficiary", text: $beneficiary) } } }
-                HStack(spacing: 15) { Field(title: "Target date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() }; Field(title: "Planned monthly contribution") { TextField("0", text: $contribution) } }
-                DisclosureGroup("Projection assumptions") {
-                    VStack(alignment: .leading, spacing: 13) {
-                        HStack(spacing: 15) { Field(title: "Annual growth · %") { TextField("0", text: $growth) }; Field(title: "Annual inflation · %") { TextField("0", text: $inflation) } }
-                        Text("Zero growth is the baseline. Contributions are added at month end. Projections are estimates, not guaranteed outcomes.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
-                    }.padding(.top, 10)
-                }.font(.system(size: 12))
-                Divider()
-                SectionHeading(title: "Money set aside", subtitle: "Reserves funds without moving them")
-                ForEach(model.state?.accounts.filter { !$0.isArchived && !$0.kind.isLiability && (showOtherAccounts || $0.kind.isLiquid || (kind == .education && $0.kind == .education)) } ?? []) { account in
-                    HStack { VStack(alignment: .leading, spacing: 4) { Text(account.name).font(.system(size: 12)); if let state = model.state { Text("Balance: \(tallyMoney(FinanceEngine.balance(account, in: state), currency: account.currency))").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) } }; Spacer(); TextField("0", text: Binding(get: { allocations[account.id] ?? "" }, set: { allocations[account.id] = $0 })).textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 120) }
+            VStack(alignment: .leading, spacing: 16) {
+                Field(title: "Goal type") {
+                    Picker("Goal type", selection: $kind) {
+                        Text("Savings").tag(GoalKind.custom)
+                        Text("Home purchase").tag(GoalKind.house)
+                        Text("Education").tag(GoalKind.education)
+                        Text("Emergency").tag(GoalKind.emergency)
+                    }.pickerStyle(.segmented).labelsHidden()
                 }
-                Toggle("Explicitly include other asset accounts", isOn: $showOtherAccounts).font(.system(size: 11))
-                if showOtherAccounts { Text("Only allocate restricted or illiquid assets if they are appropriate for this specific goal.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.coral) }
+                Field(title: "Name") {
+                    TextField(kind == .house ? "e.g. First home" : "What are you saving for?", text: $name)
+                        .focused($nameFocused)
+                }
+                HStack(alignment: .center, spacing: 16) {
+                    Field(title: (kind == .house ? "Purchase price" : "Savings target") + " · " + currency) {
+                        TextField("0.00", text: kind == .house ? $purchase : $target)
+                            .font(.system(size: 23, weight: .medium)).monospacedDigit()
+                            .focused($amountFocused)
+                    }
+                    Field(title: "Target date") {
+                        DatePicker("Target date", selection: $date, displayedComponents: .date).labelsHidden()
+                    }
+                }.padding(14).background(TallyBookTheme.mint.opacity(0.65), in: RoundedRectangle(cornerRadius: 10))
+                if kind == .house { houseFields }
+                Field(title: "Monthly contribution · " + currency) {
+                    TextField("0.00", text: $contribution).monospacedDigit()
+                }
                 if let state = model.state, draft.targetAmount > 0 {
-                    let preview = previewState(state)
-                    let p = FinanceEngine.goalProjection(draft, in: preview)
-                    VStack(alignment: .leading, spacing: 13) {
-                        Eyebrow(text: "Your plan, recalculated")
-                        HStack { VStack(alignment: .leading, spacing: 5) { Text("Required each month").font(.system(size: 11)); AmountText(amount: p.monthlyRequired, size: 26) }; Spacer(); VStack(alignment: .trailing, spacing: 5) { Text("Projected at target date").font(.system(size: 11)); AmountText(amount: p.projectedAmount, size: 22) } }
-                        if p.shortfall > 0 { Text("\(tallyMoney(p.shortfall)) projected gap at your current contribution.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.coral) }
-                        ForEach(p.warnings, id: \.self) { Text($0).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }
-                    }.padding(19).background(TallyBookTheme.mint.opacity(0.55), in: RoundedRectangle(cornerRadius: 13))
+                    projection(in: state)
+                }
+                if kind == .education {
+                    Field(title: "Beneficiary · optional") { TextField("Name", text: $beneficiary) }
+                } else if kind != .house {
+                    DisclosureGroup(beneficiary.isEmpty ? "Add a beneficiary" : "Beneficiary · " + beneficiary) {
+                        TextField("Beneficiary name", text: $beneficiary).textFieldStyle(.roundedBorder)
+                    }
+                }
+                Divider()
+                DisclosureGroup(isExpanded: $showAllocations) {
+                    allocationFields.padding(.top, 8)
+                } label: {
+                    HStack {
+                        Text("Money set aside")
+                        Spacer()
+                        let count = draft.allocations.count
+                        Text(count == 0 ? "None" : "\(count) \(count == 1 ? "account" : "accounts")")
+                            .foregroundStyle(TallyBookTheme.secondary)
+                    }
+                }
+                DisclosureGroup("Projection assumptions") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 14) {
+                            Field(title: "Annual growth · %") { TextField("0", text: $growth) }
+                            Field(title: "Annual inflation · %") { TextField("0", text: $inflation) }
+                        }
+                        Text("Contributions are added at month end. Growth and inflation are annual estimates.").font(.caption)
+                    }.padding(.top, 8)
                 }
             }
-        }.onAppear(perform: load)
+        }
+        .onAppear {
+            load()
+            groupTargetAmounts()
+            nameFocused = goal == nil
+        }
+        .onChange(of: amountFocused) { _, focused in
+            if !focused { groupTargetAmounts() }
+        }
+    }
+
+    private func groupTargetAmounts() {
+        // Match the comma grouping and decimal point accepted by tallyDecimal.
+        let format = Decimal.FormatStyle.number.locale(Locale(identifier: "en_US"))
+            .precision(.fractionLength(0...18))
+        if let value = tallyDecimal(target) { target = value.formatted(format) }
+        if let value = tallyDecimal(purchase) { purchase = value.formatted(format) }
+    }
+
+    private func projection(in state: FinanceState) -> some View {
+        let estimate = FinanceEngine.goalProjection(draft, in: previewState(state))
+        let due = estimate.monthsRemaining == 0
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(due ? "Needed by target date" : "Needed each month").font(.callout)
+                Spacer()
+                Text(tallyMoney(estimate.monthlyRequired, currency: state.currency, decimals: 2))
+                    .font(.system(size: 18, weight: .semibold)).monospacedDigit()
+            }
+            if !due && tallyDecimal(contribution) != estimate.monthlyRequired {
+                Button("Use this contribution") { contribution = Money.exactString(estimate.monthlyRequired) }
+                    .buttonStyle(.link)
+            }
+            Text("Projected by \(tallyMonthLabel(draft.targetDate)) · \(tallyMoney(estimate.projectedAmount, currency: currency, decimals: 2))")
+                .font(.callout)
+            if estimate.shortfall > 0 {
+                Text("\(tallyMoney(estimate.shortfall, currency: currency, decimals: 2)) short at the current contribution.")
+                    .font(.caption)
+            }
+            ForEach(estimate.warnings, id: \.self) { Text($0).font(.caption) }
+        }
+        .foregroundStyle(TallyBookTheme.ink)
+        .padding(12).background(TallyBookTheme.raised.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var allocationFields: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Reserve money already in an account for this goal.").font(.caption)
+            ForEach(model.state?.accounts.filter { !$0.isArchived && !$0.kind.isLiability && (showOtherAccounts || $0.kind.isLiquid || (kind == .education && $0.kind == .education)) } ?? []) { account in
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(account.name).font(.callout.weight(.medium))
+                        if let state = model.state {
+                            Text("Balance · \(tallyMoney(FinanceEngine.balance(account, in: state), currency: account.currency, decimals: 2))")
+                                .font(.caption).foregroundStyle(TallyBookTheme.secondary)
+                        }
+                    }
+                    Spacer()
+                    TextField("0", text: Binding(get: { allocations[account.id] ?? "" }, set: { allocations[account.id] = $0 }))
+                        .textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 105)
+                        .accessibilityLabel("Amount set aside from " + account.name)
+                }
+            }
+            Toggle("Include other asset accounts", isOn: $showOtherAccounts)
+            if showOtherAccounts {
+                Text("Only allocate restricted or illiquid assets if they are appropriate for this goal.")
+                    .font(.caption).foregroundStyle(TallyBookTheme.ochre)
+            }
+        }
     }
     private var houseFields: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 15) { Field(title: "Purchase price") { TextField("0", text: $purchase) }; Field(title: "Down payment · %") { TextField("20", text: $down) } }
-            HStack(spacing: 15) { Field(title: "Closing costs") { TextField("0", text: $closing) }; Field(title: "Moving costs") { TextField("0", text: $moving) }; Field(title: "Cash reserves") { TextField("0", text: $reserves) } }
-            HStack { Text("Total cash target").font(.system(size: 12, weight: .medium)); Spacer(); AmountText(amount: house.cashTarget, size: 22) }
+            if purchase.isEmpty, let prior = tallyDecimal(target), prior > 0 {
+                Button("Use \(tallyMoney(prior, currency: currency, decimals: 2)) as the purchase price") {
+                    purchase = target
+                }.buttonStyle(.link)
+            }
+            Field(title: "Down payment · %") { TextField("20", text: $down) }
+            DisclosureGroup("Closing costs, moving and reserves") {
+                HStack(alignment: .top, spacing: 12) {
+                    Field(title: "Closing costs") { TextField("0", text: $closing) }
+                    Field(title: "Moving costs") { TextField("0", text: $moving) }
+                    Field(title: "Cash reserves") { TextField("0", text: $reserves) }
+                }.padding(.top, 8)
+            }
+            HStack {
+                Text("Cash to save for purchase")
+                Spacer()
+                AmountText(amount: house.cashTarget, size: 18, currency: currency)
+            }
             DisclosureGroup("Estimate the mortgage") {
                 VStack(alignment: .leading, spacing: 13) {
                     HStack(spacing: 15) { Field(title: "Interest rate · %") { TextField("0", text: $rate) }; Field(title: "Term") { Picker("Years", selection: $years) { Text("15 years").tag(15); Text("20 years").tag(20); Text("30 years").tag(30) }.labelsHidden() } }
                     HStack(spacing: 15) { Field(title: "Annual property tax") { TextField("0", text: $tax) }; Field(title: "Annual insurance") { TextField("0", text: $insurance) } }
                     Field(title: "Monthly HOA / other") { TextField("0", text: $hoa) }
                     let payment = FinanceEngine.mortgagePayment(principal: house.mortgagePrincipal, annualRate: house.mortgageRate, years: house.mortgageYears) + house.annualTax / 12 + house.annualInsurance / 12 + house.monthlyHOA
-                    HStack { Text("Estimated monthly housing cost").font(.system(size: 11)); Spacer(); AmountText(amount: payment, size: 18) }
+                    HStack { Text("Estimated monthly housing cost").font(.system(size: 11)); Spacer(); AmountText(amount: payment, size: 18, currency: currency) }
                     Text("Using the assumptions above. Add any mortgage insurance and maintenance costs to your monthly budget.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
                 }.padding(.top, 12)
             }.font(.system(size: 12))

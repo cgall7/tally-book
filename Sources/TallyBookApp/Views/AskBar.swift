@@ -17,6 +17,7 @@ struct AskBar: View {
     @State private var allowWeb = false
     @State private var allowWrites = false
     @State private var setup = false
+    @State private var panelHeight: CGFloat = 100
     @State private var hidden = false
     @State private var expandedReasoning: Set<UUID> = []
     @State private var suggestions: [String] = []
@@ -313,9 +314,9 @@ struct AskBar: View {
     private var panel: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text(focus.scopeLine).font(.system(size: 10, weight: .medium)).foregroundStyle(TallyBookTheme.secondary)
+                Text("Ask · " + focus.rawValue.capitalized).font(.system(size: 14, weight: .semibold, design: .serif))
                 Spacer()
-                Button("New question") { ask.clear(focus); draft = "" }.buttonStyle(.plain)
+                Button("New question") { ask.clear(focus); draft = ""; focused = true }.buttonStyle(.plain)
                     .font(.system(size: 10, weight: .medium)).foregroundStyle(TallyBookTheme.forest)
                 Button { hidden = true } label: { Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)) }
                     .buttonStyle(.plain).foregroundStyle(TallyBookTheme.secondary)
@@ -328,18 +329,22 @@ struct AskBar: View {
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(messages) { message in
                             if message.role == .question {
-                                HStack { Spacer(minLength: 80)
-                                    Text(message.text).font(.system(size: 12)).padding(.horizontal, 12).padding(.vertical, 8)
-                                        .background(TallyBookTheme.mint, in: RoundedRectangle(cornerRadius: 12))
-                                }
+                                Text(message.text)
+                                    .font(.system(size: 13, weight: .medium)).textSelection(.enabled)
+                                    .padding(.horizontal, 12).padding(.vertical, 7)
+                                    .background(TallyBookTheme.mint, in: RoundedRectangle(cornerRadius: 9))
+                                    .accessibilityLabel("Your question: " + message.text)
                             } else {
                                 answer(message).id(message.id)
                             }
                         }
                     }
-                    .padding(.horizontal, 32).padding(.bottom, 14)
+                    .frame(maxWidth: 720, alignment: .leading)
+                    .padding(.horizontal, 32).padding(.bottom, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { panelHeight = $0 }
                 }
-                .frame(maxHeight: 264)
+                .frame(height: min(284, max(40, panelHeight)))
                 .onChange(of: messages.last?.text) { _, _ in scroll(proxy) }
                 .onChange(of: messages.count) { _, _ in scroll(proxy) }
             }
@@ -352,13 +357,6 @@ struct AskBar: View {
         let evidenceIsCurrent = approvalsAreCurrent && message.statementEvidenceIsCurrent(in: model.state)
         return VStack(alignment: .leading, spacing: 8) {
 
-            if !message.evidence.isEmpty {
-                DisclosureGroup("Evidence and history coverage (\(message.evidence.count) queries)") {
-                    ForEach(Array(message.evidence.enumerated()), id: \.offset) { _, item in
-                        Text(item).font(.system(size: 10, design: .monospaced)).textSelection(.enabled)
-                    }
-                }.font(.system(size: 11))
-            }
             if let error = message.error {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle").font(.system(size: 10))
@@ -370,8 +368,17 @@ struct AskBar: View {
                       : "A merchant alias approval was revoked. Calculate again to refresh this answer.", systemImage: "exclamationmark.triangle")
                     .font(.system(size: 12)).foregroundStyle(TallyBookTheme.coral)
             } else if !message.text.isEmpty {
-                Text(message.text).font(.system(size: 13)).lineSpacing(4)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                if message.localCalculation, let split = message.text.firstIndex(of: "\n") {
+                    Text(String(message.text[..<split]))
+                        .font(.system(size: 18, weight: .medium, design: .serif))
+                        .textSelection(.enabled).accessibilityAddTraits(.isHeader)
+                    Text(String(message.text[message.text.index(after: split)...]))
+                        .font(.callout).lineSpacing(3).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(message.text).font(.system(size: 14)).lineSpacing(3)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
             } else if message.isStreaming && message.reasoning.isEmpty {
                 Text("Reading the ledger…").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
             }
@@ -401,32 +408,47 @@ struct AskBar: View {
                     }
                 }.font(.system(size: 11))
             }
+            if evidenceIsCurrent && !message.evidence.isEmpty {
+                DisclosureGroup("Evidence · \(message.evidence.count) \(message.evidence.count == 1 ? "query" : "queries")") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(message.evidence.enumerated()), id: \.offset) { _, item in
+                            Text(item).textSelection(.enabled)
+                        }
+                    }.font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                }.font(.callout)
+            }
             if !message.reasoning.isEmpty { reasoning(message) }
-            HStack(spacing: 10) {
-                if message.isStreaming {
+            if message.isStreaming {
+                HStack {
                     ProgressView().controlSize(.mini)
-                    Button("Stop") { ask.stop(focus) }.buttonStyle(.plain)
-                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(TallyBookTheme.coral)
-                } else {
-                    if let id = message.egressID, let environmentID = message.environmentID,
-                       let record = model.egress.first(where: { $0.id == id }) {
-                        Button { inspecting = SupportingRecord(id: id, environmentID: environmentID) } label: {
-                            Text("Sent to \(record.provider) · \(tallyBytes(record.requestBytes)) · View")
-                                .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(TallyBookTheme.forest)
-                        }.buttonStyle(.plain)
-                        .help("See the exact text Tally Book sent and what came back")
-                    } else {
-                        Text(message.providerName).font(.system(size: 9, weight: .semibold)).tracking(0.3).foregroundStyle(TallyBookTheme.secondary)
+                    Button("Stop") { ask.stop(focus) }.buttonStyle(.link)
+                }
+            } else {
+                HStack(spacing: 12) {
+                    if !message.disclosure.isEmpty || message.egressID != nil {
+                        DisclosureGroup("Sharing details") {
+                            VStack(alignment: .leading, spacing: 5) {
+                                if !message.disclosure.isEmpty { Text(message.disclosure) }
+                                if let id = message.egressID, let environmentID = message.environmentID,
+                                   let record = model.egress.first(where: { $0.id == id }) {
+                                    Button("View request to \(record.provider) · \(tallyBytes(record.requestBytes))") {
+                                        inspecting = SupportingRecord(id: id, environmentID: environmentID)
+                                    }.buttonStyle(.link)
+                                }
+                                if message.seconds > 0 { Text(String(format: "Response time %.1fs", message.seconds)) }
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
+                        }
+                    } else if !message.providerName.isEmpty {
+                        Text(message.providerName)
                     }
-                    if message.seconds > 0 { Text(String(format: "%.1fs", message.seconds)).font(.system(size: 9)).foregroundStyle(TallyBookTheme.secondary) }
-                    if !message.disclosure.isEmpty { Text(message.disclosure).font(.system(size: 9)).foregroundStyle(TallyBookTheme.secondary).lineLimit(1) }
                     Spacer()
                     if evidenceIsCurrent && !message.text.isEmpty {
-                        Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(message.text, forType: .string) }
-                            .buttonStyle(.plain).font(.system(size: 9, weight: .semibold)).foregroundStyle(TallyBookTheme.forest)
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(message.text, forType: .string)
+                        } label: { Label("Copy", systemImage: "doc.on.doc") }.buttonStyle(.link)
                     }
-                }
+                }.font(.caption).foregroundStyle(TallyBookTheme.secondary)
             }
         }
     }
@@ -486,7 +508,7 @@ struct AskBar: View {
 
     private func scroll(_ proxy: ScrollViewProxy) {
         guard let last = messages.last else { return }
-        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) }
+        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: last.isStreaming ? .bottom : .top) }
     }
 
     private func installed(_ service: LocalAIService) -> Bool {
