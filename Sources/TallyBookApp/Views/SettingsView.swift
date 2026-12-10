@@ -24,10 +24,39 @@ struct SettingsView: View {
     private enum AgentEditorMode: String, Identifiable { case readOnly, editing; var id: String { rawValue } }
     @State private var agentEditor: AgentEditorMode?
     var body: some View {
+        ScrollViewReader { scroll in
+            settingsContent(scroll)
+        }
+        .sheet(item: $agentEditor) { mode in AgentConnectionEditor(initiallyReadOnly: mode == .readOnly) }
+        .sheet(isPresented: $newEnvironment) { EnvironmentEditor() }
+        .sheet(isPresented: $recurring) { RecurringEditor() }
+        .sheet(item: $editingRecurring) { RecurringEditor(item: $0) }
+        .sheet(item: $editingCategory) { CategoryEditor(original: $0) }
+        .sheet(item: $editingRule) { RuleEditor(original: $0) }
+        .sheet(item: $ruleHistoryPreview) { RuleHistoryPreviewSheet(preview: $0) }
+        .sheet(isPresented: $recurringSuggestions) { RecurringSuggestionsView() }
+        .sheet(isPresented: $statementLibrary) { StatementLibrary() }
+        .sheet(isPresented: $payees) { PayeeLibrary() }
+        .sheet(isPresented: $exchange) { ExchangeRateEditor() }
+        .sheet(isPresented: $renaming) { EditorFrame(title: "Rename environment", subtitle: "Data, permissions, and agent connections stay bound to this environment.", saveTitle: "Rename", canSave: !rename.trimmingCharacters(in: .whitespaces).isEmpty, cancel: { renaming=false }, save: { model.renameEnvironment(id: renameID, name: rename); renaming=false }) { Field(title: "Environment name") { TextField("Name", text: $rename) } } }
+        .confirmationDialog("Archive this environment?", isPresented: Binding(get: { archiveID != nil }, set: { if !$0 { archiveID=nil } })) { Button("Archive environment") { if let id=archiveID { model.archiveEnvironment(id: id) }; archiveID=nil }; Button("Cancel", role: .cancel) { archiveID=nil } } message: { Text("The local vault is retained. Agent access to the archived environment is blocked.") }
+    }
+    private func settingsContent(_ scroll: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                VStack(alignment: .leading, spacing: 7) { Text("Settings").font(.system(size: 30, weight: .semibold, design: .serif)).tracking(-0.8); Text("Environments, agent access, backups, and rules.").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }
-                AppearanceSettings()
+                HStack {
+                    PageHeading(title: "Settings", subtitle: "Manage this Mac and your financial environments.")
+                    Spacer()
+                    Menu("Go to section") {
+                        ForEach(["Appearance", "Environments", "Statements", "Bank connection", "Private AI", "Agent access", "Backup & export"], id: \.self) { name in
+                            Button(name) { scroll.scrollTo(name, anchor: .top) }
+                        }
+                        if model.state != nil {
+                            Button("Categorization rules") { scroll.scrollTo("Categorization rules", anchor: .top) }
+                        }
+                    }.fixedSize()
+                }
+                AppearanceSettings().id("Appearance")
                 TallyBookCard {
                     VStack(alignment: .leading, spacing: 20) {
                         HStack { SectionHeading(title: "Environments", subtitle: "Each has its own encrypted vault"); Spacer(); Button { newEnvironment = true } label: { Label("New", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle()) }
@@ -52,7 +81,7 @@ struct SettingsView: View {
                         Toggle("Keep the previous environment unlocked for agent work", isOn: $model.keepUnlocked).font(.system(size: 12))
                         Text("Off by default. Existing agent profiles always remain bound to their original environment.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
                     }
-                }
+                }.id("Environments")
                 TallyBookCard {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack { SectionHeading(title: "Statement inbox", subtitle: "Imports statements from a folder you choose"); Spacer(); if model.inboxPath != nil { Button("Check now") { model.checkInbox() }.buttonStyle(TallyBookButtonStyle(prominent: true)) } }
@@ -70,10 +99,10 @@ struct SettingsView: View {
                         if let summary = model.inboxSummary { Text(summary).font(.system(size: 11, weight: .medium)) }
                         Text("Tally Book imports a file only when it recognizes the layout and every row is already classified. Anything uncertain stays in the folder for the import review.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
                     }
-                }
+                }.id("Statements")
                 StatementsCard()
-                BankBridgeCard()
-                PrivateAICard(ask: model.ask)
+                BankBridgeCard().id("Bank connection")
+                PrivateAICard(ask: model.ask).id("Private AI")
                 EgressLedgerCard()
                 TallyBookCard {
                     VStack(alignment: .leading, spacing: 20) {
@@ -100,7 +129,7 @@ struct SettingsView: View {
                         }
 
                     }
-                }
+                }.id("Agent access")
                 TallyBookCard {
                     VStack(alignment: .leading, spacing: 20) {
                         SectionHeading(title: "Backup & export", subtitle: "Encrypted local backups, plaintext exports")
@@ -114,7 +143,7 @@ struct SettingsView: View {
                         Text("CSV and JSON exports are plaintext and should be stored carefully. Restoring a backup creates a separate environment and does not restore agent access.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
                         Field(title: "Local storage") { Text(model.storagePath).font(.system(size: 10, design: .monospaced)).textSelection(.enabled).foregroundStyle(TallyBookTheme.secondary) }
                     }
-                }
+                }.id("Backup & export")
                 if let state = model.state {
                     TallyBookCard {
                         VStack(alignment: .leading, spacing: 17) {
@@ -141,7 +170,7 @@ struct SettingsView: View {
                                 }.font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
                             }
                         }
-                    }
+                    }.id("Categorization rules")
                     TallyBookCard {
                         HStack(spacing: 14) {
                             VStack(alignment: .leading, spacing: 5) {
@@ -173,19 +202,6 @@ struct SettingsView: View {
                 }
             }.padding(32)
         }
-        .sheet(item: $agentEditor) { mode in AgentConnectionEditor(initiallyReadOnly: mode == .readOnly) }
-        .sheet(isPresented: $newEnvironment) { EnvironmentEditor() }
-        .sheet(isPresented: $recurring) { RecurringEditor() }
-        .sheet(item: $editingRecurring) { RecurringEditor(item: $0) }
-        .sheet(item: $editingCategory) { CategoryEditor(original: $0) }
-        .sheet(item: $editingRule) { RuleEditor(original: $0) }
-        .sheet(item: $ruleHistoryPreview) { RuleHistoryPreviewSheet(preview: $0) }
-        .sheet(isPresented: $recurringSuggestions) { RecurringSuggestionsView() }
-        .sheet(isPresented: $statementLibrary) { StatementLibrary() }
-        .sheet(isPresented: $payees) { PayeeLibrary() }
-        .sheet(isPresented: $exchange) { ExchangeRateEditor() }
-        .sheet(isPresented: $renaming) { EditorFrame(title: "Rename environment", subtitle: "Data, permissions, and agent connections stay bound to this environment.", saveTitle: "Rename", canSave: !rename.trimmingCharacters(in: .whitespaces).isEmpty, cancel: { renaming=false }, save: { model.renameEnvironment(id: renameID, name: rename); renaming=false }) { Field(title: "Environment name") { TextField("Name", text: $rename) } } }
-        .confirmationDialog("Archive this environment?", isPresented: Binding(get: { archiveID != nil }, set: { if !$0 { archiveID=nil } })) { Button("Archive environment") { if let id=archiveID { model.archiveEnvironment(id: id) }; archiveID=nil }; Button("Cancel", role: .cancel) { archiveID=nil } } message: { Text("The local vault is retained. Agent access to the archived environment is blocked.") }
     }
     private func addCategory() { let name=categoryName.trimmingCharacters(in: .whitespacesAndNewlines); guard !name.isEmpty else{return}; model.mutate(label: "Added category \(name)") { state in guard !state.categories.contains(where:{$0.name.caseInsensitiveCompare(name) == .orderedSame}) else{throw FinanceError.invalid("A category with that name already exists.")}; state.categories.append(Category(name: name, icon: categoryIcon)) }; if model.error == nil { categoryName="" } }
     private func addRule() { let match=ruleMatch.trimmingCharacters(in:.whitespacesAndNewlines);guard !match.isEmpty else{return}; model.mutate(label: "Created categorization rule") { $0.rules.append(CategorizationRule(contains: match, categoryID: ruleCategory)) }; if model.error == nil { ruleMatch="" } }

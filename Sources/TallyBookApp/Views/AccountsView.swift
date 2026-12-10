@@ -11,19 +11,25 @@ struct AccountsView: View {
         if let state = model.state {
             ScrollView {
                 VStack(alignment: .leading, spacing: 27) {
-                    HStack { VStack(alignment: .leading, spacing: 7) { Text("Accounts").font(.system(size: 30, weight: .semibold, design: .serif)).tracking(-0.8); Text("Balances as of \(tallyToday())").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); Button { add = true } label: { Label("Add account", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
-                    HStack(spacing: 20) {
-                        let o = FinanceEngine.overview(state)
-                        TallyBookCard { VStack(alignment: .leading, spacing: 10) { Eyebrow(text: "Assets"); AmountText(amount: o.assets, size: 33); Text("Cash, investments, and property").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) } }
-                        TallyBookCard { VStack(alignment: .leading, spacing: 10) { Eyebrow(text: "Liabilities"); AmountText(amount: o.liabilities, size: 33); Text("Credit cards, loans, and mortgages").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) } }
-                        TallyBookCard { VStack(alignment: .leading, spacing: 10) { Eyebrow(text: "Net worth"); AmountText(amount: o.netWorth, size: 33).foregroundStyle(TallyBookTheme.forest); Text("Included assets minus liabilities").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) } }
+                    HStack { PageHeading(title: "Accounts", subtitle: "Balances as of \(tallyToday())"); Spacer(); Button { add = true } label: { Label("Add account", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
+                    if !state.accounts.isEmpty {
+                        let summary = FinanceEngine.overview(state)
+                        TallyBookCard {
+                            VStack(alignment: .leading, spacing: 14) {
+                                SectionHeading(title: "Net worth", subtitle: "Assets less liabilities across included accounts")
+                                AmountText(amount: summary.netWorth, size: 36, currency: state.currency)
+                                Divider()
+                                LabeledContent("Assets") { AmountText(amount: summary.assets, currency: state.currency) }
+                                LabeledContent("Liabilities") { AmountText(amount: summary.liabilities, currency: state.currency) }
+                            }
+                        }
                     }
                     if state.accounts.isEmpty { EmptyState(icon: "wallet.bifold", title: "No accounts yet", detail: "Add a checking account, credit card, or investment.", action: "Add an account", perform: { add = true }).frame(height: 300) }
                     ForEach(["Everyday money", "Investments", "Property & other", "Liabilities"], id: \.self) { group in
                         let accounts = state.accounts.filter { !$0.isArchived && accountGroup($0.kind) == group }
                         if !accounts.isEmpty {
                             VStack(alignment: .leading, spacing: 15) {
-                                HStack { SectionHeading(title: group); Spacer(); AmountText(amount: accounts.reduce(Decimal(0)) { $0 + ($1.kind.isLiability ? -1 : 1) * (FinanceEngine.converted(FinanceEngine.balance($1, in: state), from: $1.currency, in: state, asOf: tallyToday()) ?? 0) }, size: 17).foregroundStyle(TallyBookTheme.secondary) }
+                                HStack { SectionHeading(title: group); Spacer(); AmountText(amount: accounts.reduce(Decimal(0)) { $0 + ($1.kind.isLiability ? -1 : 1) * (FinanceEngine.converted(FinanceEngine.balance($1, in: state), from: $1.currency, in: state, asOf: tallyToday()) ?? 0) }, size: 17, currency: state.currency).foregroundStyle(TallyBookTheme.secondary) }
                                 ForEach(accounts) { account in accountRow(account, state: state) }
                             }
                         }
@@ -68,7 +74,7 @@ struct AccountsView: View {
                 Button("Reconcile statement") { reconciling = account }
                 Button("Reconciliation history") { history = account }
                 Button(account.isArchived ? "Restore account" : "Archive account") { model.mutate(label: "Updated account visibility") { s in if let i = s.accounts.firstIndex(where: { $0.id == account.id }) { s.accounts[i].isArchived.toggle(); s.accounts[i].revision += 1 } } }
-            } label: { Image(systemName: "ellipsis").frame(width: 25, height: 30) }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 30)
+            } label: { Image(systemName: "ellipsis").frame(width: 25, height: 30) }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 30).accessibilityLabel("Actions for \(account.name)")
         }.padding(19).background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(TallyBookTheme.line, lineWidth: 1))
     }
 }

@@ -68,19 +68,21 @@ struct OverviewView: View {
             VStack(alignment: .leading, spacing: 22) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 7) { Text("TOTAL NET WORTH").font(.system(size: 10, weight: .semibold)).tracking(1.5); Button { breakdown = true } label: { Image(systemName: "info.circle").font(.system(size: 10)) }.buttonStyle(.plain).help("See exactly how net worth is calculated") }.foregroundStyle(TallyBookTheme.secondary)
+                        HStack(spacing: 7) { Text("TOTAL NET WORTH").font(.system(size: 10, weight: .semibold)).tracking(1.5); Button { breakdown = true } label: { Image(systemName: "info.circle").font(.system(size: 10)) }.buttonStyle(.plain).accessibilityLabel("Net worth breakdown").help("See exactly how net worth is calculated") }.foregroundStyle(TallyBookTheme.secondary)
                         AmountText(amount: overview.netWorth, size: 46, weight: .medium, currency: state.currency).tracking(-1.9)
                         HStack(spacing: 7) {
-                            Pill(text: "\(change >= 0 ? "+" : "")\(tallyMoney(change))", color: change >= 0 ? TallyBookTheme.forest : TallyBookTheme.coral, icon: change >= 0 ? "arrow.up.right" : "arrow.down.right")
+                            Pill(text: "\(change >= 0 ? "+" : "")\(tallyMoney(change, currency: state.currency))", color: change >= 0 ? TallyBookTheme.forest : TallyBookTheme.coral, icon: change >= 0 ? "arrow.up.right" : "arrow.down.right")
                             Text("since \(tallyMonthLabel(String((history.first?.date ?? month).prefix(7))))").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
                         }
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 8) {
                         Button("Update balances") { updatingBalances = true }.buttonStyle(TallyBookButtonStyle())
-                        HStack(spacing: 3) { ForEach(["3M", "6M", "1Y"], id: \.self) { value in
-                            Button { period = value } label: { Text(value).font(.system(size: 10, weight: .medium)).padding(.horizontal, 11).padding(.vertical, 7).background(period == value ? TallyBookTheme.ink : .clear, in: RoundedRectangle(cornerRadius: 7)).foregroundStyle(period == value ? TallyBookTheme.canvas : TallyBookTheme.secondary) }.buttonStyle(.plain)
-                        }}.padding(4).background(TallyBookTheme.canvas, in: RoundedRectangle(cornerRadius: 10))
+                        Picker("Net worth history period", selection: $period) {
+                            Text("3M").tag("3M").accessibilityLabel("Three months")
+                            Text("6M").tag("6M").accessibilityLabel("Six months")
+                            Text("1Y").tag("1Y").accessibilityLabel("One year")
+                        }.pickerStyle(.segmented).labelsHidden().fixedSize()
                         if let staleness = balanceAsOf(state) {
                             Text(staleness).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
                         }
@@ -92,11 +94,11 @@ struct OverviewView: View {
                             .foregroundStyle(LinearGradient(colors: [TallyBookTheme.chart.opacity(0.15), TallyBookTheme.chart.opacity(0.01)], startPoint: .top, endPoint: .bottom)).interpolationMethod(.monotone)
                         LineMark(x: .value("Date", tallyDate(point.date)), y: .value("Net worth", tallyNumber(point.value))).foregroundStyle(TallyBookTheme.chart).lineStyle(StrokeStyle(lineWidth: 2.5)).interpolationMethod(.monotone)
                         if let selectedDate, Calendar.current.isDate(tallyDate(point.date), equalTo: selectedDate, toGranularity: .month) {
-                            PointMark(x: .value("Date", tallyDate(point.date)), y: .value("Net worth", tallyNumber(point.value))).foregroundStyle(TallyBookTheme.chart).annotation(position: .top) { Text(tallyMoney(point.value)).font(.system(size: 11, weight: .semibold)).padding(7).background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 7)) }
+                            PointMark(x: .value("Date", tallyDate(point.date)), y: .value("Net worth", tallyNumber(point.value))).foregroundStyle(TallyBookTheme.chart).annotation(position: .top) { Text(tallyMoney(point.value, currency: state.currency)).font(.system(size: 11, weight: .semibold)).padding(7).background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 7)) }
                         }
                     }.chartYScale(domain: minimum...maximum).chartXAxis { AxisMarks(values: .stride(by: .month, count: history.count > 6 ? 2 : 1)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated)).foregroundStyle(TallyBookTheme.secondary) } }
-                    .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [4, 5])).foregroundStyle(TallyBookTheme.line); AxisValueLabel { if let v = value.as(Double.self) { Text("$\(Int(v / 1000))k").font(.system(size: 9)).foregroundStyle(TallyBookTheme.secondary) } } } }
-                    .chartXSelection(value: $selectedDate).frame(height: 170).accessibilityLabel("Net worth history. Current net worth \(tallyMoney(overview.netWorth)). History begins when balance records are available.")
+                    .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [4, 5])).foregroundStyle(TallyBookTheme.line); AxisValueLabel { if let v = value.as(Double.self) { Text(v, format: .currency(code: state.currency).notation(.compactName)).font(.system(size: 9)).foregroundStyle(TallyBookTheme.secondary) } } } }
+                    .chartXSelection(value: $selectedDate).frame(height: 170).accessibilityLabel("Net worth history. Current net worth \(tallyMoney(overview.netWorth, currency: state.currency)). History begins when balance records are available.")
                     Text("Only months with recorded balances appear.").font(.system(size:10)).foregroundStyle(TallyBookTheme.secondary)
                 } else {
                     Text("Add dated transactions or valuations to build history.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary).frame(height: 120)
@@ -138,7 +140,7 @@ struct OverviewView: View {
         let lines = state.budgets.filter { $0.month == month }.sorted { $0.planned > $1.planned }
         return TallyBookCard {
             VStack(alignment: .leading, spacing: 21) {
-                HStack { SectionHeading(title: "Spending vs. plan", subtitle: tallyMonthLabel(month)); Spacer(); Button { model.selectedPage = "Budget" } label: { Image(systemName: "arrow.up.right").font(.system(size: 14)) }.buttonStyle(.plain).help("Open budget") }
+                HStack { SectionHeading(title: "Spending vs. plan", subtitle: tallyMonthLabel(month)); Spacer(); Button { model.selectedPage = "Budget" } label: { Image(systemName: "arrow.up.right").font(.system(size: 14)) }.buttonStyle(.plain).accessibilityLabel("Open budget").help("Open budget") }
                 HStack(alignment: .firstTextBaseline, spacing: 6) { AmountText(amount: overview.spending, size: 28); Text("of \(tallyMoney(overview.budgetTotal)) planned").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
                 GeometryReader { geo in
                     let ratio = overview.budgetTotal > 0 ? min(tallyNumber(overview.spending / overview.budgetTotal), 1) : 0
@@ -187,7 +189,7 @@ struct OverviewView: View {
     private func accountSummary(_ state: FinanceState) -> some View {
         TallyBookCard {
             VStack(alignment: .leading, spacing: 17) {
-                HStack { SectionHeading(title: "Your accounts"); Spacer(); Button { model.selectedPage = "Accounts" } label: { Image(systemName: "arrow.up.right") }.buttonStyle(.plain) }
+                HStack { SectionHeading(title: "Your accounts"); Spacer(); Button { model.selectedPage = "Accounts" } label: { Image(systemName: "arrow.up.right") }.buttonStyle(.plain).accessibilityLabel("Open accounts") }
                 ForEach(Array(state.accounts.filter { !$0.isArchived }.prefix(4))) { account in
                     HStack(spacing: 9) {
                         Image(systemName: accountIcon(account.kind)).font(.system(size: 12)).frame(width: 29, height: 29).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 8))

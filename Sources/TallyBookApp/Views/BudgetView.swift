@@ -16,7 +16,7 @@ struct BudgetView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     HStack {
-                        VStack(alignment: .leading, spacing: 7) { Text("Budget").font(.system(size: 30, weight: .semibold, design: .serif)).tracking(-0.9); Text("Plan vs. actual by category").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }
+                        PageHeading(title: "Budget", subtitle: "Plan vs. actual by category")
                         Spacer()
                         Button { proposal = true } label: { Label("Build from my spending", systemImage: "sparkles") }.buttonStyle(TallyBookButtonStyle(prominent: true))
                     }
@@ -46,11 +46,16 @@ struct BudgetView: View {
                                     HStack { Text("SPENT WITHOUT A PLAN").frame(maxWidth: .infinity, alignment: .leading); Text("SPENT").frame(width: 90, alignment: .trailing) }.font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(TallyBookTheme.secondary)
                                     ForEach(unplanned) { category in
                                         let spent = FinanceEngine.categorySpending(state, categoryID: category.id, month: month)
-                                        HStack(spacing: 15) {
-                                            Image(systemName: category.icon).font(.system(size: 13)).frame(width: 37, height: 37).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 11))
-                                            VStack(alignment: .leading, spacing: 5) { Text(category.name).font(.system(size: 13, weight: .medium)); Text("No plan this month").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }.frame(maxWidth: .infinity, alignment: .leading)
-                                            AmountText(amount: spent, size: 13).frame(width: 90, alignment: .trailing)
-                                        }.padding(.vertical, 2).contentShape(Rectangle()).onTapGesture { detailMonth = month; detailCategory = category }.help("View the transactions and set a plan for this category")
+                                        Button {
+                                            detailMonth = month
+                                            detailCategory = category
+                                        } label: {
+                                            HStack(spacing: 15) {
+                                                Image(systemName: category.icon).font(.system(size: 13)).frame(width: 37, height: 37).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 11))
+                                                VStack(alignment: .leading, spacing: 5) { Text(category.name).font(.system(size: 13, weight: .medium)); Text("No plan this month").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }.frame(maxWidth: .infinity, alignment: .leading)
+                                                AmountText(amount: spent, size: 13).frame(width: 90, alignment: .trailing)
+                                            }.padding(.vertical, 2).contentShape(Rectangle())
+                                        }.buttonStyle(.plain).help("View the transactions and set a plan for this category")
                                     }
                                 }
                             }
@@ -90,22 +95,27 @@ struct BudgetView: View {
     private func budgetRow(_ line: BudgetLine, state: FinanceState) -> some View {
         let spent = FinanceEngine.categorySpending(state, categoryID: line.categoryID, month: month)
         let cat = state.categories.first { $0.id == line.categoryID }
-        return VStack(spacing: 12) {
-            HStack(spacing: 15) {
-                Image(systemName: cat?.icon ?? "tag").font(.system(size: 15)).frame(width: 37, height: 37).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 11))
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(spacing: 7) {
-                        Text(cat?.name ?? "Category").font(.system(size: 13, weight: .medium))
-                        if line.items.count > 1 { Text("\(line.items.count) line items").font(.system(size: 9, weight: .semibold)).foregroundStyle(TallyBookTheme.secondary).padding(.horizontal, 6).padding(.vertical, 2).background(TallyBookTheme.raised, in: Capsule()) }
-                    }
-                    GeometryReader { geo in ZStack(alignment: .leading) { Capsule().fill(TallyBookTheme.raised); Capsule().fill(spent > line.planned ? TallyBookTheme.coral : TallyBookTheme.chart.opacity(0.7)).frame(width: max(0, geo.size.width * min(line.planned > 0 ? tallyNumber(spent / line.planned) : 0, 1))) } }.frame(height: 4, alignment: .leading).frame(maxWidth: 220)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                AmountText(amount: spent, size: 13).frame(width: 90, alignment: .trailing)
-                AmountText(amount: line.planned, size: 13).foregroundStyle(TallyBookTheme.secondary).frame(width: 90, alignment: .trailing)
-                AmountText(amount: line.planned - spent, size: 13).foregroundStyle(spent > line.planned ? TallyBookTheme.coral : TallyBookTheme.forest).frame(width: 100, alignment: .trailing)
-            }
-            Divider().overlay(TallyBookTheme.line.opacity(0.5))
-        }.contentShape(Rectangle()).onTapGesture { detailMonth = month; detailCategory = cat }.help("View the transactions behind this category")
+        return Button {
+            detailMonth = month
+            detailCategory = cat
+        } label: {
+            VStack(spacing: 12) {
+                HStack(spacing: 15) {
+                    Image(systemName: cat?.icon ?? "tag").font(.system(size: 15)).frame(width: 37, height: 37).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 11))
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 7) {
+                            Text(cat?.name ?? "Category").font(.system(size: 13, weight: .medium))
+                            if line.items.count > 1 { Text("\(line.items.count) line items").font(.system(size: 9, weight: .semibold)).foregroundStyle(TallyBookTheme.secondary).padding(.horizontal, 6).padding(.vertical, 2).background(TallyBookTheme.raised, in: Capsule()) }
+                        }
+                        GeometryReader { geo in ZStack(alignment: .leading) { Capsule().fill(TallyBookTheme.raised); Capsule().fill(spent > line.planned ? TallyBookTheme.coral : TallyBookTheme.chart.opacity(0.7)).frame(width: max(0, geo.size.width * min(line.planned > 0 ? tallyNumber(spent / line.planned) : 0, 1))) } }.frame(height: 4, alignment: .leading).frame(maxWidth: 220)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    AmountText(amount: spent, size: 13).frame(width: 90, alignment: .trailing)
+                    AmountText(amount: line.planned, size: 13).foregroundStyle(TallyBookTheme.secondary).frame(width: 90, alignment: .trailing)
+                    AmountText(amount: line.planned - spent, size: 13).foregroundStyle(spent > line.planned ? TallyBookTheme.coral : TallyBookTheme.forest).frame(width: 100, alignment: .trailing)
+                }
+                Divider().overlay(TallyBookTheme.line.opacity(0.5))
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).help("View the transactions behind this category")
     }
 }
 

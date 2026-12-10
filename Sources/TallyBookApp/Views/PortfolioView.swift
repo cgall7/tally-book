@@ -1,6 +1,5 @@
 import SwiftUI
 import AppKit
-import Charts
 import FinanceCore
 
 struct PortfolioView: View {
@@ -13,12 +12,22 @@ struct PortfolioView: View {
     var body: some View {
         if let state = model.state {
             let holdings = FinanceEngine.currentHoldings(state, accountID: selectedAccount.isEmpty ? nil : selectedAccount)
-            let allocations = Dictionary(grouping: holdings, by: \.assetClass).map { Allocation(name: $0.key, value: $0.value.reduce(Decimal(0)) { $0 + (baseValue($1.marketValue, holding: $1, state: state) ?? 0) }) }.filter { $0.value > 0 }.sorted { $0.value > $1.value }
+            let groups = Dictionary(grouping: holdings, by: \.assetClass)
+            let classes: [Allocation] = groups.map { name, positions in
+                let value = positions.reduce(Decimal.zero) { sum, position in
+                    sum + (baseValue(position.marketValue, holding: position, state: state) ?? 0)
+                }
+                return Allocation(name: name, value: value)
+            }
+            let allocations = classes.filter { $0.value > 0 }.sorted {
+                if $0.value == $1.value { return $0.name < $1.name }
+                return $0.value > $1.value
+            }
             let total = holdings.reduce(Decimal(0)) { $0 + (baseValue($1.marketValue, holding: $1, state: state) ?? 0) }
             let missingRates = holdings.filter { baseValue($0.marketValue, holding: $0, state: state) == nil }.count
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    HStack { VStack(alignment: .leading, spacing: 7) { Text("Portfolio").font(.system(size: 30, weight: .semibold, design: .serif)).tracking(-0.8); Text("Market value at recorded prices").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); Button("Record activity") { activity = true }.buttonStyle(TallyBookButtonStyle()); Button { add = true } label: { Label("Add holding", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
+                    HStack { PageHeading(title: "Portfolio", subtitle: "Market value at recorded prices"); Spacer(); Button("Record activity") { activity = true }.buttonStyle(TallyBookButtonStyle()); Button { add = true } label: { Label("Add holding", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
                     HStack(alignment: .top, spacing: 22) {
                         TallyBookCard {
                             VStack(alignment: .leading, spacing: 19) {
@@ -29,19 +38,40 @@ struct PortfolioView: View {
                                 Divider().padding(.vertical, 5)
                                 let known = holdings.reduce(Decimal(0)) { sum, holding in sum + (holding.costBasis.flatMap { basis in baseValue(basis, holding: holding, state: state) } ?? 0) }
                                 let valued = holdings.filter { $0.costBasis != nil }.reduce(Decimal(0)) { $0 + (baseValue($1.marketValue, holding: $1, state: state) ?? 0) }
-                                HStack { VStack(alignment: .leading, spacing: 7) { Eyebrow(text: "Known cost basis"); if holdings.contains(where: { $0.costBasis != nil && baseValue($0.marketValue, holding: $0, state: state) != nil }) { AmountText(amount: known, size: 23) } else { Text("Not available").font(.system(size: 18)).foregroundStyle(TallyBookTheme.secondary) } }; Spacer(); VStack(alignment: .leading, spacing: 7) { Eyebrow(text: "Unrealized gain"); if holdings.contains(where: { $0.costBasis != nil && baseValue($0.marketValue, holding: $0, state: state) != nil }) { AmountText(amount: valued - known, size: 23).foregroundStyle(valued >= known ? TallyBookTheme.forest : TallyBookTheme.coral) } else { Text("Not available").font(.system(size: 18)).foregroundStyle(TallyBookTheme.secondary) } } }
+                                HStack { VStack(alignment: .leading, spacing: 7) { Eyebrow(text: "Known cost basis"); if holdings.contains(where: { $0.costBasis != nil && baseValue($0.marketValue, holding: $0, state: state) != nil }) { AmountText(amount: known, size: 23, currency: state.currency) } else { Text("Not available").font(.system(size: 18)).foregroundStyle(TallyBookTheme.secondary) } }; Spacer(); VStack(alignment: .leading, spacing: 7) { Eyebrow(text: "Unrealized gain"); if holdings.contains(where: { $0.costBasis != nil && baseValue($0.marketValue, holding: $0, state: state) != nil }) { AmountText(amount: valued - known, size: 23, currency: state.currency).foregroundStyle(valued >= known ? TallyBookTheme.forest : TallyBookTheme.coral) } else { Text("Not available").font(.system(size: 18)).foregroundStyle(TallyBookTheme.secondary) } } }
                                 Text("Gains include known basis only, translated at stored exchange rates; currency gains are excluded. Cash is shown in account balances.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
                             }
                         }
                         TallyBookCard {
-                            HStack(spacing: 21) {
-                                Chart(Array(allocations.enumerated()), id: \.element.id) { index, value in SectorMark(angle: .value("Market value", tallyNumber(value.value)), innerRadius: .ratio(0.76), angularInset: 3).cornerRadius(4).foregroundStyle(TallyBookTheme.palette[index % TallyBookTheme.palette.count]) }.frame(width: 157, height: 157).chartBackground { _ in VStack(spacing: 4) { Text("ALLOCATION").font(.system(size: 8, weight: .semibold)).tracking(1); Text("\(allocations.count) classes").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) } }
-                                VStack(alignment: .leading, spacing: 14) { SectionHeading(title: "Allocation"); ForEach(Array(allocations.enumerated()), id: \.element.id) { index, item in HStack(spacing: 8) { Circle().fill(TallyBookTheme.palette[index % TallyBookTheme.palette.count]).frame(width: 7, height: 7); Text(item.name).font(.system(size: 11)); Spacer(); Text(total > 0 ? "\(Int(tallyNumber(item.value / total) * 100))%" : "—").font(.system(size: 11, weight: .medium)).monospacedDigit() } } }
-                            }.frame(minHeight: 240)
-                        }.frame(minWidth: 350)
+                            VStack(alignment: .leading, spacing: 16) {
+                                SectionHeading(title: "Allocation", subtitle: "Market value by asset class")
+                                if allocations.isEmpty {
+                                    Text("No positive asset-class values to show.")
+                                        .foregroundStyle(TallyBookTheme.secondary)
+                                }
+                                ForEach(allocations) { item in
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack {
+                                            Text(item.name)
+                                            Spacer()
+                                            Text(tallyMoney(item.value, currency: state.currency, decimals: 2))
+                                                .fontWeight(.semibold).monospacedDigit()
+                                        }
+                                        if total > 0 {
+                                            let share = tallyNumber(item.value / total)
+                                            ProgressView(value: min(share, 1))
+                                                .tint(TallyBookTheme.chart)
+                                                .accessibilityHidden(true)
+                                            Text(share, format: .percent.precision(.fractionLength(0...1)))
+                                                .font(.caption).foregroundStyle(TallyBookTheme.secondary)
+                                        }
+                                    }.accessibilityElement(children: .combine)
+                                }
+                            }.font(.system(size: 13))
+                        }
                     }
                     HStack { SectionHeading(title: "Holdings", subtitle: "Prices as of their recorded dates"); Spacer(); Picker("Account", selection: $selectedAccount) { Text("All investment accounts").tag(""); ForEach(state.accounts.filter { $0.kind.isInvestment }) { Text($0.name).tag($0.id) } }.labelsHidden().frame(width: 220) }
-                    if holdings.isEmpty { EmptyState(icon: "chart.pie", title: "Invest in a clearer view.", detail: "Add holdings and dated prices to see your allocation. No connected brokerage is required.", action: "Add a holding", perform: { add = true }).frame(height: 280) }
+                    if holdings.isEmpty { EmptyState(icon: "chart.pie", title: "No holdings to show", detail: "Add holdings and dated prices to see your allocation. No connected brokerage is required.", action: "Add a holding", perform: { add = true }).frame(height: 280) }
                     else {
                         TallyBookCard(padding: 0) {
                             VStack(spacing: 0) {

@@ -29,13 +29,15 @@ struct TransactionsView: View {
             let rows = filtered(state)
             VStack(alignment: .leading, spacing: 23) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 7) { Text("Transactions").font(.system(size: 29, weight: .semibold, design: .serif)).tracking(-0.8); Text("\(rows.count) transactions · newest first").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }
+                    PageHeading(title: "Transactions", subtitle: "\(rows.count) transactions")
                     Spacer()
                     Button { model.undoLastChange() } label: { Label("Undo last change", systemImage: "arrow.uturn.backward") }.buttonStyle(TallyBookButtonStyle())
                 }
                 HStack(spacing: 8) {
-                    Button { reviewOnly = false } label: { Text("All transactions").font(.system(size: 11, weight: .semibold)).padding(.horizontal, 14).padding(.vertical, 8).background(!reviewOnly ? TallyBookTheme.ink : TallyBookTheme.surface, in: Capsule()).foregroundStyle(!reviewOnly ? TallyBookTheme.canvas : TallyBookTheme.secondary) }.buttonStyle(.plain)
-                    Button { reviewOnly = true } label: { Text("Needs a category · \(state.transactions.filter { $0.categoryID == nil && $0.kind == .expense && $0.splits.isEmpty }.count)").font(.system(size: 11, weight: .medium)).padding(.horizontal, 14).padding(.vertical, 8).background(reviewOnly ? TallyBookTheme.ink : TallyBookTheme.surface, in: Capsule()).foregroundStyle(reviewOnly ? TallyBookTheme.canvas : TallyBookTheme.secondary) }.buttonStyle(.plain)
+                    Picker("Transaction view", selection: $reviewOnly) {
+                        Text("All transactions").tag(false)
+                        Text("Needs a category · \(state.transactions.filter { $0.categoryID == nil && $0.kind == .expense && $0.splits.isEmpty }.count)").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
                     Menu("Saved views") {
                         ForEach(model.savedFilters) { saved in Button(saved.name) { loadFilter(saved) } }
                         if !model.savedFilters.isEmpty { Menu("Remove saved view") {ForEach(model.savedFilters) {saved in Button(saved.name){model.removeTransactionFilter(id:saved.id)}}} }
@@ -56,11 +58,11 @@ struct TransactionsView: View {
                     HStack { Image(systemName: "magnifyingglass").foregroundStyle(TallyBookTheme.secondary); TextField("Search merchants, notes, amounts…", text: $search).textFieldStyle(.plain).focused($searchFocused) }.font(.system(size: 12)).padding(11).background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 9)).overlay(RoundedRectangle(cornerRadius: 9).stroke(TallyBookTheme.line, lineWidth: 1))
                     Picker("Account", selection: $account) { Text("All accounts").tag(""); ForEach(state.accounts) { Text($0.name).tag($0.id) } }.labelsHidden().frame(width: 165)
                     Picker("Category", selection: $category) { Text("All categories").tag(""); ForEach(state.categories) { Text($0.name).tag($0.id) } }.labelsHidden().frame(width: 155)
-                    Button { moreFilters=true } label: { Image(systemName:"line.3.horizontal.decrease").font(.system(size:13)) }.buttonStyle(TallyBookButtonStyle()).help("Date, type, status, owner, amount, and tag filters")
+                    Button { moreFilters=true } label: { Image(systemName:"line.3.horizontal.decrease").font(.system(size:13)) }.buttonStyle(TallyBookButtonStyle()).accessibilityLabel("More filters").help("Date, type, status, owner, amount, and tag filters")
                     Button { searchFocused = true } label: { EmptyView() }.keyboardShortcut("f", modifiers: .command).frame(width: 0).hidden()
                 }
                 if rows.isEmpty {
-                    EmptyState(icon: "tray", title: hasActiveFilters ? "No matching movements." : "A clean slate.", detail: hasActiveFilters ? "Clear your search and filters to see all transactions." : "Import a statement or add your first transaction to start making sense of your money.", action: hasActiveFilters ? "Clear filters" : "Add a transaction", perform: {
+                    EmptyState(icon: "tray", title: hasActiveFilters ? "No matching transactions" : "No transactions yet", detail: hasActiveFilters ? "Clear your search and filters to see all transactions." : "Import a statement or add your first transaction.", action: hasActiveFilters ? "Clear filters" : "Add a transaction", perform: {
                         if hasActiveFilters { loadFilter(SavedTransactionFilter(name: "")); reviewOnly = false; selection.removeAll() }
                         else { add = true }
                     })

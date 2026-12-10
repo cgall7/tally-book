@@ -52,12 +52,27 @@ struct Eyebrow: View {
     }
 }
 
+struct PageHeading: View {
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 30, weight: .medium, design: .serif))
+                .tracking(-0.7)
+                .accessibilityAddTraits(.isHeader)
+            Text(subtitle).font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary)
+        }
+    }
+}
+
 struct SectionHeading: View {
     let title: String
     var subtitle: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: 19, weight: .semibold, design: .serif)).foregroundStyle(TallyBookTheme.ink)
+            Text(title).font(.system(size: 19, weight: .semibold, design: .serif)).foregroundStyle(TallyBookTheme.ink).accessibilityAddTraits(.isHeader)
             if let subtitle { Text(subtitle).font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
         }
     }

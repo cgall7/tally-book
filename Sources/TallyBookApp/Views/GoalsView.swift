@@ -10,16 +10,16 @@ struct GoalsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 27) {
                     HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 9) { Eyebrow(text: "Goals"); Text("Savings goals").font(.system(size: 31, weight: .medium, design: .serif)).tracking(-0.7); Text("Progress at your current monthly contributions.").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary) }
+                        PageHeading(title: "Savings goals", subtitle: "Progress at your current monthly contributions.")
                         Spacer()
-                        Button { add = true } label: { Label("New goal", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)).padding(.top, 20)
+                        Button { add = true } label: { Label("New goal", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true))
                     }
                     HStack(spacing: 30) {
-                        goalMetric("SET ASIDE", value: state.goals.reduce(Decimal(0)) { $0 + FinanceEngine.goalProjection($1, in: state).funded })
+                        goalMetric("SET ASIDE", value: state.goals.reduce(Decimal(0)) { $0 + FinanceEngine.goalProjection($1, in: state).funded }, currency: state.currency)
                         Divider().frame(height: 45)
-                        goalMetric("PLANNED EACH MONTH", value: state.goals.reduce(Decimal(0)) { $0 + $1.monthlyContribution })
+                        goalMetric("PLANNED EACH MONTH", value: state.goals.reduce(Decimal(0)) { $0 + $1.monthlyContribution }, currency: state.currency)
                         Divider().frame(height: 45)
-                        goalMetric("UNRESERVED LIQUID FUNDS", value: FinanceEngine.availableForGoals(state))
+                        goalMetric("AVAILABLE FOR GOALS", value: FinanceEngine.availableForGoals(state), currency: state.currency)
                     }.padding(.vertical, 17)
                     if state.goals.isEmpty { EmptyState(icon: "flag", title: "No goals yet", detail: "Set a target amount and date. Tally Book works out the monthly contribution.", action: "Create your first goal", perform: { add = true }).frame(height: 330) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 22)], spacing: 22) {
@@ -39,17 +39,17 @@ struct GoalsView: View {
             }.sheet(item: $editing) { GoalEditor(goal: $0) }.sheet(isPresented: $add) { GoalEditor(goal: nil) }
         }
     }
-    private func goalMetric(_ title: String, value: Decimal) -> some View { VStack(alignment: .leading, spacing: 10) { Eyebrow(text: title); AmountText(amount: value, size: 28, weight: .medium) }.frame(maxWidth: .infinity, alignment: .leading) }
+    private func goalMetric(_ title: String, value: Decimal, currency: String) -> some View { VStack(alignment: .leading, spacing: 10) { Eyebrow(text: title); AmountText(amount: value, size: 28, weight: .medium, currency: currency) }.frame(maxWidth: .infinity, alignment: .leading) }
     private func goalCard(_ goal: Goal, state: FinanceState) -> some View {
         let p = FinanceEngine.goalProjection(goal, in: state)
         return TallyBookCard {
             VStack(alignment: .leading, spacing: 20) {
                 HStack { Image(systemName: goal.kind.symbol).font(.system(size: 24, weight: .light)).foregroundStyle(TallyBookTheme.forest).frame(width: 55, height: 55).background(goal.kind == .house ? TallyBookTheme.mint : TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 17)); Spacer(); Pill(text: p.shortfall <= 0 ? "On track" : "Behind target", color: p.shortfall <= 0 ? TallyBookTheme.forest : TallyBookTheme.ochre, icon: p.shortfall <= 0 ? "checkmark" : nil) }
-                VStack(alignment: .leading, spacing: 6) { Text(goal.name).font(.system(size: 22, weight: .medium, design: goal.kind == .house ? .serif : .default)); Text(goal.beneficiary.isEmpty ? "By \(tallyMonthLabel(goal.targetDate))" : "For \(goal.beneficiary) · \(tallyMonthLabel(goal.targetDate))").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) }
-                HStack(alignment: .firstTextBaseline, spacing: 5) { AmountText(amount: p.funded, size: 29); Text("of \(tallyMoney(goal.targetAmount))").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
+                VStack(alignment: .leading, spacing: 6) { Text(goal.name).font(.system(size: 22, weight: .medium, design: .serif)); Text(goal.beneficiary.isEmpty ? "By \(tallyMonthLabel(goal.targetDate))" : "For \(goal.beneficiary) · \(tallyMonthLabel(goal.targetDate))").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) }
+                HStack(alignment: .firstTextBaseline, spacing: 5) { AmountText(amount: p.funded, size: 29, currency: state.currency); Text("of \(tallyMoney(goal.targetAmount, currency: state.currency))").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
                 VStack(spacing: 8) { ProgressView(value: min(1, max(0, p.progress))).tint(TallyBookTheme.chart); HStack { Text("\(Int(p.progress * 100))% funded"); Spacer(); Text("\(p.monthsRemaining) months to go") }.font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }
                 Divider().overlay(TallyBookTheme.line)
-                HStack { VStack(alignment: .leading, spacing: 5) { Eyebrow(text: "Monthly plan"); Text("\(tallyMoney(goal.monthlyContribution)) / mo").font(.system(size: 14, weight: .medium)) }; Spacer(); VStack(alignment: .trailing, spacing: 5) { Eyebrow(text: "Needed for target"); Text("\(tallyMoney(p.monthlyRequired)) / mo").font(.system(size: 14, weight: .medium)).foregroundStyle(TallyBookTheme.forest) } }
+                HStack { VStack(alignment: .leading, spacing: 5) { Eyebrow(text: "Monthly plan"); Text("\(tallyMoney(goal.monthlyContribution, currency: state.currency)) / mo").font(.system(size: 14, weight: .medium)) }; Spacer(); VStack(alignment: .trailing, spacing: 5) { Eyebrow(text: "Needed for target"); Text("\(tallyMoney(p.monthlyRequired, currency: state.currency)) / mo").font(.system(size: 14, weight: .medium)).foregroundStyle(TallyBookTheme.forest) } }
                 HStack { Text("View plan"); Spacer(); Image(systemName: "arrow.right") }.font(.system(size: 11, weight: .semibold))
             }
         }
