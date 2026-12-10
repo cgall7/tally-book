@@ -44,7 +44,7 @@ struct BalanceUpdate: View {
             Divider()
             HStack(spacing: 14) {
                 Text("Value date").font(.system(size: 12, weight: .medium))
-                DatePicker("", selection: $date, displayedComponents: .date).labelsHidden()
+                DatePicker("Value date", selection: $date, displayedComponents: .date).labelsHidden()
                 Spacer()
                 Text("\(entries.filter { $0.value != nil }.count) to save").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
             }.padding(.horizontal, 28).padding(.vertical, 16)
@@ -68,16 +68,22 @@ struct BalanceUpdate: View {
                                     Text(entry.stored.map { tallyMoney($0, currency: entry.currency, decimals: 2) } ?? "Not set").font(.system(size: 12)).monospacedDigit()
                                     if let stored = entry.storedDate { Text(stored).font(.system(size: 9)).foregroundStyle(TallyBookTheme.secondary) }
                                 }.frame(width: 130, alignment: .trailing)
-                                TextField(entry.kind.isLiability ? "Owed (\(entry.currency))" : entry.currency, text: $entry.text)
-                                    .accessibilityLabel("\(entry.kind.isLiability ? "Amount owed" : "New balance") for \(entry.name), \(entry.currency)")
-                                    .textFieldStyle(.roundedBorder)
-                                    .multilineTextAlignment(.trailing)
-                                    .monospacedDigit()
-                                    .focused($focused, equals: entry.id)
-                                    .frame(width: 160)
+                                HStack(spacing: 6) {
+                                    TextField(entry.kind.isLiability ? "Amount owed" : "New amount", text: $entry.text)
+                                        .textFieldStyle(.roundedBorder).controlSize(.large)
+                                        .accessibilityLabel("\(entry.kind.isLiability ? "Amount owed" : "New balance") for \(entry.name), \(entry.currency)")
+                                        .multilineTextAlignment(.trailing)
+                                        .monospacedDigit().focused($focused, equals: entry.id)
+                                    Text(entry.currency).font(.caption.weight(.medium))
+                                        .foregroundStyle(TallyBookTheme.secondary)
+                                        .accessibilityHidden(true)
+                                }.frame(width: 160)
                             }.padding(.vertical, 10).padding(.horizontal, 28).background(entry.value != nil ? TallyBookTheme.mint.opacity(0.25) : .clear)
                             if entry.hasInput && entry.value == nil {
-                                Text("Enter a valid amount for \(entry.name).").font(.caption).foregroundStyle(TallyBookTheme.coral)
+                                Label("Enter a number for \(entry.name).", systemImage: "exclamationmark.circle")
+                                    .font(.callout).foregroundStyle(TallyBookTheme.coral)
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                                    .padding(.horizontal, 28).padding(.bottom, 8)
                             }
                             Divider().overlay(TallyBookTheme.line)
                         }

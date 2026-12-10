@@ -161,59 +161,140 @@ struct TransactionEditor: View {
     @State private var tags = ""
     @State private var environmentID = ""
     @State private var splitDrafts: [SplitDraft] = []
+    @State private var showNotes = false
+    @FocusState private var amountFocused: Bool
+    private var currency: String {
+        model.state?.accounts.first { $0.id == accountID }?.currency ?? model.state?.currency ?? "USD"
+    }
+    private var usesSplits: Bool { kind == .expense || kind == .income }
+    private var guidance: String? {
+        if accountID.isEmpty && model.state?.accounts.contains(where: { !$0.isArchived }) != true {
+            return "Add an account in Accounts before recording a transaction."
+        }
+        guard let value = tallyDecimal(amount) else {
+            return amount.isEmpty ? "Enter an amount to get started." : "Enter a number for the amount."
+        }
+        if merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Add a merchant or description." }
+        if accountID.isEmpty { return "Choose an account." }
+        if kind == .transfer {
+            if value < 0 { return "Enter the transfer as a positive amount." }
+            if destination.isEmpty || destination == accountID { return "Choose a different destination account." }
+            if model.state?.accounts.first(where: { $0.id == destination })?.currency != currency {
+                return "Choose a destination in \(currency)."
+            }
+        }
+        if usesSplits && !splitDrafts.isEmpty {
+            let amounts = splitDrafts.compactMap { tallyDecimal($0.amount) }
+            if amounts.count != splitDrafts.count || splitDrafts.contains(where: { $0.category.isEmpty }) {
+                return "Choose a category and amount for each split."
+            }
+            let allocated = amounts.reduce(Decimal.zero, +)
+            if allocated != value {
+                return "Splits total \(Money.exactString(allocated)) of \(Money.exactString(value)) \(currency)."
+            }
+        }
+        return nil
+    }
     private struct SplitDraft: Identifiable { let id = UUID().uuidString; var category = ""; var amount = "" }
     var body: some View {
-        EditorFrame(title: transaction == nil ? "New transaction" : "Edit transaction", subtitle: model.activeEnvironment?.name ?? "", saveTitle: transaction == nil ? "Add transaction" : "Save changes", canSave: !merchant.isEmpty && tallyDecimal(amount) != nil && !accountID.isEmpty, cancel: { dismiss() }, save: save) {
+        EditorFrame(title: transaction == nil ? "New transaction" : "Edit transaction", subtitle: model.activeEnvironment?.name ?? "", saveTitle: transaction == nil ? "Add transaction" : "Save changes", canSave: guidance == nil, guidance: guidance, cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 20) {
-                Picker("Type", selection: $kind) { Text("Spending").tag(TransactionKind.expense); Text("Income").tag(TransactionKind.income); Text("Transfer").tag(TransactionKind.transfer); Text("Adjustment").tag(TransactionKind.adjustment) }.pickerStyle(.segmented)
-                Field(title: "Merchant or description") { TextField("Where did your money go?", text: $merchant) }
-                HStack(alignment: .top, spacing: 18) {
-                    Field(title: "Amount · \(model.state?.accounts.first { $0.id == accountID }?.currency ?? model.state?.currency ?? "USD")") { TextField("0.00", text: $amount) }
-                    Field(title: "Date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() }
+                Picker("Transaction type", selection: $kind) {
+                    Text("Spending").tag(TransactionKind.expense)
+                    Text("Income").tag(TransactionKind.income)
+                    Text("Transfer").tag(TransactionKind.transfer)
+                    Text("Adjustment").tag(TransactionKind.adjustment)
+                }.pickerStyle(.segmented).labelsHidden()
+
+                HStack(alignment: .center, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Amount · \(currency)").font(.subheadline.weight(.semibold))
+                        TextField("0.00", text: $amount)
+                            .accessibilityLabel("Amount in \(currency)")
+                            .textFieldStyle(.plain).font(.system(size: 32, weight: .medium))
+                            .monospacedDigit().focused($amountFocused)
+                        Rectangle().fill(amountFocused ? TallyBookTheme.forest : TallyBookTheme.line)
+                            .frame(height: amountFocused ? 2 : 1).accessibilityHidden(true)
+                        if kind == .expense {
+                            Text("Use a minus sign for a refund.").font(.caption).foregroundStyle(TallyBookTheme.secondary)
+                        }
+                    }
+                    Field(title: "Date") { DatePicker("Transaction date", selection: $date, displayedComponents: .date).labelsHidden() }
                 }
-                if kind == .expense { Text("Use a negative amount for a refund.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }
-                Field(title: "\(kind == .transfer ? "From account" : "Account")") { Picker("Account", selection: $accountID) { ForEach(model.state?.accounts.filter { !$0.isArchived } ?? []) { Text($0.name).tag($0.id) } }.labelsHidden() }
-                if kind == .transfer {
-                    Field(title: "To account") { Picker("Destination", selection: $destination) { Text("Choose an account").tag(""); ForEach(model.state?.accounts.filter { $0.id != accountID && !$0.isArchived } ?? []) { Text($0.name).tag($0.id) } }.labelsHidden() }
-                } else {
-                    Field(title: "Category") { Picker("Category", selection: $categoryID) { Text("Uncategorized").tag(""); ForEach(model.state?.categories ?? []) { Text($0.name).tag($0.id) } }.labelsHidden() }
+                .padding(16).background(TallyBookTheme.mint.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
+
+                Field(title: "Merchant or description") {
+                    TextField("e.g. Farmers market", text: $merchant)
+                }
+                HStack(alignment: .top, spacing: 16) {
+                    Field(title: kind == .transfer ? "From account" : "Account") {
+                        Picker("Account", selection: $accountID) {
+                            ForEach(model.state?.accounts.filter { !$0.isArchived || $0.id == transaction?.accountID } ?? []) {
+                                Text($0.name).tag($0.id)
+                            }
+                        }.labelsHidden()
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    if kind == .transfer {
+                        Field(title: "To account") {
+                            Picker("Destination", selection: $destination) {
+                                Text("Choose an account").tag("")
+                                ForEach(model.state?.accounts.filter { $0.id != accountID && (!$0.isArchived || $0.id == transaction?.destinationAccountID) } ?? []) {
+                                    Text($0.name).tag($0.id)
+                                }
+                            }.labelsHidden()
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Field(title: "Category") {
+                            Picker("Category", selection: $categoryID) {
+                                Text("Uncategorized").tag("")
+                                ForEach(model.state?.categories ?? []) { Text($0.name).tag($0.id) }
+                            }.labelsHidden()
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 HStack { Text("Status").font(.system(size: 12)); Spacer(); Picker("Status", selection: $status) { Text("Posted").tag(TransactionStatus.posted); Text("Pending").tag(TransactionStatus.pending) }.labelsHidden().frame(width: 155) }
-                if kind == .expense {
+                if usesSplits {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack { Text("Split across categories").font(.system(size: 12, weight: .medium)); Spacer(); Button { splitDrafts.append(SplitDraft(category: categoryID, amount: "")) } label: { Image(systemName: "plus.circle") }.buttonStyle(.plain) }
+                        HStack { Text("Split across categories").font(.system(size: 12, weight: .medium)); Spacer(); Button { splitDrafts.append(SplitDraft(category: categoryID, amount: "")) } label: { Label("Add split", systemImage: "plus") }.buttonStyle(.borderless) }
                         ForEach($splitDrafts) { $draft in
                             HStack {
                                 Picker("Category", selection: $draft.category) { Text("Choose category").tag(""); ForEach(model.state?.categories ?? []) { Text($0.name).tag($0.id) } }.labelsHidden()
                                 TextField("Amount", text: $draft.amount).textFieldStyle(.roundedBorder).frame(width: 105)
-                                Button { splitDrafts.removeAll { $0.id == draft.id } } label: { Image(systemName: "minus.circle").foregroundStyle(TallyBookTheme.coral) }.buttonStyle(.plain)
+                                Button { splitDrafts.removeAll { $0.id == draft.id } } label: { Image(systemName: "minus.circle").foregroundStyle(TallyBookTheme.coral) }.buttonStyle(.plain).accessibilityLabel("Remove split")
                             }
                         }
                         if !splitDrafts.isEmpty { Text("Split amounts must add up exactly to the transaction amount.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }
                     }
                 }
-                Field(title: "Tags · comma-separated") {TextField("family, reimbursable",text:$tags)}
-                Field(title: "Notes") { TextField("Something to remember", text: $notes, axis: .vertical).lineLimit(3...5) }
+                Divider()
+                DisclosureGroup("Notes and tags", isExpanded: $showNotes) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Field(title: "Notes") { TextField("Add a note", text: $notes, axis: .vertical).lineLimit(2...5) }
+                        Field(title: "Tags · comma-separated") { TextField("family, reimbursable", text: $tags) }
+                    }.padding(.top, 10)
+                }
                 if let transaction, transaction.importBatchID != nil {
                     VStack(alignment: .leading, spacing: 5) { Eyebrow(text: "Original imported information"); Text(transaction.originalDescription ?? transaction.merchant).font(.system(size: 11)); Text("Source row: \(transaction.sourceRow.map(String.init) ?? "—") · Page: \(transaction.sourcePage.map(String.init) ?? "—")").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 10))
                 }
             }
         }.onAppear {
             environmentID = model.activeEnvironment?.id ?? ""
-            accountID = transaction?.accountID ?? model.state?.accounts.first?.id ?? ""
+            accountID = transaction?.accountID ?? model.state?.accounts.first(where: { !$0.isArchived })?.id ?? ""
+            showNotes = transaction.map { !$0.notes.isEmpty || !$0.tags.isEmpty } ?? false
+            if transaction == nil { amountFocused = true }
             if let t = transaction { merchant=t.merchant; amount=Money.exactString(t.amount); destination=t.destinationAccountID ?? ""; categoryID=t.categoryID ?? ""; date=tallyDate(t.date); kind=t.kind; status=t.status; notes=t.notes; tags=t.tags.joined(separator:", "); splitDrafts=t.splits.map { SplitDraft(category: $0.categoryID, amount: Money.exactString($0.amount)) } }
         }
     }
     private func save() {
         guard environmentID == model.activeEnvironment?.id else { model.error = "The environment changed. Reopen this draft in its original environment."; return }
-        guard let value = tallyDecimal(amount) else { return }
+        guard guidance == nil, let value = tallyDecimal(amount) else { return }
         let splits = splitDrafts.map { TransactionSplit(categoryID: $0.category, amount: tallyDecimal($0.amount) ?? 0) }
         model.mutate(label: transaction == nil ? "Added transaction" : "Edited transaction") { state in
             if let original = transaction {
                 guard let current = state.transactions.first(where: { $0.id == original.id }), current.revision == original.revision else { throw FinanceError.invalid("This transaction changed while you were editing. Reopen it to review the latest version.") }
             }
             var t = transaction ?? Transaction(accountID: accountID, date: tallyISODate(date), merchant: merchant, amount: value)
-            t.accountID=accountID; t.date=tallyISODate(date); t.merchant=merchant; t.amount=value; t.kind=kind; t.categoryID=categoryID.isEmpty ? nil : categoryID; t.destinationAccountID=kind == .transfer ? destination : nil; t.notes=notes; t.tags=Array(Set(tags.split(separator:",").map{String($0).trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty})).sorted(); t.status=status; t.splits=kind == .expense ? splits : []; t.revision += 1
+            t.accountID=accountID; t.date=tallyISODate(date); t.merchant=merchant; t.amount=value; t.kind=kind; t.categoryID=categoryID.isEmpty ? nil : categoryID; t.destinationAccountID=kind == .transfer ? destination : nil; t.notes=notes; t.tags=Array(Set(tags.split(separator:",").map{String($0).trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty})).sorted(); t.status=status; t.splits=usesSplits ? splits : []; t.revision += 1
             if let index = state.transactions.firstIndex(where: { $0.id == t.id }) { state.transactions[index] = t } else { state.transactions.append(t) }
         }
         if model.error == nil { dismiss() }

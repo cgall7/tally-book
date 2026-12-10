@@ -218,6 +218,7 @@ struct EditorFrame<Content: View>: View {
     var subtitle: String = ""
     var saveTitle: String = "Save changes"
     var canSave: Bool = true
+    var guidance: String? = nil
     let cancel: () -> Void
     let save: () -> Void
     @ViewBuilder var content: Content
@@ -226,27 +227,40 @@ struct EditorFrame<Content: View>: View {
             VStack(alignment: .leading, spacing: 6) {
                 SheetHeading(title: title)
                 if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
-            }.padding(28)
+            }.padding(.horizontal, 24).padding(.vertical, 18)
             Divider().overlay(TallyBookTheme.line)
-            ScrollView { content.padding(28) }.frame(maxHeight: 510)
+            ScrollView {
+                content.padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(TallyBookTheme.line.opacity(0.75)))
+                    .padding(16)
+            }.frame(maxHeight: 500)
             Divider().overlay(TallyBookTheme.line)
             HStack {
-                Text("Saved only on this Mac").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
+                if let guidance {
+                    Text(guidance).font(.callout).foregroundStyle(TallyBookTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer()
                 Button("Cancel", action: cancel).buttonStyle(TallyBookButtonStyle()).keyboardShortcut(.cancelAction)
                 Button(saveTitle, action: save).buttonStyle(TallyBookButtonStyle(prominent: true)).disabled(!canSave).keyboardShortcut(.defaultAction)
-            }.padding(20)
+            }.padding(.horizontal, 20).padding(.vertical, 14)
         }.frame(width: 560).background(TallyBookTheme.canvas)
     }
 }
 
 struct Field<Content: View>: View {
+    @Namespace private var fieldLabel
     let title: String
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(TallyBookTheme.secondary)
-            content.textFieldStyle(.roundedBorder).font(.system(size: 13))
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(TallyBookTheme.ink)
+                .accessibilityLabeledPair(role: .label, id: title, in: fieldLabel)
+            content.accessibilityLabeledPair(role: .content, id: title, in: fieldLabel)
+                .textFieldStyle(.roundedBorder).font(.body)
+                .controlSize(.large)
         }
     }
 }
