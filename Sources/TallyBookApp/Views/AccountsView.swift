@@ -15,12 +15,22 @@ struct AccountsView: View {
                     if !state.accounts.isEmpty {
                         let summary = FinanceEngine.overview(state)
                         TallyBookCard {
-                            VStack(alignment: .leading, spacing: 14) {
-                                SectionHeading(title: "Net worth", subtitle: "Assets less liabilities across included accounts")
-                                AmountText(amount: summary.netWorth, size: 36, currency: state.currency)
-                                Divider()
-                                LabeledContent("Assets") { AmountText(amount: summary.assets, currency: state.currency) }
-                                LabeledContent("Liabilities") { AmountText(amount: summary.liabilities, currency: state.currency) }
+                            HStack(alignment: .center, spacing: 24) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    SectionHeading(title: "Net worth", subtitle: "Across included accounts")
+                                    AmountText(amount: summary.netWorth, size: 36, currency: state.currency)
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
+                                    GridRow {
+                                        Text("Assets")
+                                        AmountText(amount: summary.assets, currency: state.currency)
+                                            .gridColumnAlignment(.trailing)
+                                    }.accessibilityElement(children: .combine)
+                                    GridRow {
+                                        Text("Liabilities")
+                                        AmountText(amount: summary.liabilities, currency: state.currency)
+                                    }.accessibilityElement(children: .combine)
+                                }
                             }
                         }
                     }
