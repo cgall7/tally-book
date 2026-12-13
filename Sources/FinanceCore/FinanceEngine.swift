@@ -434,14 +434,19 @@ public enum FinanceEngine {
         guard let start = FinanceDate.date(day), let end = FinanceDate.calendar.date(byAdding: .day, value: days, to: start) else { return [] }
         let endDay = FinanceDate.string(end)
         var result: [CashForecastItem] = []
+        // A single posting can settle at most one occurrence, even for
+        // multiple equal bills from the same merchant in a month.
+        var matchedIDs = Set<String>()
+        let posted = state.transactions.filter { $0.status == .posted && $0.date <= endDay && $0.date >= FinanceDate.month(day) + "-01" }
         for recurring in state.recurring where recurring.isConfirmed {
             for offset in 0...2 {
                 let month = FinanceDate.month(FinanceDate.addingMonths(offset, to: day))
                 let last = Int(FinanceDate.endOfMonth(month).suffix(2)) ?? 28
                 let date = month + String(format: "-%02d", min(last, recurring.dayOfMonth))
                 guard date >= day, date <= endDay else { continue }
-                let matched = state.transactions.contains { $0.accountID == recurring.accountID && $0.status == .posted && $0.kind == recurring.kind && $0.amount == recurring.amount && FinanceDate.month($0.date) == month && $0.merchant.localizedCaseInsensitiveContains(recurring.name) }
-                if !matched { result.append(.init(id: recurring.id + date, name: recurring.name, date: date, amount: recurring.amount, isIncome: recurring.kind == .income, accountID: recurring.accountID)) }
+                let matched = posted.first { !matchedIDs.contains($0.id) && $0.accountID == recurring.accountID && $0.kind == recurring.kind && $0.amount == recurring.amount && FinanceDate.month($0.date) == month && $0.merchant.localizedCaseInsensitiveContains(recurring.name) }
+                if let matched { matchedIDs.insert(matched.id) }
+                else { result.append(.init(id: recurring.id + date, name: recurring.name, date: date, amount: recurring.amount, isIncome: recurring.kind == .income, accountID: recurring.accountID)) }
             }
         }
         return result.sorted { $0.date < $1.date }
