@@ -31,16 +31,17 @@ func tallyLocalMoment(_ stored: String) -> String {
 struct EgressLedgerCard: View {
     @EnvironmentObject var model: AppModel
     @State private var selected: EgressRecord?
+    @State private var showOlder = false
 
     var body: some View {
         let summary = EgressLedger.summary(model.egress)
         TallyBookCard {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    SectionHeading(title: "What left this Mac", subtitle: "Requests made for this environment")
+                    SectionHeading(title: "Request history", subtitle: "Local and remote requests recorded for this book")
                     Spacer()
                     Pill(text: destinationLabel(summary),
-                         color: summary.destinations.count <= 1 ? TallyBookTheme.forest : TallyBookTheme.coral,
+                         color: TallyBookTheme.secondary,
                          icon: "arrow.up.right")
                 }
                 HStack(spacing: 30) {
@@ -50,18 +51,20 @@ struct EgressLedgerCard: View {
                     Spacer()
                 }
                 Text(model.egress.isEmpty
-                     ? "No requests recorded for this environment. When you ask a question, the exact text Tally Book sends is recorded here."
-                     : "Each row shows the destination and keeps the request text and the answer until the oldest are pruned.")
+                     ? "No requests recorded. Local calculations do not contact an AI service."
+                     : "Open a receipt to see its destination and available details. Bank requests use summaries. App update checks are separate.")
                     .font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
                     .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 if !model.egress.isEmpty {
                     Divider()
-                    ForEach(Array(model.egress.reversed().prefix(8))) { record in
+                    ForEach(Array(model.egress.reversed().prefix(showOlder ? model.egress.count : 8))) { record in
                         row(record)
                     }
                     if model.egress.count > 8 {
-                        Text("\(model.egress.count - 8) older receipts kept as summaries · full text is dropped past the newest \(EgressLedger.maximumBodies)")
-                            .font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
+                        Button(showOlder ? "Show latest 8" : "Show all \(model.egress.count) receipts") { showOlder.toggle() }
+                            .buttonStyle(.link)
+                        Text("Only the latest \(EgressLedger.maximumBodies) receipts keep request and response details.")
+                            .font(.caption).foregroundStyle(TallyBookTheme.secondary)
                     }
                 }
             }

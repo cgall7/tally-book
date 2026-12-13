@@ -695,7 +695,7 @@ struct PrivateAICard: View {
                     Spacer()
                     Button("Check again") { Task { await ask.refresh() } }.buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(TallyBookTheme.forest)
                 }
-                Text("Every page has a question bar at the bottom. Answers use the figures already on that page plus a read-only summary of this environment, sent to a local app at 127.0.0.1. It is the only outbound connection in the app, and it refuses any address that is not this Mac.")
+                Text("When you use Private AI, Tally Book sends your question, page figures and a read-only summary of this book to the local app at 127.0.0.1. That app controls how it processes the request. Bank sync, update checks and property lookups use separate connections.")
                     .font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             }
         }
