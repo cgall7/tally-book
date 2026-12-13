@@ -1,4 +1,14 @@
-# Tally Book for Mac 1.2.0 (5) · December 12, 2026
+# Tally Book for Mac 1.3.0 (6) · December 12, 2026
+
+Open a date and click a day, start typing or use the arrow keys. Return chooses a date and Escape closes the calendar without discarding the rest of an edit. Select the month heading to jump farther. Transaction filters highlight the full range and offer one-click periods. The purchase planner marks payments and income on the days they occur. Hover over a marked day or move to it with the keyboard for the details.
+
+The app now uses the local calendar day for today and preserves the day recorded in the book across time zones. Imports flag invalid dates for correction. Month selectors, statement periods, goals and recurring days use controls tailored to those tasks. The iPhone companion now has a native opening balance calendar that adapts to large text.
+
+The release suite ran 370 tests against the packaged helper with 368 passes, two optional live Maple checks skipped and no failures. All 17 installed helper checks and 54 native Mac interaction checks passed. The iPhone 17 Pro simulator passed nine UI tests. Both date tests also passed on an iPhone SE simulator.
+
+This locally signed build is for feedback. Tests used fictional books. The installed app launched and macOS reported a window, but the window was off screen and accessibility inspection was unavailable. The iPhone changes were tested in simulators only. Public distribution still needs Developer ID signing, notarization, stapling and testing on a clean Mac.
+
+## Tally Book for Mac 1.2.0 (5) · December 12, 2026
 
 The new cash outlook on Overview shares a purchase planner with Weekly Review. It projects the lowest combined cash balance over the next 30 days, shows the date and supporting entries, and compares the result with goal reservations. A scenario never posts a transaction. Check individual account balances, pending entries and unrecorded obligations before acting.
 
