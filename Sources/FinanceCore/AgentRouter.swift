@@ -46,8 +46,24 @@ public final class AgentRouter {
                 case "list_categories": result=try .encode(state.categories)
                 case "list_rules": guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED")};result=try .encode(state.rules)
                 case "list_payees": guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for payee profiles.")};result=try .encode(state.payees.sorted{$0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending})
-                case "get_net_worth": result=try .encode(FinanceEngine.overview(calculations,asOf:args["as_of"]?.stringValue))
-                case "get_overview": result=try .encode(FinanceEngine.overview(calculations,month:args["month"]?.stringValue))
+                case "get_net_worth", "get_overview":
+                    let summary = FinanceEngine.overview(calculations,
+                        month: req.tool == "get_overview" ? args["month"]?.stringValue : nil,
+                        asOf: req.tool == "get_net_worth" ? args["as_of"]?.stringValue : nil)
+                    var data = try JSONValue.encode(summary).objectValue ?? [:]
+                    let missing = calculations.accounts.filter { $0.includedInNetWorth &&
+                        FinanceEngine.converted(1, from: $0.currency, in: calculations, asOf: summary.asOf) == nil }
+                    if !missing.isEmpty {
+                        for field in ["netWorth", "assets", "liabilities"] { data[field] = .null }
+                        if missing.contains(where: { $0.kind.isLiquid }) { data["cash"] = .null }
+                    }
+                    let activity = FinanceEngine.monthlyActivity(calculations, months: [summary.month], through: summary.asOf, includeCategories: false)[summary.month]
+                    if activity?.missingIncomeConversion == true { data["income"] = .null }
+                    if activity?.missingExpenseConversion == true {
+                        data["spending"] = .null
+                        data["budgetRemaining"] = .null
+                    }
+                    result = .object(data)
                 case "list_accounts": result = .array(try scoped.accounts.map{a in .object(["account":try .encode(a),"balance":.string(NSDecimalNumber(decimal:FinanceEngine.balance(a,in:state)).stringValue)])})
                 case "search_transactions":
                     let query=(args["query"]?.stringValue ?? "").lowercased(),limit=min(100,max(1,args["limit"]?.intValue ?? 50)),offset=min(1_000_000,max(0,args["offset"]?.intValue ?? 0))
@@ -55,7 +71,15 @@ public final class AgentRouter {
                         (query.isEmpty || t.merchant.lowercased().contains(query) || t.notes.lowercased().contains(query)) && (args["account_id"]?.stringValue.map{$0==t.accountID} ?? true) && (args["category_id"]?.stringValue.map{$0==t.categoryID} ?? true) && (args["start_date"]?.stringValue.map{t.date >= $0} ?? true) && (args["end_date"]?.stringValue.map{t.date <= $0} ?? true) && (args["kind"]?.stringValue.map{t.kind.rawValue == $0} ?? true) && (args["status"]?.stringValue.map{t.status.rawValue == $0} ?? true)
                     }.sorted{$0.date > $1.date}
                     result = .object(["transactions":try .encode(Array(matches.dropFirst(offset).prefix(limit)).map{t in var copy=t;copy.originalDescription=nil;return copy}),"total":.number(Decimal(matches.count)),"next_offset":offset+limit<matches.count ? .number(Decimal(offset+limit)):.null])
-                case "get_budget":guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for budget plans.")};let month=try text("month");result = .object(["month":.string(month),"lines":try .encode(state.budgets.filter{$0.month==month}),"spending":.string(NSDecimalNumber(decimal:FinanceEngine.monthlySpending(scoped,month:month)).stringValue),"coverage":.string(grant.accountIDs.isEmpty ? "All accessible environment accounts":"Restricted accounts only; budget targets are environment-wide")])
+                case "get_budget":
+                    guard grant.accountIDs.isEmpty else { throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for budget plans.") }
+                    let month = try text("month")
+                    let activity = FinanceEngine.monthlyActivity(scoped, months: [month], through: FinanceDate.today, includeCategories: false)[month]
+                    let spending = activity?.recordedSpending.map { JSONValue.string(Money.exactString($0)) } ?? .null
+                    let coverage = activity?.missingExpenseConversion == true ? "Missing dated exchange rates" :
+                        (activity?.recordedSpending == nil ? "No posted spending through today" : "Posted expenses through today")
+                    result = .object(["month":.string(month), "lines":try .encode(state.budgets.filter { $0.month == month }),
+                                      "spending":spending, "coverage":.string(coverage)])
                 case "get_portfolio":
                     let limit=min(100,max(1,args["limit"]?.intValue ?? 50)),offset=min(1_000_000,max(0,args["offset"]?.intValue ?? 0))
                     let holdings=FinanceEngine.currentHoldings(scoped).sorted{$0.id<$1.id}

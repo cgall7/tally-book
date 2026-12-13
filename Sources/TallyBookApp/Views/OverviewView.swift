@@ -172,10 +172,7 @@ struct OverviewView: View {
             }.foregroundStyle(TallyBookTheme.forest)
             Text(goal?.name ?? "No goals yet").font(.system(size: 25, weight: .medium, design: .serif)).lineSpacing(2)
             if let goal {
-                let funding = Set(goal.allocations.filter { $0.amount > 0 }.map(\.accountID))
-                let missing = state.accounts.filter {
-                    funding.contains($0.id) && FinanceEngine.converted(1, from: $0.currency, in: state, asOf: FinanceDate.today) == nil
-                }
+                let missing = FinanceEngine.missingGoalCurrencies(goal, in: state)
                 if missing.isEmpty {
                     let projection = FinanceEngine.goalProjection(goal, in: state)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -188,7 +185,7 @@ struct OverviewView: View {
                     Text("\(Int(projection.progress * 100))% of \(tallyMoney(goal.targetAmount, currency: state.currency, decimals: digits))")
                         .font(.callout).foregroundStyle(TallyBookTheme.secondary)
                 } else {
-                    let currencies = Set(missing.map(\.currency)).sorted().joined(separator: ", ")
+                    let currencies = missing.sorted().joined(separator: ", ")
                     Text("Add a rate for \(currencies) to see how much you’ve saved.")
                         .font(.callout).foregroundStyle(TallyBookTheme.secondary)
                 }

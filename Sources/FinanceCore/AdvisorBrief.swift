@@ -91,13 +91,22 @@ public enum Advisor {
         }
 
         // Net worth and balances.
-        var balanceLines = ["NET WORTH: \(money(overview.netWorth))",
-                            "ASSETS: \(money(overview.assets))  LIABILITIES: \(money(overview.liabilities))",
-                            "CASH (checking, savings, cash): \(money(overview.cash))",
-                            "ACCOUNTS:"]
+        let currencies = Dictionary(uniqueKeysWithValues: state.accounts.map { ($0.id, $0.currency) })
+        let missing = state.accounts.filter { $0.includedInNetWorth &&
+            FinanceEngine.converted(1, from: $0.currency, in: state, asOf: asOf) == nil }
+        var balanceLines: [String] = []
+        if missing.isEmpty {
+            balanceLines += ["NET WORTH: \(money(overview.netWorth))",
+                             "ASSETS: \(money(overview.assets))  LIABILITIES: \(money(overview.liabilities))"]
+        } else {
+            let codes = Set(missing.map(\.currency)).sorted().joined(separator: ", ")
+            balanceLines.append("NET WORTH, ASSETS AND LIABILITIES: unknown, missing \(codes) rates. Do not combine currencies.")
+        }
+        let combined = missing.contains { $0.kind.isLiquid } ? "unknown, missing rate" : money(overview.cash)
+        balanceLines += ["CASH (checking, savings, cash): \(combined)", "ACCOUNTS:"]
         for account in live.sorted(by: { $0.name < $1.name }) {
             let value = FinanceEngine.balance(account, in: state, asOf: asOf)
-            var line = "- \(account.name) [\(account.kind.displayName)] \(money(value))"
+            var line = "- \(account.name) [\(account.kind.displayName)] \(money(value)) \(account.currency)"
             if let date = valueDate(account, in: state), date < asOf {
                 line += " (valued \(date))"
             }
@@ -111,7 +120,7 @@ public enum Advisor {
 
         // Trailing months, so the model can talk about a trend without guessing.
         var history = ["RECENT MONTHS (spending excluding transfers):"]
-        let monthly = FinanceEngine.monthlyActivity(state, months: Set(scope.months), includeCategories: false)
+        let monthly = FinanceEngine.monthlyActivity(state, months: Set(scope.months).union([month]), includeCategories: false)
         for past in scope.months.sorted() {
             let planned = state.budgets.filter { $0.month == past }.reduce(Decimal(0)) { $0 + $1.planned }
             history.append("- \(past): \(flowDescription(monthly[past])), planned \(money(planned))")
@@ -121,7 +130,9 @@ public enum Advisor {
         // Where the money actually went, newest month first.
         var categoryLines = ["SPENDING BY CATEGORY (posted, this month vs plan):"]
         let activity = categoryActivity(state, month: month)
-        if activity.isEmpty {
+        if monthly[month]?.missingExpenseConversion == true {
+            categoryLines.append("- Spending unknown because an exchange rate is missing.")
+        } else if activity.isEmpty {
             categoryLines.append("- No categorized spending recorded for \(month).")
         } else {
             for row in activity {
@@ -142,7 +153,7 @@ public enum Advisor {
             let category = transaction.splits.isEmpty
                 ? FinanceEngine.categoryName(transaction.categoryID, in: state)
                 : transaction.splits.map { FinanceEngine.categoryName($0.categoryID, in: state) }.joined(separator: " + ")
-            txLines.append("- \(transaction.date) \(transaction.merchant) \(money(transaction.signedAmount)) [\(transaction.kind.rawValue)] \(category) · \(account)")
+            txLines.append("- \(transaction.date) \(transaction.merchant) \(money(transaction.signedAmount)) \(currencies[transaction.accountID] ?? state.currency) [\(transaction.kind.rawValue)] \(category) · \(account)")
         }
         sections.append("RECENT TRANSACTIONS (newest first, \(min(recentTransactions, ordered.count)) of \(ordered.count)):\n" + (txLines.isEmpty ? "- None recorded." : txLines.joined(separator: "\n")))
 
@@ -165,7 +176,7 @@ public enum Advisor {
         if !confirmed.isEmpty {
             var lines = ["KNOWN RECURRING ITEMS:"]
             for item in confirmed.sorted(by: { $0.name < $1.name }) {
-                lines.append("- \(item.name): \(money(item.amount)) on day \(item.dayOfMonth) of each month")
+                lines.append("- \(item.name): \(money(item.amount)) \(currencies[item.accountID] ?? state.currency) on day \(item.dayOfMonth) of each month")
             }
             sections.append(lines.joined(separator: "\n"))
         }
@@ -270,6 +281,24 @@ public enum Advisor {
     }
 
     static func focusSection(_ state: FinanceState, focus: AskFocus, asOf: String) -> String? {
+        // Ranked entries and position prices are native amounts. Keep each
+        // currency separate instead of ranking one currency against another.
+        if (focus == .transactions || focus == .portfolio), state.accounts.contains(where: { $0.currency != state.currency }) {
+            let groups = Dictionary(grouping: state.accounts, by: \.currency)
+            var parts: [String] = ["Separate figures by currency. Never sum amounts across currencies."]
+            for code in groups.keys.sorted() {
+                var slice = state
+                slice.currency = code
+                slice.accounts = groups[code] ?? []
+                let ids = Set(slice.accounts.map(\.id))
+                slice.transactions.removeAll { !ids.contains($0.accountID) }
+                slice.holdings.removeAll { !ids.contains($0.accountID) }
+                slice.investmentActivities.removeAll { !ids.contains($0.accountID) }
+                let detail = focus == .transactions ? transactionsFocus(slice, asOf: asOf) : portfolioFocus(slice, asOf: asOf)
+                parts.append("CURRENCY \(code)\n" + detail)
+            }
+            return trimmed(parts.joined(separator: "\n"), limit: 6_000)
+        }
         let text: String?
         switch focus {
         case .overview: return nil
@@ -334,7 +363,8 @@ public enum Advisor {
 
     static func budgetFocus(_ state: FinanceState, asOf: String) -> String {
         let months = trailingMonths(4, asOf: asOf)
-        let spending = FinanceEngine.categorySpendingByMonth(state, months: Set(months))
+        let activity = FinanceEngine.monthlyActivity(state, months: Set(months), through: asOf)
+        let spending = activity.filter { !$0.value.missingExpenseConversion }.mapValues(\.spendingByCategory)
         let focus = scope(state, asOf: asOf).month
         var lines = ["BUDGET IN FOCUS (\(focus) and the three months before it, planned/spent):"]
         var rows: [(name: String, total: Decimal, cells: [String])] = []
@@ -343,8 +373,10 @@ public enum Advisor {
             var total = Decimal(0)
             for month in months {
                 let planned = state.budgets.first { $0.month == month && $0.categoryID == category.id }?.planned
-                let spent = spending[month]?[category.id] ?? 0
-                if planned == nil && spent == 0 { continue }
+                guard let spent = spending[month]?[category.id] else {
+                    if let planned { cells.append("\(month) \(money(planned))/unknown") }
+                    continue
+                }
                 total += spent
                 cells.append("\(month) \(planned.map { money($0) } ?? "no plan")/\(money(spent))")
             }
@@ -385,7 +417,7 @@ public enum Advisor {
         var lines = ["BALANCE DETAIL (every account, including ones excluded from net worth):"]
         for account in live.sorted(by: { $0.name < $1.name }) {
             let value = FinanceEngine.balance(account, in: state, asOf: asOf)
-            var line = "- \(account.name) [\(account.kind.displayName)] \(money(value)) · \(account.valuationMode.rawValue) balance"
+            var line = "- \(account.name) [\(account.kind.displayName)] \(money(value)) \(account.currency) · \(account.valuationMode.rawValue) balance"
             if let date = valueDate(account, in: state) { line += " · valued \(date)" }
             if !account.includedInNetWorth { line += " · excluded from net worth" }
             lines.append(line)
@@ -418,7 +450,7 @@ public enum Advisor {
             let withBasis = holdings.filter { $0.costBasis != nil }
             let basis = withBasis.reduce(Decimal(0)) { $0 + ($1.costBasis ?? 0) }
             var summary = "Holdings \(holdings.count) · market value \(money(value))"
-            if !withBasis.isEmpty { summary += " · cost basis \(money(basis)) · unrealized \(money(value - basis))" }
+            if withBasis.count == holdings.count { summary += " · cost basis \(money(basis)) · unrealized \(money(value - basis))" }
             lines.append(summary)
             lines.append("HOLDINGS (largest first):")
             for holding in holdings.sorted(by: { $0.marketValue > $1.marketValue }).prefix(30) {
@@ -493,7 +525,7 @@ public enum Advisor {
                 categories[category.id] = entry
             }
         }
-        if !categories.isEmpty {
+        if !categories.isEmpty && !monthly.values.contains(where: \.missingExpenseConversion) {
             lines.append("CATEGORY TOTALS (last 12 months):")
             for row in categories.values.sorted(by: { $0.total > $1.total }).prefix(15) {
                 lines.append("- \(row.name): \(money(row.total))")
@@ -502,7 +534,11 @@ public enum Advisor {
         let history = FinanceEngine.netWorthHistory(state, months: 12, asOf: asOf)
         if !history.isEmpty {
             lines.append("NET WORTH HISTORY:")
-            for point in history { lines.append("- \(point.date): \(money(point.value))") }
+            for point in history {
+                let missing = state.accounts.contains { $0.includedInNetWorth && $0.openingDate <= point.date &&
+                    FinanceEngine.converted(1, from: $0.currency, in: state, asOf: point.date) == nil }
+                lines.append("- \(point.date): \(missing ? "unknown, missing rate" : money(point.value))")
+            }
         }
         return lines.joined(separator: "\n")
     }
@@ -552,7 +588,10 @@ public enum Advisor {
             let spending = activity?.spendingByCategory ?? [:]
             for line in lines.sorted(by: { $0.categoryID < $1.categoryID }) {
                 let name = FinanceEngine.categoryName(line.categoryID, in: state)
-                let spent = spending[line.categoryID] ?? 0
+                guard activity?.missingExpenseConversion != true, let spent = spending[line.categoryID] else {
+                    out.append("- \(name): planned \(money(line.planned)), spent unknown")
+                    continue
+                }
                 let delta = spent - line.planned
                 out.append("- \(name): planned \(money(line.planned)), spent \(money(spent)), \(delta > 0 ? "over by \(money(delta))" : "under by \(money(-delta))")")
             }
@@ -568,10 +607,9 @@ public enum Advisor {
 
     static func categoryActivity(_ state: FinanceState, month: String) -> [CategoryRow] {
         let spent = (FinanceEngine.categorySpendingByMonth(state, months: [month])[month] ?? [:])
-            .filter { $0.value != 0 }
         let planned = Dictionary(state.budgets.filter { $0.month == month }.map { ($0.categoryID, $0.planned) }, uniquingKeysWith: { first, _ in first })
         let names = Dictionary(state.categories.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        return (Set(spent.keys).union(planned.keys)).compactMap { id in
+        return spent.keys.compactMap { id in
             guard let name = names[id] else { return nil }
             return CategoryRow(name: name, spent: spent[id] ?? 0, planned: planned[id])
         }.sorted { $0.spent == $1.spent ? $0.name < $1.name : $0.spent > $1.spent }

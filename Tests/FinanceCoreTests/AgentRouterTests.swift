@@ -121,6 +121,26 @@ final class AgentRouterTests: XCTestCase {
         XCTAssertFalse(router.handle(request("get_budget", arguments: ["month": .string("2026-10")]), store: store, environmentName: "Latrell").success)
     }
 
+    func testMissingRatesDoNotProduceNumbersInAnswersOrBudgetTools() throws {
+        let vault = try store()
+        let router = AgentRouter()
+        try vault.mutate(label: "Foreign savings") { state in
+            state.accounts[1].currency = "EUR"
+        }
+        let overview = router.handle(request("get_overview", arguments: ["month": .string("2026-10")]), store: vault, environmentName: "Sample")
+        XCTAssertTrue(overview.success, overview.error ?? "")
+        for field in ["assets", "liabilities", "netWorth", "cash", "spending", "budgetRemaining"] {
+            XCTAssertEqual(overview.result?["data"]?[field], JSONValue.null, field)
+        }
+        let budget = router.handle(request("get_budget", arguments: ["month": .string("2026-10")]), store: vault, environmentName: "Sample")
+        XCTAssertEqual(budget.result?["data"]?["spending"], JSONValue.null)
+        let brief = Advisor.brief(vault.document.state, focus: .transactions, asOf: "2026-10-15")
+        XCTAssertTrue(brief.text.contains("unknown, missing EUR rates"))
+        XCTAssertTrue(brief.text.contains("CURRENCY EUR"))
+        XCTAssertFalse(brief.text.contains("NET WORTH: 990.00"))
+        XCTAssertFalse(brief.text.contains("spent 30.00"))
+    }
+
     func testRestrictedOverviewPreservesTransferBalanceWithoutCounterparty() throws {
         let store = try store(accountIDs: ["a"]); let router = AgentRouter()
         try store.mutate(label: "Transfer") { $0.transactions.append(Transaction(accountID: "a", date: "2026-10-03", merchant: "Transfer", amount: 100, kind: .transfer, destinationAccountID: "b")) }
