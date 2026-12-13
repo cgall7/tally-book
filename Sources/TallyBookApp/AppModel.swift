@@ -80,7 +80,14 @@ struct InboxException: Identifiable {
         catch{return false}
     }
     @Published var state:FinanceState?
-    @Published var selectedPage="Overview"
+    @Published var selectedPage = "Overview" {
+        didSet { if selectedPage != "Settings" { settingsDestination = nil } }
+    }
+    @Published var settingsDestination: SettingsDestination?
+    func openSettings(_ destination: SettingsDestination) {
+        settingsDestination = destination
+        selectedPage = "Settings"
+    }
     @Published var error:String?
     @Published var showingImport=false
     @Published var showingTransaction = false
@@ -98,6 +105,7 @@ struct InboxException: Identifiable {
         inboxSummary = nil
         agentConfiguration = nil
         transactionFilter = nil
+        settingsDestination = nil
         showingTransaction = false
         showingImport = false
         notice = nil
@@ -264,11 +272,32 @@ struct InboxException: Identifiable {
         let name=name.trimmingCharacters(in:.whitespacesAndNewlines);guard !name.isEmpty else{return}
         do{if let i=registry.environments.firstIndex(where:{$0.id==id}){registry.environments[i].name=name};try registry.save(at:root);environments=registry.environments.filter{!$0.archived};archivedEnvironments=registry.environments.filter{$0.archived};if activeEnvironment?.id==id{activeEnvironment=environments.first{$0.id==id}}}catch{self.error=error.localizedDescription}
     }
-    func archiveEnvironment(id:String){
-        do{cancelUnlock(id);stores.removeValue(forKey:id);if let i=registry.environments.firstIndex(where:{$0.id==id}){registry.environments[i].archived=true};try registry.save(at:root);environments=registry.environments.filter{!$0.archived};archivedEnvironments=registry.environments.filter{$0.archived};if activeEnvironment?.id==id{activeEnvironment=environments.first;refresh()}}catch{self.error=error.localizedDescription}
-    }
-    func unarchiveEnvironment(id:String){
-        do{if let i=registry.environments.firstIndex(where:{$0.id==id}){registry.environments[i].archived=false};try registry.save(at:root);environments=registry.environments.filter{!$0.archived};archivedEnvironments=registry.environments.filter{$0.archived};notice="Environment restored. Unlock it to continue."}catch{self.error=error.localizedDescription}
+    func archiveEnvironment(id: String) { setArchived(true, id: id) }
+    func unarchiveEnvironment(id: String) { setArchived(false, id: id) }
+
+    private func setArchived(_ archived: Bool, id: String) {
+        var next = registry
+        guard let index = next.environments.firstIndex(where: { $0.id == id }),
+              next.environments[index].archived != archived else { return }
+        next.environments[index].archived = archived
+        let visible = next.environments.filter { !$0.archived }
+        let selected = visible.first { $0.id == activeEnvironment?.id } ?? visible.first
+        next.selectedID = selected?.id
+        do {
+            try next.save(at: root)
+            if archived {
+                cancelUnlock(id)
+                stores.removeValue(forKey: id)
+                router.previews = router.previews.filter { $0.value.environmentID != id }
+                router.allowedImportDirectories.removeValue(forKey: id)
+            }
+            registry = next
+            environments = visible
+            archivedEnvironments = next.environments.filter(\.archived)
+            activeEnvironment = selected
+            refresh()
+            notice = archived ? "Environment archived. Restore it in Settings." : "Environment restored."
+        } catch { self.error = error.localizedDescription }
     }
     func mutate(label:String,transform:(inout FinanceState)throws->Void){
         error=nil;guard let store=currentStore else{error="Unlock this environment first.";return}
@@ -309,7 +338,23 @@ struct InboxException: Identifiable {
     func deletePayee(_ payee:Payee){
         mutate(label:"Forget payee \(payee.displayName)"){$0.payees.removeAll{$0.id==payee.id}}
     }
-    func undoLastChange(){error=nil;guard let store=currentStore,let change=store.document.history.last(where:{!$0.undone && $0.undoOf==nil})else{return};do{try store.undo(changeID:change.id);refresh();notice="Change undone"}catch{self.error=error.localizedDescription}}
+    private var undoCandidate: AuditEntry? {
+        currentStore?.document.history.last { !$0.undone && $0.undoOf == nil && !$0.patches.isEmpty }
+    }
+    var canUndoFinancialChange: Bool { undoCandidate != nil }
+    var undoTitle: String {
+        guard let change = undoCandidate else { return "Undo last financial change" }
+        return "Undo \(change.label)"
+    }
+    func undoLastChange() {
+        error = nil
+        guard let store = currentStore, let change = undoCandidate else { return }
+        do {
+            try store.undo(changeID: change.id)
+            refresh()
+            notice = "Undone · \(change.label)"
+        } catch { self.error = error.localizedDescription }
+    }
     /// Adds one egress row. The ledger must never break an answer, so a write
     /// failure is swallowed rather than surfaced over the conversation.
     func appendEgress(_ record:EgressRecord){

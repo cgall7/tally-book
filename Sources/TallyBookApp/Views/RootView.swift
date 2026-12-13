@@ -138,7 +138,7 @@ struct RootView: View {
                 }
                 Divider().padding(.vertical, 5)
                 Button { environmentPopover = false; model.showingNewEnvironment = true } label: { Label("Create an environment", systemImage: "plus").font(.system(size: 12, weight: .medium)).padding(10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain)
-                Button { environmentPopover = false; model.selectedPage = "Settings" } label: { Label("Manage environments", systemImage: "person.2").font(.system(size: 12)).padding(10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain)
+                Button { environmentPopover = false; model.openSettings(.environments) } label: { Label("Manage environments", systemImage: "person.2").font(.system(size: 12)).padding(10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain)
             }.padding(12).frame(width: 285).background(TallyBookTheme.canvas).foregroundStyle(TallyBookTheme.ink)
         }
     }
