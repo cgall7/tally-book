@@ -61,7 +61,14 @@ public final class AgentRouter {
                     let holdings=FinanceEngine.currentHoldings(scoped).sorted{$0.id<$1.id}
                     let activities=scoped.investmentActivities.sorted{$0.date==$1.date ? $0.id<$1.id:$0.date>$1.date}
                     result = .object(["holdings":try .encode(Array(holdings.dropFirst(offset).prefix(limit)).map{h in var copy=h;copy.originalDescription=nil;return copy}),"activities":try .encode(Array(activities.dropFirst(offset).prefix(limit)).map{a in var copy=a;copy.originalDescription=nil;return copy}),"holdings_total":.number(Decimal(holdings.count)),"activities_total":.number(Decimal(activities.count)),"next_offset":offset+limit<max(holdings.count,activities.count) ? .number(Decimal(offset+limit)):.null,"as_of":.string(FinanceDate.today)])
-                case "list_goals":guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for goals.")};result = .array(try scoped.goals.map{g in .object(["goal":try .encode(g),"projection":try .encode(FinanceEngine.goalProjection(g,in:scoped))])})
+                case "list_goals":guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for goals.")}
+                    result = .array(try scoped.goals.map { g in
+                        let missing = FinanceEngine.missingGoalCurrencies(g, in: scoped)
+                        if !missing.isEmpty {
+                            return .object(["goal":try .encode(g), "projection":.null, "missing_currencies":try .encode(missing.sorted())])
+                        }
+                        return .object(["goal":try .encode(g), "projection":try .encode(FinanceEngine.goalProjection(g,in:scoped))])
+                    })
                 case "list_connections":
                     guard grant.accountIDs.isEmpty else{throw VaultError.message("ACCOUNT_RESTRICTED: Full-environment access is required for statement connections.")}
                     result = .array(try state.connections.map{c in

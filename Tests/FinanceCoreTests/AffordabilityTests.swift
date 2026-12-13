@@ -159,4 +159,22 @@ extension AffordabilityTests {
         XCTAssertEqual(flow.missingCurrencies, ["EUR"])
         XCTAssertNil(flow.recordedIncome)
     }
+
+    func testGoalEvidenceAppliesOnlyToRelevantAccountsAndDates() throws {
+        var state = paydayState
+        state.accounts[1].currency = "EUR"
+        state.exchangeRates = [.init(currency: "EUR", rateToBase: 1.5, date: "2026-12-13")]
+        let goal = try XCTUnwrap(state.goals.first)
+        let day = "2026-12-12"
+        XCTAssertEqual(FinanceEngine.missingGoalCurrencies(goal, in: state, asOf: day), ["EUR"])
+        XCTAssertEqual(FinanceEngine.missingAvailableCurrencies(state, asOf: day), ["EUR"])
+        let brief = Advisor.brief(state, focus: .goals, asOf: day)
+        XCTAssertTrue(brief.text.contains("unknown pending EUR rates"))
+        XCTAssertFalse(brief.text.contains("funded 0.00"))
+        XCTAssertTrue(FinanceEngine.missingGoalCurrencies(goal, in: state, asOf: "2026-12-13").isEmpty)
+        XCTAssertEqual(FinanceEngine.goalProjection(goal, in: state, asOf: "2026-12-13").funded, 600)
+        state.goals[0].allocations = []
+        XCTAssertTrue(FinanceEngine.missingGoalCurrencies(state.goals[0], in: state, asOf: day).isEmpty)
+        XCTAssertEqual(FinanceEngine.missingAvailableCurrencies(state, asOf: day), ["EUR"])
+    }
 }

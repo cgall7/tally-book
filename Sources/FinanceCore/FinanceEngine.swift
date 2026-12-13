@@ -385,9 +385,25 @@ public enum FinanceEngine {
         if !goal.eligibleAccountIDs.isEmpty { return goal.eligibleAccountIDs.contains(account.id) && !account.kind.isLiability }
         return account.kind.isLiquid || (goal.kind == .education && account.kind == .education)
     }
+    public static func missingGoalCurrencies(_ goal: Goal, in state: FinanceState, asOf day: String = FinanceDate.today) -> Set<String> {
+        let ids = Set(goal.allocations.filter { $0.amount > 0 }.map(\.accountID))
+        return Set(state.accounts.compactMap { account in
+            guard ids.contains(account.id), converted(1, from: account.currency, in: state, asOf: day) == nil else { return nil }
+            return account.currency
+        })
+    }
+
+    public static func missingAvailableCurrencies(_ state: FinanceState, asOf day: String = FinanceDate.today) -> Set<String> {
+        Set(state.accounts.compactMap { account in
+            guard !account.isArchived, account.kind.isLiquid, account.openingDate <= day,
+                  converted(1, from: account.currency, in: state, asOf: day) == nil else { return nil }
+            return account.currency
+        })
+    }
+
     public static func availableForGoals(_ state: FinanceState, asOf: String? = nil) -> Decimal {
         let day = asOf ?? FinanceDate.today
-        let accounts = state.accounts.filter { !$0.isArchived && $0.kind.isLiquid }
+        let accounts = state.accounts.filter { !$0.isArchived && $0.kind.isLiquid && $0.openingDate <= day }
         var available: Decimal = 0
         for account in accounts {
             let reserved = state.goals.flatMap(\.allocations).filter { $0.accountID == account.id }.reduce(Decimal(0)) { $0 + $1.amount }
@@ -405,7 +421,8 @@ public enum FinanceEngine {
             let total = state.goals.flatMap(\.allocations).filter { $0.accountID == account.id }.reduce(Decimal(0)) { $0 + $1.amount }
             let usable = total > balance && total > 0 ? allocation.amount * balance / total : allocation.amount
             if total > balance { warnings.append("\(account.name) is over-allocated. Progress is capped to its available funds proportionally.") }
-            funded += converted(max(0, usable), from: account.currency, in: state, asOf: day) ?? 0
+            if let value = converted(max(0, usable), from: account.currency, in: state, asOf: day) { funded += value }
+            else { warnings.append("Missing \(account.currency) rate. Funding and contribution estimates are incomplete.") }
         }
         let r = goal.annualGrowthRate / 1200
         let factor = power(1 + r, months)

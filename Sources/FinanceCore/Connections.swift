@@ -199,7 +199,7 @@ public enum Connections {
     }
 
     private static func glob(_ pattern: String, _ text: String) -> Bool {
-        var p = Array(pattern), t = Array(text)
+        let p = Array(pattern), t = Array(text)
         var pi = 0, ti = 0, star = -1, mark = 0
         while ti < t.count {
             if pi < p.count, p[pi] == "?" || p[pi] == t[ti] { pi += 1; ti += 1 }

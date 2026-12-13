@@ -150,6 +150,11 @@ public enum Advisor {
         if !state.goals.isEmpty {
             var lines = ["GOALS:"]
             for goal in state.goals.sorted(by: { $0.name < $1.name }) {
+                let missing = FinanceEngine.missingGoalCurrencies(goal, in: state, asOf: asOf)
+                if !missing.isEmpty {
+                    lines.append("- \(goal.name): target \(money(goal.targetAmount)) by \(goal.targetDate), funding and monthly requirement unknown pending \(missing.sorted().joined(separator: ", ")) rates.")
+                    continue
+                }
                 let projection = FinanceEngine.goalProjection(goal, in: state, asOf: asOf)
                 lines.append("- \(goal.name): target \(money(goal.targetAmount)) by \(goal.targetDate), funded \(money(projection.funded)), needs \(money(projection.monthlyRequired))/month")
             }
@@ -439,11 +444,16 @@ public enum Advisor {
         guard !state.goals.isEmpty else { return "GOALS: none are set in this environment." }
         var lines = ["GOAL DETAIL:"]
         for goal in state.goals.sorted(by: { $0.priority < $1.priority }) {
+            let missing = FinanceEngine.missingGoalCurrencies(goal, in: state, asOf: asOf)
+            if !missing.isEmpty {
+                lines.append("- \(goal.name): target \(money(goal.targetAmount)) by \(goal.targetDate), funding and monthly requirement unknown pending \(missing.sorted().joined(separator: ", ")) rates.")
+                continue
+            }
             let projection = FinanceEngine.goalProjection(goal, in: state, asOf: asOf)
             lines.append("- \(goal.name): target \(money(goal.targetAmount)) by \(goal.targetDate) · funded \(money(projection.funded)) (\(Int(projection.progress * 100))%) · \(projection.monthsRemaining) months left · needs \(money(projection.monthlyRequired))/month · contributing \(money(goal.monthlyContribution))/month · projected \(money(projection.projectedAmount))")
             if !goal.allocations.isEmpty {
                 let names = goal.allocations.compactMap { allocation in
-                    state.accounts.first { $0.id == allocation.accountID }.map { "\($0.name) \(money(allocation.amount))" }
+                    state.accounts.first { $0.id == allocation.accountID }.map { "\($0.name) \(money(allocation.amount)) \($0.currency)" }
                 }
                 if !names.isEmpty { lines.append("    funded by: " + names.joined(separator: ", ")) }
             }

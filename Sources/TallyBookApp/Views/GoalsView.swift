@@ -15,23 +15,32 @@ struct GoalsView: View {
                         if !state.goals.isEmpty { Button { add = true } label: { Label("New goal", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
                     }
                     if !state.goals.isEmpty {
+                    let fundingRates = Set(state.goals.flatMap { FinanceEngine.missingGoalCurrencies($0, in: state) })
+                    let availableRates = FinanceEngine.missingAvailableCurrencies(state)
+                    let missing = fundingRates.union(availableRates)
+                    if !missing.isEmpty {
+                        Button { model.openSettings(.currency) } label: {
+                            Label("Missing \(missing.sorted().joined(separator: ", ")) rates · Open Currency & valuation", systemImage: "exclamationmark.triangle")
+                        }.buttonStyle(.link)
+                    }
                     HStack(spacing: 30) {
-                        goalMetric("SET ASIDE", value: state.goals.reduce(Decimal(0)) { $0 + FinanceEngine.goalProjection($1, in: state).funded }, currency: state.currency)
+                        goalMetric("SET ASIDE", value: fundingRates.isEmpty ? state.goals.reduce(Decimal(0)) { $0 + FinanceEngine.goalProjection($1, in: state).funded } : nil, currency: state.currency)
                         Divider().frame(height: 45)
                         goalMetric("PLANNED EACH MONTH", value: state.goals.reduce(Decimal(0)) { $0 + $1.monthlyContribution }, currency: state.currency)
                         Divider().frame(height: 45)
-                        goalMetric("AVAILABLE FOR GOALS", value: FinanceEngine.availableForGoals(state), currency: state.currency)
+                        goalMetric("AVAILABLE FOR GOALS", value: availableRates.isEmpty ? FinanceEngine.availableForGoals(state) : nil, currency: state.currency)
                     }.padding(.vertical, 17)
                     } else { EmptyState(icon: "flag", title: "No goals yet", detail: "Choose a target and date to see how much to set aside each month. You can link savings later.", action: "Create your first goal", perform: { add = true }).frame(height: 330) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 22)], spacing: 22) {
                         ForEach(state.goals.sorted { $0.priority < $1.priority }) { goal in
-                            let projection=FinanceEngine.goalProjection(goal,in:state)
+                            let projection = FinanceEngine.goalProjection(goal, in: state)
+                            let missing = FinanceEngine.missingGoalCurrencies(goal, in: state)
                             Button { editing=goal } label: { goalCard(goal,state:state).contentShape(Rectangle()) }
                                 .buttonStyle(.plain)
                                 .accessibilityElement(children:.ignore)
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityLabel(goal.name)
-                                .accessibilityValue("\(tallyMoney(projection.funded,currency:state.currency)) funded of \(tallyMoney(goal.targetAmount,currency:state.currency)); \(Int(projection.progress*100)) percent; target \(tallyMonthLabel(goal.targetDate)).")
+                                .accessibilityValue(missing.isEmpty ? "\(tallyMoney(projection.funded,currency:state.currency)) funded of \(tallyMoney(goal.targetAmount,currency:state.currency)); \(Int(projection.progress*100)) percent; target \(tallyMonthLabel(goal.targetDate))." : "Funding unknown. Missing \(missing.sorted().joined(separator: ", ")) rates.")
                                 .accessibilityHint("Edit this goal and explore its plan.")
                         }
                     }
@@ -40,8 +49,29 @@ struct GoalsView: View {
             }.sheet(item: $editing) { GoalEditor(goal: $0) }.sheet(isPresented: $add) { GoalEditor(goal: nil) }
         }
     }
-    private func goalMetric(_ title: String, value: Decimal, currency: String) -> some View { VStack(alignment: .leading, spacing: 10) { Eyebrow(text: title); AmountText(amount: value, size: 28, weight: .medium, currency: currency) }.frame(maxWidth: .infinity, alignment: .leading) }
-    private func goalCard(_ goal: Goal, state: FinanceState) -> some View {
+    private func goalMetric(_ title: String, value: Decimal?, currency: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Eyebrow(text: title)
+            if let value { AmountText(amount: value, size: 28, weight: .medium, currency: currency) }
+            else { Text("—").font(.title).accessibilityLabel("Missing exchange rate") }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    @ViewBuilder private func goalCard(_ goal: Goal, state: FinanceState) -> some View {
+        let missing = FinanceEngine.missingGoalCurrencies(goal, in: state)
+        if missing.isEmpty { completeCard(goal, state: state) }
+        else {
+            TallyBookCard {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(goal.name).font(.system(size: 22, weight: .medium, design: .serif))
+                    Text("Target \(tallyMoney(goal.targetAmount, currency: state.currency, decimals: 2)) by \(tallyMonthLabel(goal.targetDate))")
+                    Text("Add \(missing.sorted().joined(separator: ", ")) rates to calculate progress and the monthly amount needed.")
+                        .foregroundStyle(TallyBookTheme.secondary)
+                    Label("View plan", systemImage: "arrow.right").font(.callout)
+                }
+            }
+        }
+    }
+    private func completeCard(_ goal: Goal, state: FinanceState) -> some View {
         let p = FinanceEngine.goalProjection(goal, in: state)
         return TallyBookCard {
             VStack(alignment: .leading, spacing: 20) {
@@ -50,7 +80,7 @@ struct GoalsView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 5) { AmountText(amount: p.funded, size: 29, currency: state.currency); Text("of \(tallyMoney(goal.targetAmount, currency: state.currency))").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
                 VStack(spacing: 8) { ProgressView(value: min(1, max(0, p.progress))).tint(TallyBookTheme.chart); HStack { Text("\(Int(p.progress * 100))% funded"); Spacer(); Text("\(p.monthsRemaining) months to go") }.font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }
                 Divider().overlay(TallyBookTheme.line)
-                HStack { VStack(alignment: .leading, spacing: 5) { Eyebrow(text: "Monthly plan"); Text("\(tallyMoney(goal.monthlyContribution, currency: state.currency)) / mo").font(.system(size: 14, weight: .medium)) }; Spacer(); VStack(alignment: .trailing, spacing: 5) { Eyebrow(text: "Needed for target"); Text("\(tallyMoney(p.monthlyRequired, currency: state.currency)) / mo").font(.system(size: 14, weight: .medium)).foregroundStyle(TallyBookTheme.forest) } }
+                HStack { VStack(alignment: .leading, spacing: 5) { Eyebrow(text: "Monthly plan"); Text("\(tallyMoney(goal.monthlyContribution, currency: state.currency)) / mo").font(.system(size: 14, weight: .medium)) }; Spacer(); VStack(alignment: .trailing, spacing: 5) { Eyebrow(text: p.monthsRemaining == 0 ? "Needed by target" : "Needed for target"); Text(tallyMoney(p.monthlyRequired, currency: state.currency, decimals: 2) + (p.monthsRemaining == 0 ? "" : " / mo")).font(.system(size: 14, weight: .medium)).foregroundStyle(TallyBookTheme.forest) } }
                 HStack { Text("View plan"); Spacer(); Image(systemName: "arrow.right") }.font(.system(size: 11, weight: .semibold))
             }
         }
@@ -123,7 +153,12 @@ struct GoalEditor: View {
                     TextField("0.00", text: $contribution).monospacedDigit()
                 }
                 if let state = model.state, draft.targetAmount > 0 {
-                    projection(in: state)
+                    let missing = FinanceEngine.missingGoalCurrencies(draft, in: state)
+                    if missing.isEmpty { projection(in: state) }
+                    else {
+                        Label("Add \(missing.sorted().joined(separator: ", ")) rates in Settings → Planning to calculate the monthly contribution.", systemImage: "exclamationmark.triangle")
+                            .font(.callout).foregroundStyle(TallyBookTheme.coral)
+                    }
                 }
                 if kind == .education {
                     Field(title: "Beneficiary · optional") { TextField("Name", text: $beneficiary) }

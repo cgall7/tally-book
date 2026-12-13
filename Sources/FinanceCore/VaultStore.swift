@@ -68,7 +68,7 @@ public enum KeychainKeys {
     }
     public static func read(for id:String) throws -> Data {
         var value:CFTypeRef?
-        var status=SecItemCopyMatching(query(for:id,service:service) as CFDictionary,&value)
+        let status=SecItemCopyMatching(query(for:id,service:service) as CFDictionary,&value)
         if status==errSecItemNotFound {
             var legacy:CFTypeRef?
             if SecItemCopyMatching(query(for:id,service:legacyService) as CFDictionary,&legacy)==errSecSuccess,
