@@ -1,6 +1,56 @@
 import SwiftUI
 import FinanceCore
 
+/// Display balances in their own currency even when a reporting total is unavailable.
+struct AccountAmounts {
+    let local: [String: Decimal]
+    let reporting: [String: Decimal]
+
+    init(_ state: FinanceState, asOf day: String) {
+        var local: [String: Decimal] = [:]
+        var reporting: [String: Decimal] = [:]
+        for account in state.accounts {
+            let amount = FinanceEngine.balance(account, in: state, asOf: day)
+            local[account.id] = amount
+            reporting[account.id] = FinanceEngine.converted(amount, from: account.currency, in: state, asOf: day)
+        }
+        self.local = local
+        self.reporting = reporting
+    }
+
+    func missingRates(_ accounts: [Account]) -> [String] {
+        Set(accounts.filter { reporting[$0.id] == nil }.map(\.currency)).sorted()
+    }
+
+    func groupTotal(_ accounts: [Account]) -> Decimal? {
+        var total: Decimal = 0
+        for account in accounts {
+            guard let amount = reporting[account.id] else { return nil }
+            total += account.kind.isLiability ? -amount : amount
+        }
+        return total
+    }
+}
+
+struct MissingRateNotice: View {
+    let currencies: [String]
+    let detail: String
+    let open: () -> Void
+
+    var body: some View {
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Missing exchange rate · " + currencies.joined(separator: ", "), systemImage: "exclamationmark.triangle")
+                    .font(.headline).foregroundStyle(TallyBookTheme.ochre)
+                Text(detail).font(.callout).foregroundStyle(TallyBookTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button("Open exchange rates", action: open).buttonStyle(TallyBookButtonStyle()).fixedSize()
+        }
+    }
+}
+
 struct AccountsView: View {
     @EnvironmentObject var model: AppModel
     @State private var editing: Account?
@@ -9,30 +59,35 @@ struct AccountsView: View {
     @State private var add = false
     var body: some View {
         if let state = model.state {
+            let amounts = AccountAmounts(state, asOf: FinanceDate.today)
+            let missing = amounts.missingRates(state.accounts.filter(\.includedInNetWorth))
             ScrollView {
                 VStack(alignment: .leading, spacing: 27) {
                     HStack { PageHeading(title: "Accounts", subtitle: "Balances as of \(tallyToday())"); Spacer(); Button { add = true } label: { Label("Add account", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
                     if !state.accounts.isEmpty {
-                        let summary = FinanceEngine.overview(state)
-                        if let issue = summary.warnings.first(where: { $0.hasPrefix("Missing ") }) {
-                            Text(issue + " See Settings → Currency & valuation.").foregroundStyle(TallyBookTheme.coral)
-                        }
                         TallyBookCard {
-                            HStack(alignment: .center, spacing: 24) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    SectionHeading(title: "Net worth", subtitle: "Across included accounts")
-                                    AmountText(amount: summary.netWorth, size: 36, currency: state.currency)
-                                }.frame(maxWidth: .infinity, alignment: .leading)
-                                Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
-                                    GridRow {
-                                        Text("Assets")
-                                        AmountText(amount: summary.assets, currency: state.currency)
-                                            .gridColumnAlignment(.trailing)
-                                    }.accessibilityElement(children: .combine)
-                                    GridRow {
-                                        Text("Liabilities")
-                                        AmountText(amount: summary.liabilities, currency: state.currency)
-                                    }.accessibilityElement(children: .combine)
+                            if !missing.isEmpty {
+                                MissingRateNotice(currencies: missing, detail: "Net worth, assets and liabilities are unavailable. Each account shows its original currency.") {
+                                    model.openSettings(.currency)
+                                }
+                            } else {
+                                let summary = FinanceEngine.overview(state)
+                                HStack(alignment: .center, spacing: 24) {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        SectionHeading(title: "Net worth", subtitle: "Across included accounts")
+                                        AmountText(amount: summary.netWorth, size: 36, currency: state.currency)
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
+                                    Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
+                                        GridRow {
+                                            Text("Assets")
+                                            AmountText(amount: summary.assets, currency: state.currency)
+                                                .gridColumnAlignment(.trailing)
+                                        }.accessibilityElement(children: .combine)
+                                        GridRow {
+                                            Text("Liabilities")
+                                            AmountText(amount: summary.liabilities, currency: state.currency)
+                                        }.accessibilityElement(children: .combine)
+                                    }
                                 }
                             }
                         }
@@ -42,20 +97,32 @@ struct AccountsView: View {
                         let accounts = state.accounts.filter { !$0.isArchived && accountGroup($0.kind) == group }
                         if !accounts.isEmpty {
                             VStack(alignment: .leading, spacing: 15) {
-                                HStack { SectionHeading(title: group); Spacer(); AmountText(amount: accounts.reduce(Decimal(0)) { $0 + ($1.kind.isLiability ? -1 : 1) * (FinanceEngine.converted(FinanceEngine.balance($1, in: state), from: $1.currency, in: state, asOf: tallyToday()) ?? 0) }, size: 17, currency: state.currency).foregroundStyle(TallyBookTheme.secondary) }
-                                ForEach(accounts) { account in accountRow(account, state: state) }
+                                HStack {
+                                    SectionHeading(title: group)
+                                    Spacer()
+                                    if let total = amounts.groupTotal(accounts) {
+                                        AmountText(amount: total, size: 17, currency: state.currency).foregroundStyle(TallyBookTheme.secondary)
+                                    } else {
+                                        Button("Missing rate · " + amounts.missingRates(accounts).joined(separator: ", ")) {
+                                            model.openSettings(.currency)
+                                        }.buttonStyle(.link).help("Open exchange rates to calculate this subtotal")
+                                    }
+                                }
+                                ForEach(accounts) { account in
+                                    if let balance = amounts.local[account.id] { accountRow(account, state: state, balance: balance) }
+                                }
                             }
                         }
                     }
                     if state.accounts.contains(where: { $0.isArchived }) {
-                        DisclosureGroup("Archived accounts") { ForEach(state.accounts.filter { $0.isArchived }) { account in accountRow(account, state: state) } }.font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
+                        DisclosureGroup("Archived accounts") { ForEach(state.accounts.filter { $0.isArchived }) { account in if let balance = amounts.local[account.id] { accountRow(account, state: state, balance: balance) } } }.font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
                     }
                 }.padding(32)
             }.sheet(item: $editing) { AccountEditor(account: $0) }.sheet(item: $reconciling) { ReconciliationEditor(account: $0) }.sheet(item: $history) { ReconciliationHistory(account: $0) }.sheet(isPresented: $add) { AccountEditor(account: nil) }
         }
     }
     private func accountGroup(_ kind: AccountKind) -> String { if kind.isLiability { return "Liabilities" }; if kind.isInvestment { return "Investments" }; if kind == .asset { return "Property & other" }; return "Everyday money" }
-    private func accountRow(_ account: Account, state: FinanceState) -> some View {
+    private func accountRow(_ account: Account, state: FinanceState, balance: Decimal) -> some View {
         HStack(spacing: 17) {
             Image(systemName: account.kind.symbol).font(.system(size: 20, weight: .light)).frame(width: 49, height: 49).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 14))
             VStack(alignment: .leading, spacing: 5) { Text(account.name).font(.system(size: 14, weight: .medium)); Text([account.institution, account.kind.displayName, account.owner].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) }
@@ -81,7 +148,7 @@ struct AccountsView: View {
                         .buttonStyle(.link)
                 }
             }.font(.system(size: 11))
-            VStack(alignment: .trailing, spacing: 5) { AmountText(amount: account.kind.isLiability ? -FinanceEngine.balance(account, in: state) : FinanceEngine.balance(account, in: state), size: 21, currency: account.currency); Text(account.valuationDate.map { "Valued \(tallyShortDate($0))" } ?? (account.kind.isLiability ? (FinanceEngine.balance(account, in: state) > 0 ? "Credit balance · overpaid" : "Amount owed") : "Based on local records")).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }.frame(minWidth: 135, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 5) { AmountText(amount: account.kind.isLiability ? -balance : balance, size: 21, currency: account.currency); Text(account.valuationDate.map { "Valued \(tallyShortDate($0))" } ?? (account.kind.isLiability ? (balance > 0 ? "Credit balance · overpaid" : "Amount owed") : "Based on local records")).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }.frame(minWidth: 135, alignment: .trailing)
             Menu {
                 Button("Edit account") { editing = account }
                 Button("Reconcile statement") { reconciling = account }
@@ -188,7 +255,7 @@ struct ReconciliationEditor: View {
                 if includePeriod {
                     Field(title: "Statement opening date") { DatePicker("", selection: $periodStart, displayedComponents: .date).labelsHidden() }
                 }
-                Field(title: "Statement closing balance") { TextField("0.00", text: $balance) }
+                Field(title: "Statement closing balance · " + account.currency) { TextField("0.00", text: $balance) }
                 Text("Use a negative statement balance for money owed. Reconciliation records the comparison without inserting a balancing transaction.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
                 if let value = tallyDecimal(balance), let state = model.state, let current=state.accounts.first(where:{$0.id==account.id}) { let ledger = FinanceEngine.balance(current, in: state, asOf: tallyISODate(date)); TallyBookCard { VStack(spacing: 15) { HStack { Text("Ledger balance"); Spacer(); Text(tallyMoney(ledger,currency:current.currency,decimals:2)) }; HStack { Text("Difference"); Spacer(); Text(tallyMoney(value-ledger,currency:current.currency,decimals:2)).foregroundStyle(value == ledger ? TallyBookTheme.forest : TallyBookTheme.coral) } }.font(.system(size: 12)).monospacedDigit() } }
             }

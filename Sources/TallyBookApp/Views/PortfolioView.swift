@@ -2,6 +2,42 @@ import SwiftUI
 import AppKit
 import FinanceCore
 
+/// Never turn a partially converted selection into a complete allocation or gain.
+struct PortfolioAmounts {
+    struct Totals {
+        var total: Decimal = 0
+        var byClass: [String: Decimal] = [:]
+        var knownBasis: Decimal = 0
+        var valueWithBasis: Decimal = 0
+        var hasBasis = false
+    }
+
+    let totals: Totals?
+    let missingRates: [String]
+
+    init(_ holdings: [Holding], in state: FinanceState, asOf day: String) {
+        var amounts = Totals()
+        var missing = Set<String>()
+        for holding in holdings {
+            let currency = state.accounts.first { $0.id == holding.accountID }?.currency ?? state.currency
+            guard let value = FinanceEngine.converted(holding.marketValue, from: currency, in: state, asOf: day) else {
+                missing.insert(currency)
+                continue
+            }
+            amounts.total += value
+            amounts.byClass[holding.assetClass, default: 0] += value
+            if let basis = holding.costBasis,
+               let cost = FinanceEngine.converted(basis, from: currency, in: state, asOf: day) {
+                amounts.knownBasis += cost
+                amounts.valueWithBasis += value
+                amounts.hasBasis = true
+            }
+        }
+        missingRates = missing.sorted()
+        totals = missing.isEmpty && !holdings.isEmpty ? amounts : nil
+    }
+}
+
 struct PortfolioView: View {
     @EnvironmentObject var model: AppModel
     @State private var selectedAccount = ""
@@ -12,19 +48,7 @@ struct PortfolioView: View {
     var body: some View {
         if let state = model.state {
             let holdings = FinanceEngine.currentHoldings(state, accountID: selectedAccount.isEmpty ? nil : selectedAccount)
-            let groups = Dictionary(grouping: holdings, by: \.assetClass)
-            let classes: [Allocation] = groups.map { name, positions in
-                let value = positions.reduce(Decimal.zero) { sum, position in
-                    sum + (baseValue(position.marketValue, holding: position, state: state) ?? 0)
-                }
-                return Allocation(name: name, value: value)
-            }
-            let allocations = classes.filter { $0.value > 0 }.sorted {
-                if $0.value == $1.value { return $0.name < $1.name }
-                return $0.value > $1.value
-            }
-            let total = holdings.reduce(Decimal(0)) { $0 + (baseValue($1.marketValue, holding: $1, state: state) ?? 0) }
-            let missingRates = holdings.filter { baseValue($0.marketValue, holding: $0, state: state) == nil }.count
+            let amounts = PortfolioAmounts(holdings, in: state, asOf: FinanceDate.today)
             let eligible = state.accounts.contains { $0.kind.isInvestment && $0.valuationMode == .holdings && !$0.isArchived }
             if !eligible && holdings.isEmpty && selectedAccount.isEmpty && state.investmentActivities.isEmpty {
                 EmptyState(icon: "chart.pie", title: "Track your investments", detail: "Add an investment account using Investment cash + holdings. Enter only cash as the opening balance, then add positions here.", action: "Open Accounts", perform: { model.selectedPage = "Accounts" })
@@ -32,46 +56,57 @@ struct PortfolioView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     HStack { PageHeading(title: "Portfolio", subtitle: "Market value at recorded prices"); Spacer(); Button("Record activity") { activity = true }.buttonStyle(TallyBookButtonStyle()); Button { add = true } label: { Label("Add holding", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
-                    HStack(alignment: .top, spacing: 22) {
-                        TallyBookCard {
-                            VStack(alignment: .leading, spacing: 19) {
-                                Eyebrow(text: "Holdings value")
-                                AmountText(amount: total, size: 44, weight: .medium, currency: state.currency).tracking(-1.5)
-                                Text("\(holdings.count) positions · imported and manual prices").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
-                                if missingRates > 0 { Pill(text: "\(missingRates) positions need exchange rates", color: TallyBookTheme.coral) }
-                                Divider().padding(.vertical, 5)
-                                let known = holdings.reduce(Decimal(0)) { sum, holding in sum + (holding.costBasis.flatMap { basis in baseValue(basis, holding: holding, state: state) } ?? 0) }
-                                let valued = holdings.filter { $0.costBasis != nil }.reduce(Decimal(0)) { $0 + (baseValue($1.marketValue, holding: $1, state: state) ?? 0) }
-                                HStack { VStack(alignment: .leading, spacing: 7) { Eyebrow(text: "Known cost basis"); if holdings.contains(where: { $0.costBasis != nil && baseValue($0.marketValue, holding: $0, state: state) != nil }) { AmountText(amount: known, size: 23, currency: state.currency) } else { Text("Not available").font(.system(size: 18)).foregroundStyle(TallyBookTheme.secondary) } }; Spacer(); VStack(alignment: .leading, spacing: 7) { Eyebrow(text: "Unrealized gain"); if holdings.contains(where: { $0.costBasis != nil && baseValue($0.marketValue, holding: $0, state: state) != nil }) { AmountText(amount: valued - known, size: 23, currency: state.currency).foregroundStyle(valued >= known ? TallyBookTheme.forest : TallyBookTheme.coral) } else { Text("Not available").font(.system(size: 18)).foregroundStyle(TallyBookTheme.secondary) } } }
-                                Text("Gains include known basis only, translated at stored exchange rates; currency gains are excluded. Cash is shown in account balances.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
+                    if let totals = amounts.totals {
+                        let total = totals.total
+                        let allocations = totals.byClass.map { Allocation(name: $0.key, value: $0.value) }
+                            .filter { $0.value > 0 }.sorted {
+                                if $0.value == $1.value { return $0.name < $1.name }
+                                return $0.value > $1.value
+                            }
+                        HStack(alignment: .top, spacing: 22) {
+                            TallyBookCard {
+                                VStack(alignment: .leading, spacing: 19) {
+                                    Eyebrow(text: "Holdings value")
+                                    AmountText(amount: total, size: 44, weight: .medium, currency: state.currency).tracking(-1.5)
+                                    Text("\(holdings.count) positions · imported and manual prices").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
+                                    Divider().padding(.vertical, 5)
+                                    HStack { VStack(alignment: .leading, spacing: 7) { Eyebrow(text: "Known cost basis"); if totals.hasBasis { AmountText(amount: totals.knownBasis, size: 23, currency: state.currency) } else { Text("Not available").font(.system(size: 18)).foregroundStyle(TallyBookTheme.secondary) } }; Spacer(); VStack(alignment: .leading, spacing: 7) { Eyebrow(text: "Unrealized gain"); if totals.hasBasis { AmountText(amount: totals.valueWithBasis - totals.knownBasis, size: 23, currency: state.currency).foregroundStyle(totals.valueWithBasis >= totals.knownBasis ? TallyBookTheme.forest : TallyBookTheme.coral) } else { Text("Not available").font(.system(size: 18)).foregroundStyle(TallyBookTheme.secondary) } } }
+                                    Text("Gains include known basis only, translated at stored exchange rates. Currency gains are excluded. Cash is shown in account balances.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
+                                }
+                            }
+                            TallyBookCard {
+                                VStack(alignment: .leading, spacing: 16) {
+                                    SectionHeading(title: "Allocation", subtitle: "Market value by asset class")
+                                    if allocations.isEmpty {
+                                        Text("No positive asset-class values to show.")
+                                            .foregroundStyle(TallyBookTheme.secondary)
+                                    }
+                                    ForEach(allocations) { item in
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            HStack {
+                                                Text(item.name)
+                                                Spacer()
+                                                Text(tallyMoney(item.value, currency: state.currency, decimals: 2))
+                                                    .fontWeight(.semibold).monospacedDigit()
+                                            }
+                                            if total > 0 {
+                                                let share = tallyNumber(item.value / total)
+                                                ProgressView(value: min(share, 1))
+                                                    .tint(TallyBookTheme.chart)
+                                                    .accessibilityHidden(true)
+                                                Text(share, format: .percent.precision(.fractionLength(0...1)))
+                                                    .font(.caption).foregroundStyle(TallyBookTheme.secondary)
+                                            }
+                                        }.accessibilityElement(children: .combine)
+                                    }
+                                }.font(.system(size: 13))
                             }
                         }
+                    } else if !amounts.missingRates.isEmpty {
                         TallyBookCard {
-                            VStack(alignment: .leading, spacing: 16) {
-                                SectionHeading(title: "Allocation", subtitle: "Market value by asset class")
-                                if allocations.isEmpty {
-                                    Text("No positive asset-class values to show.")
-                                        .foregroundStyle(TallyBookTheme.secondary)
-                                }
-                                ForEach(allocations) { item in
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HStack {
-                                            Text(item.name)
-                                            Spacer()
-                                            Text(tallyMoney(item.value, currency: state.currency, decimals: 2))
-                                                .fontWeight(.semibold).monospacedDigit()
-                                        }
-                                        if total > 0 {
-                                            let share = tallyNumber(item.value / total)
-                                            ProgressView(value: min(share, 1))
-                                                .tint(TallyBookTheme.chart)
-                                                .accessibilityHidden(true)
-                                            Text(share, format: .percent.precision(.fractionLength(0...1)))
-                                                .font(.caption).foregroundStyle(TallyBookTheme.secondary)
-                                        }
-                                    }.accessibilityElement(children: .combine)
-                                }
-                            }.font(.system(size: 13))
+                            MissingRateNotice(currencies: amounts.missingRates, detail: "Add a dated rate to see holdings value, allocation and gains. Each holding shows its original currency.") {
+                                model.openSettings(.currency)
+                            }
                         }
                     }
                     HStack { SectionHeading(title: "Holdings", subtitle: "Prices as of their recorded dates"); Spacer(); Picker("Account", selection: $selectedAccount) { Text("All investment accounts").tag(""); ForEach(state.accounts.filter { $0.kind.isInvestment }) { Text($0.name).tag($0.id) } }.labelsHidden().frame(width: 220) }
@@ -111,10 +146,6 @@ struct PortfolioView: View {
             }.sheet(isPresented: $activity) { InvestmentActivityEditor() }.sheet(isPresented: $add) { HoldingEditor(holding: nil) }.sheet(item: $editing) { HoldingEditor(holding: $0) }
         }
     }
-    }
-    private func baseValue(_ amount: Decimal, holding: Holding, state: FinanceState) -> Decimal? {
-        let currency = state.accounts.first { $0.id == holding.accountID }?.currency ?? state.currency
-        return FinanceEngine.converted(amount, from: currency, in: state, asOf: tallyToday())
     }
 }
 

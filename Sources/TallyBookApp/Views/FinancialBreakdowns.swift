@@ -8,21 +8,64 @@ struct NetWorthBreakdown: View {
         VStack(alignment: .leading, spacing: 22) {
             HStack { VStack(alignment: .leading, spacing: 6) { SheetHeading(title: "Net worth"); Text("As of \(tallyToday())").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); Button { dismiss() } label: { Image(systemName: "xmark").padding(6) }.buttonStyle(.plain).accessibilityLabel("Close").keyboardShortcut(.cancelAction) }
             if let state = model.state {
-                Text("Included asset balances minus liabilities. Investment balances include cash and current holdings once. Each valuation uses its recorded date.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
+                let day = FinanceDate.today
+                let amounts = AccountAmounts(state, asOf: day)
+                let included = state.accounts.filter(\.includedInNetWorth)
+                let missing = amounts.missingRates(included)
+                Text("Net worth includes cash and holdings once. Each account uses its latest recorded value through today.")
+                    .font(.callout).foregroundStyle(TallyBookTheme.secondary)
                 ScrollView {
-                    VStack(spacing: 16) {
-                        ForEach(state.accounts.filter { $0.includedInNetWorth }) { account in
-                            let value=FinanceEngine.balance(account,in:state)
-                            let converted=FinanceEngine.converted(value,from:account.currency,in:state,asOf:tallyToday())
-                            HStack { Image(systemName:account.kind.symbol).frame(width:25).foregroundStyle(TallyBookTheme.forest); VStack(alignment:.leading,spacing:4){ Text(account.name).font(.system(size:12,weight:.medium)); Text(account.valuationMode == .manual ? "Dated valuation" : account.valuationMode == .holdings ? "Cash + holdings" : "Opening balance + posted movements").font(.system(size:10)).foregroundStyle(TallyBookTheme.secondary) };Spacer();if let converted { AmountText(amount:converted,size:14,currency:state.currency) }else{Text("Exchange rate missing").font(.system(size:11)).foregroundStyle(TallyBookTheme.coral)} }
+                    VStack(alignment: .leading, spacing: 16) {
+                        ForEach(included) { account in
+                            HStack {
+                                Image(systemName: account.kind.symbol).frame(width: 25).foregroundStyle(TallyBookTheme.forest)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(account.name).font(.body.weight(.medium))
+                                    Text(account.valuationMode == .manual ? "Dated valuation" : account.valuationMode == .holdings ? "Cash + holdings" : "Opening balance + posted movements")
+                                        .font(.caption).foregroundStyle(TallyBookTheme.secondary)
+                                }
+                                Spacer()
+                                VStack(alignment: .trailing, spacing: 3) {
+                                    if let value = amounts.reporting[account.id] {
+                                        AmountText(amount: value, size: 14, currency: state.currency)
+                                    } else {
+                                        Text("Missing \(account.currency) rate").font(.callout).foregroundStyle(TallyBookTheme.ochre)
+                                    }
+                                    if account.currency != state.currency, let original = amounts.local[account.id] {
+                                        AmountText(amount: original, size: 13, currency: account.currency)
+                                    }
+                                }
+                            }.accessibilityElement(children: .combine)
                         }
-                    }.padding(.vertical,4)
-                }.frame(maxHeight:350)
+                        let excluded = state.accounts.filter { !$0.includedInNetWorth }
+                        if !excluded.isEmpty {
+                            Text("Excluded accounts · " + excluded.map(\.name).joined(separator: ", "))
+                                .font(.caption).foregroundStyle(TallyBookTheme.secondary)
+                        }
+                        ForEach(included) { account in
+                            if account.valuationMode == .manual,
+                               account.valuationDate.map({ $0 <= day }) != true,
+                               !state.valuations.contains(where: { $0.accountID == account.id && $0.date <= day }) {
+                                Text("\(account.name) has no dated valuation.").font(.caption).foregroundStyle(TallyBookTheme.ochre)
+                            } else if !FinanceEngine.hasBalanceCoverage(account, in: state, asOf: day) {
+                                Text("Balance coverage is incomplete for \(account.name).").font(.caption).foregroundStyle(TallyBookTheme.ochre)
+                            }
+                        }
+                    }.padding(.vertical, 4)
+                }.frame(maxHeight: 350)
                 Divider()
-                HStack { Text("Total net worth").font(.system(size:14,weight:.semibold));Spacer();AmountText(amount:FinanceEngine.overview(state).netWorth,size:29,currency:state.currency) }
-                let excluded=state.accounts.filter{!$0.includedInNetWorth}
-                if !excluded.isEmpty { Text("Excluded: " + excluded.map(\.name).joined(separator:", ")).font(.system(size:10)).foregroundStyle(TallyBookTheme.secondary) }
-                ForEach(FinanceEngine.overview(state).warnings,id:\.self) { Text($0).font(.system(size:10)).foregroundStyle(TallyBookTheme.coral) }
+                if missing.isEmpty {
+                    HStack {
+                        Text("Total net worth").font(.headline)
+                        Spacer()
+                        AmountText(amount: FinanceEngine.overview(state, asOf: day).netWorth, size: 29, currency: state.currency)
+                    }
+                } else {
+                    MissingRateNotice(currencies: missing, detail: "Add a dated rate to calculate total net worth.") {
+                        dismiss()
+                        model.openSettings(.currency)
+                    }
+                }
             }
             HStack{Spacer();Button("Open accounts"){model.selectedPage="Accounts";dismiss()}.buttonStyle(TallyBookButtonStyle());Button("Done"){dismiss()}.buttonStyle(TallyBookButtonStyle(prominent:true)).keyboardShortcut(.defaultAction)}
         }.padding(28).frame(width:600).background(TallyBookTheme.canvas)
