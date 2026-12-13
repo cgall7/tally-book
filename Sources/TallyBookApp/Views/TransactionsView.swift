@@ -36,8 +36,10 @@ extension SavedTransactionFilter {
         return criteria.joined(separator: " · ")
     }
 
-    var isFiltering: Bool {
-        needsCategory || !query.isEmpty || !accountID.isEmpty || !categoryID.isEmpty || !additionalCriteria.isEmpty
+    var isFiltering: Bool { needsCategory || hasCriteria }
+
+    var hasCriteria: Bool {
+        !query.isEmpty || !accountID.isEmpty || !categoryID.isEmpty || !additionalCriteria.isEmpty
     }
 
     func amountShown(for transaction: Transaction) -> Decimal {
@@ -140,7 +142,7 @@ struct TransactionsView: View {
                     Spacer()
                     if selection.isEmpty {
                         Button { model.undoLastChange() } label: { Label("Undo last change", systemImage: "arrow.uturn.backward") }
-                            .buttonStyle(TallyBookButtonStyle()).disabled(!model.canUndoFinancialChange)
+                            .buttonStyle(TallyBookButtonStyle()).disabled(!model.canUndoFinancialChange).help(model.undoTitle).accessibilityLabel(model.undoTitle)
                     } else {
                         let selected = rows.filter { selection.contains($0.id) }
                         Text("\(selected.count) selected").font(.callout).foregroundStyle(TallyBookTheme.secondary)
@@ -188,7 +190,7 @@ struct TransactionsView: View {
         HStack(spacing: 12) {
             Picker("Transaction view", selection: $filter.needsCategory) {
                 Text("All transactions").tag(false)
-                Text("Needs a category · \(state.transactions.filter { $0.categoryID == nil && $0.kind == .expense && $0.splits.isEmpty }.count)").tag(true)
+                Text(filter.hasCriteria ? "Needs a category" : "Needs a category · \(state.transactions.filter { $0.categoryID == nil && $0.kind == .expense && $0.splits.isEmpty }.count)").tag(true)
             }.pickerStyle(.segmented).labelsHidden().fixedSize()
             Spacer()
             if filter.isFiltering {

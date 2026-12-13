@@ -11,7 +11,7 @@ struct ReportsView: View {
             let flows = months.compactMap { activity[$0] }
             let income = flows.compactMap(\.recordedIncome)
             let spending = flows.compactMap(\.recordedSpending)
-            let missing = flows.contains(where: \.missingConversion)
+            let missing = Set(flows.flatMap(\.missingCurrencies)).sorted()
             let peak = (income + spending).map { abs($0) }.max() ?? 0
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
@@ -34,13 +34,23 @@ struct ReportsView: View {
                         TallyBookCard {
                             VStack(alignment: .leading, spacing: 18) {
                                 SectionHeading(title: "Income and spending", subtitle: "Select a month to review its posted transactions.")
-                                if missing { Text("Incomplete totals. Add dated rates in Settings → Currency & valuation.").foregroundStyle(TallyBookTheme.coral) }
+                                if !missing.isEmpty {
+                                    Button { model.openSettings(.currency) } label: {
+                                        Label("Missing \(missing.joined(separator: ", ")) rates · Open Currency & valuation", systemImage: "exclamationmark.triangle")
+                                    }.buttonStyle(.link)
+                                }
                                 HStack(spacing: 18) {
                                     metric("Income", income.isEmpty || flows.contains(where: \.missingIncomeConversion) ? nil : income.reduce(0,+), state.currency)
                                     metric("Spending", spending.isEmpty || flows.contains(where: \.missingExpenseConversion) ? nil : spending.reduce(0,+), state.currency)
                                     metric("Difference", income.count == 6 && spending.count == 6 ? income.reduce(0,+) - spending.reduce(0,+) : nil, state.currency)
                                 }
                                 Divider()
+                                HStack(spacing: 16) {
+                                    Eyebrow(text: "Month").frame(width: 124, alignment: .leading)
+                                    Eyebrow(text: "Income").frame(maxWidth: .infinity, alignment: .leading)
+                                    Eyebrow(text: "Spending").frame(maxWidth: .infinity, alignment: .leading)
+                                    Image(systemName: "chevron.right").hidden()
+                                }
                                 ForEach(months.reversed(), id: \.self) { month in
                                     let row = activity[month]
                                     Button {
@@ -60,7 +70,7 @@ struct ReportsView: View {
                             }
                         }
                         if !spending.isEmpty && !flows.contains(where: \.missingExpenseConversion) {
-                            categoryCard(state, flows)
+                            categoryCard(state, flows, from: months[0] + "-01", through: today)
                         }
                     }
                 }.padding(32)
@@ -86,20 +96,33 @@ struct ReportsView: View {
             }.frame(height: 5).accessibilityHidden(true)
         }
     }
-    private func categoryCard(_ state: FinanceState, _ flows: [FinanceEngine.MonthlyActivity]) -> some View {
+    private func categoryCard(_ state: FinanceState, _ flows: [FinanceEngine.MonthlyActivity], from start: String, through end: String) -> some View {
         let totals = flows.reduce(into: [String: Decimal]()) { $0.merge($1.spendingByCategory, uniquingKeysWith: +) }
         let count = flows.reduce(0) { $0 + $1.uncategorizedCount }
         return TallyBookCard {
             VStack(alignment: .leading, spacing: 12) {
-                SectionHeading(title: "Spending by category", subtitle: "\(count) expenses without a category · last six months")
+                SectionHeading(title: "Spending by category", subtitle: "Select a row to see posted expenses and refunds, including split transactions.")
                 ForEach(totals.keys.sorted { totals[$0, default: 0] > totals[$1, default: 0] }, id: \.self) { id in
-                    HStack {
-                        Text(FinanceEngine.categoryName(id, in: state))
-                        Spacer()
-                        AmountText(amount: totals[id, default: 0], currency: state.currency)
-                    }
+                    categoryLink(FinanceEngine.categoryName(id, in: state), totals[id, default: 0], state.currency, id, start, end)
+                }
+                if count > 0 {
+                    categoryLink("Needs a category · \(count)", flows.reduce(0) { $0 + $1.uncategorizedSpending }, state.currency, nil, start, end)
                 }
             }
         }
+    }
+    private func categoryLink(_ title: String, _ amount: Decimal, _ currency: String, _ category: String?, _ start: String, _ end: String) -> some View {
+        Button {
+            var filter = SavedTransactionFilter(name: "", categoryID: category ?? "", kind: "expense", status: "posted", startDate: start, endDate: end)
+            filter.reviewOnly = category == nil
+            model.openTransactions(filter)
+        } label: {
+            HStack {
+                Text(title)
+                Spacer()
+                AmountText(amount: amount, currency: currency)
+                Image(systemName: "chevron.right").foregroundStyle(TallyBookTheme.secondary)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 }

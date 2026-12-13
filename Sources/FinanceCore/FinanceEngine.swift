@@ -254,6 +254,8 @@ public enum FinanceEngine {
         public fileprivate(set) var spendingByCategory: [String: Decimal] = [:]
         public fileprivate(set) var expenseCount = 0
         public fileprivate(set) var uncategorizedCount = 0
+        public fileprivate(set) var uncategorizedSpending: Decimal = 0
+        public fileprivate(set) var missingCurrencies = Set<String>()
         public fileprivate(set) var missingExpenseConversion = false
         public fileprivate(set) var missingIncomeConversion = false
         public var missingConversion: Bool { missingExpenseConversion || missingIncomeConversion }
@@ -283,13 +285,17 @@ public enum FinanceEngine {
     private static func accumulate(_ transaction: Transaction, into activity: inout MonthlyActivity, currency: String, state: FinanceState, includeCategories: Bool) {
         guard transaction.kind == .expense || transaction.kind == .income else { return }
         let value = converted(transaction.amount, from: currency, in: state, asOf: transaction.date)
+        if value == nil { activity.missingCurrencies.insert(currency) }
         if transaction.kind == .income {
             activity.income = (activity.income ?? 0) + (value ?? 0)
             if value == nil { activity.missingIncomeConversion = true }
             return
         }
         activity.expenseCount += 1
-        if transaction.categoryID == nil && transaction.splits.isEmpty { activity.uncategorizedCount += 1 }
+        if transaction.categoryID == nil && transaction.splits.isEmpty {
+            activity.uncategorizedCount += 1
+            activity.uncategorizedSpending += value ?? 0
+        }
         if value == nil { activity.missingExpenseConversion = true }
         activity.spending += value ?? 0
         guard includeCategories else { return }
@@ -434,20 +440,41 @@ public enum FinanceEngine {
         guard let start = FinanceDate.date(day), let end = FinanceDate.calendar.date(byAdding: .day, value: days, to: start) else { return [] }
         let endDay = FinanceDate.string(end)
         var result: [CashForecastItem] = []
-        // A single posting can settle at most one occurrence, even for
-        // multiple equal bills from the same merchant in a month.
-        var matchedIDs = Set<String>()
-        let posted = state.transactions.filter { $0.status == .posted && $0.date <= endDay && $0.date >= FinanceDate.month(day) + "-01" }
+        // Match one posting per occurrence, nearest due date first. Keep the
+        // past part of this month in the match so an earlier identical bill
+        // cannot cancel a later one. Match whole words ("Rent" vs "Parent").
+        func words(_ name: String) -> String {
+            " " + name.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") + " "
+        }
+        let firstDay = FinanceDate.month(day) + "-01"
+        let posted = state.transactions.filter { $0.status == .posted && $0.date <= endDay && $0.date >= firstDay }
+        var occurrences = [CashForecastItem]()
         for recurring in state.recurring where recurring.isConfirmed {
             for offset in 0...2 {
                 let month = FinanceDate.month(FinanceDate.addingMonths(offset, to: day))
                 let last = Int(FinanceDate.endOfMonth(month).suffix(2)) ?? 28
                 let date = month + String(format: "-%02d", min(last, recurring.dayOfMonth))
-                guard date >= day, date <= endDay else { continue }
-                let matched = posted.first { !matchedIDs.contains($0.id) && $0.accountID == recurring.accountID && $0.kind == recurring.kind && $0.amount == recurring.amount && FinanceDate.month($0.date) == month && $0.merchant.localizedCaseInsensitiveContains(recurring.name) }
-                if let matched { matchedIDs.insert(matched.id) }
-                else { result.append(.init(id: recurring.id + date, name: recurring.name, date: date, amount: recurring.amount, isIncome: recurring.kind == .income, accountID: recurring.accountID)) }
+                guard date <= endDay else { continue }
+                occurrences.append(.init(id: recurring.id + date, name: recurring.name, date: date, amount: recurring.amount, isIncome: recurring.kind == .income, accountID: recurring.accountID))
             }
+        }
+        var pairs: [(gap: Int, event: Int, source: String)] = []
+        for (i, item) in occurrences.enumerated() {
+            let name = words(item.name)
+            let due = Int(item.date.suffix(2)) ?? 0
+            for row in posted where row.accountID == item.accountID && row.kind == (item.isIncome ? .income : .expense)
+                && row.amount == item.amount && row.date.prefix(7) == item.date.prefix(7) && words(row.merchant).contains(name) {
+                pairs.append((abs((Int(row.date.suffix(2)) ?? 0) - due), i, row.id))
+            }
+        }
+        var matchedEvents = Set<Int>(), matchedIDs = Set<String>()
+        for pair in pairs.sorted(by: { ($0.gap, $0.event, $0.source) < ($1.gap, $1.event, $1.source) }) {
+            guard !matchedEvents.contains(pair.event), !matchedIDs.contains(pair.source) else { continue }
+            matchedEvents.insert(pair.event)
+            matchedIDs.insert(pair.source)
+        }
+        for (i, item) in occurrences.enumerated() where item.date >= day && !matchedEvents.contains(i) {
+            result.append(item)
         }
         return result.sorted { $0.date < $1.date }
     }
