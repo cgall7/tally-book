@@ -13,6 +13,103 @@ import UniformTypeIdentifiers
         }.tint(Color(red: 0.20, green: 0.42, blue: 0.40)).onChange(of: phase) { _, next in if next == .background { session.lock() } } }
     }
 }
+private struct OpeningDateField: View {
+    @Binding var date: Date
+    let onOpen: () -> Void
+    @State private var open = false
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.verticalSizeClass) private var heightClass
+    private var needsSheet: Bool { textSize.isAccessibilitySize || heightClass == .compact }
+
+    private var calendar: Calendar {
+        var system = Calendar(identifier: .gregorian)
+        system.locale = .current
+        return system
+    }
+
+    var body: some View {
+        let key = FinanceDate.localDay(date)
+        let title = calendar.isDateInToday(date) ? "Today · " + BookDate.label(key, year: false) : BookDate.label(key)
+        Button {
+            onOpen()
+            open = true
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text("Balance date")
+                    Spacer(minLength: 10)
+                    dateLabel(title).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Balance date")
+                    dateLabel(title)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Balance date")
+        .accessibilityValue(BookDate.spoken(key))
+        .accessibilityIdentifier("account.balance-date")
+        .popover(isPresented: $open) {
+            if needsSheet {
+                ScrollView {
+                    calendarContents
+                }
+                .presentationCompactAdaptation(.sheet)
+                .presentationDetents([.height(565), .large])
+                .presentationDragIndicator(.visible)
+                .safeAreaPadding(.top, 20)
+            } else {
+                calendarContents
+                    .frame(idealWidth: 340)
+                    .presentationCompactAdaptation(.popover)
+            }
+        }
+    }
+
+    private var calendarContents: some View {
+        let first = calendar.date(from: DateComponents(year: 1900, month: 1, day: 1))!
+        let last = calendar.date(from: DateComponents(year: 2200, month: 12, day: 31, hour: 23, minute: 59, second: 59))!
+        return VStack(spacing: 0) {
+            DatePicker("Balance date", selection: Binding(get: { date }, set: { choice in
+                date = choice
+                open = false
+            }), in: first...last, displayedComponents: .date)
+                .datePickerStyle(.graphical)
+                .environment(\.calendar, calendar)
+                .labelsHidden()
+            Divider()
+            ViewThatFits(in: .horizontal) {
+                HStack { todayButton; Spacer(minLength: 16); cancelButton }
+                VStack(spacing: 8) { todayButton; cancelButton }
+            }.padding(.horizontal, 10).frame(minHeight: 52)
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 12).padding(.top, 6)
+    }
+
+    private var todayButton: some View {
+        Button("Today") { date = Date(); open = false }.fixedSize().accessibilityIdentifier("account.today")
+    }
+
+    private var cancelButton: some View {
+        Button("Cancel", role: .cancel) { open = false }.fixedSize()
+    }
+
+    private func dateLabel(_ title: String) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: "calendar")
+            Text(title)
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.tint)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
 struct MobileRoot: View {
     @EnvironmentObject var session: MobileSession
     @State private var search = ""
@@ -22,14 +119,22 @@ struct MobileRoot: View {
     @State private var tab = 0
     #endif
     @State private var balance = ""
-    @State private var balanceDate = FinanceDate.today
+    @State private var balanceDate = Date()
+    private enum AccountField { case name, balance }
+    @FocusState private var accountField: AccountField?
     @State private var name = ""
     @State private var kind = AccountKind.checking
     @State private var accountID = ""
     @State private var selectingFile = false
     @State private var pickerToken = UUID()
     var selectedCount: Int { session.preview?.rows.filter { $0.isSelected && $0.isReady }.count ?? 0 }
-    var transactions: [FinanceCore.Transaction] { session.state.transactions.filter { search.isEmpty || $0.merchant.localizedCaseInsensitiveContains(search) || $0.date.contains(search) }.sorted { $0.date > $1.date } }
+    var transactions: [FinanceCore.Transaction] {
+        let date = BookDate.parse(search, monthOnly: false, currentYear: Int(FinanceDate.today.prefix(4)) ?? 0)
+        return session.state.transactions.filter {
+            search.isEmpty || $0.merchant.localizedCaseInsensitiveContains(search) || $0.date.contains(search) || $0.date == date
+        }.sorted { $0.date > $1.date }
+    }
+
     var body: some View {
         Group {
             if session.unlocked {
@@ -47,8 +152,25 @@ struct MobileRoot: View {
                         }
                     }.searchable(text: $search, prompt: "Merchant or date").navigationTitle("Transactions") }.tabItem { Label("Transactions", systemImage: "list.bullet") }.tag(1)
                     NavigationStack { Form {
-                        Section("Accounts") { ForEach(session.state.accounts) { account in VStack(alignment: .leading) { Text(account.name); Text("USD \(NSDecimalNumber(decimal: account.openingBalance).stringValue) starting · \(account.openingDate)").font(.caption) } } }
-                        Section("Add account") { TextField("Account name", text: $name); Picker("Type", selection: $kind) { ForEach(AccountKind.allCases) { Text($0.displayName).tag($0) } }; TextField("Starting balance (USD)", text: $balance).keyboardType(.numbersAndPunctuation); LabeledContent("Balance date") { TextField("YYYY-MM-DD", text: $balanceDate) }; Button("Add account") { session.addAccount(name: name, kind: kind, balance: balance, date: balanceDate); if session.error == nil { name = ""; balance = "" } } }
+                        Section("Accounts") { ForEach(session.state.accounts) { account in VStack(alignment: .leading) { Text(account.name); Text("USD \(NSDecimalNumber(decimal: account.openingBalance).stringValue) starting · \(BookDate.label(account.openingDate))").font(.caption) } } }
+                        Section("Add account") {
+                            TextField("Account name", text: $name).focused($accountField, equals: .name)
+                            Picker("Type", selection: $kind) {
+                                ForEach(AccountKind.allCases) { Text($0.displayName).tag($0) }
+                            }
+                            TextField("Starting balance (USD)", text: $balance).keyboardType(.numbersAndPunctuation)
+                                .focused($accountField, equals: .balance)
+                            OpeningDateField(date: $balanceDate) { accountField = nil }
+                            Button("Add account") {
+                                session.addAccount(name: name, kind: kind, balance: balance, date: FinanceDate.localDay(balanceDate))
+                                if session.error == nil {
+                                    accountField = nil
+                                    name = ""
+                                    balance = ""
+                                    balanceDate = Date()
+                                }
+                            }
+                        }
                         Section("Import statement") {
                             Picker("Destination", selection: $accountID) { Text("Choose account").tag(""); ForEach(session.state.accounts) { Text($0.name).tag($0.id) } }.accessibilityIdentifier("import.destination")
                             Button("Choose CSV / OFX / QFX") { pickerToken = session.sessionToken; selectingFile = true }.disabled(accountID.isEmpty)
@@ -67,7 +189,7 @@ struct MobileRoot: View {
         .sheet(item: $session.preview) { preview in NavigationStack { List {
             Section("Destination account") { Text(session.state.accounts.first { $0.id == preview.accountID }?.name ?? "Unavailable") }
             if let mapping = preview.mapping { MappingEditor(mapping: mapping) }
-            Section("Review") { ForEach(preview.rows) { row in VStack(alignment: .leading) { Text(row.merchant); Text(row.date); Text("USD \(row.signedAmount.map { money($0) } ?? "Invalid amount")").monospacedDigit(); Toggle("Include", isOn: Binding(get: { session.preview?.rows.first { $0.id == row.id }?.isSelected ?? false }, set: { session.selectRow(row.id, selected: $0) })).accessibilityLabel("Include \(row.merchant), \(row.date), USD \(row.signedAmount.map { money($0) } ?? "invalid amount")").accessibilityIdentifier("import.include.\(row.id)").disabled(!row.isReady); ForEach(row.issues, id: \.self) { Text($0).foregroundStyle(.red) } } } }
+            Section("Review") { ForEach(preview.rows) { row in VStack(alignment: .leading) { Text(row.merchant); Text(BookDate.label(row.date)); Text("USD \(row.signedAmount.map { money($0) } ?? "Invalid amount")").monospacedDigit(); Toggle("Include", isOn: Binding(get: { session.preview?.rows.first { $0.id == row.id }?.isSelected ?? false }, set: { session.selectRow(row.id, selected: $0) })).accessibilityLabel("Include \(row.merchant), \(BookDate.label(row.date)), USD \(row.signedAmount.map { money($0) } ?? "invalid amount")").accessibilityIdentifier("import.include.\(row.id)").disabled(!row.isReady); ForEach(row.issues, id: \.self) { Text($0).foregroundStyle(.red) } } } }
 
         }.safeAreaPadding(.bottom, 32).safeAreaInset(edge: .bottom) { VStack(spacing: 12) { Button("Import \(selectedCount) \(selectedCount == 1 ? "transaction" : "transactions")") { session.commit() }.disabled(session.committing || (session.preview?.rows.filter { $0.isSelected && $0.isReady }.isEmpty ?? true)); Button("Cancel", role: .cancel) { session.cancelImport() } } .padding().frame(maxWidth: .infinity).background(.regularMaterial) }.navigationTitle("Review import") } }
         .alert("Tally Book", isPresented: Binding(get: { session.authenticationError != nil || (session.unlocked && (session.error != nil || session.receipt != nil)) }, set: { if !$0 { session.error = nil; session.receipt = nil; session.authenticationError = nil } })) { Button("OK") { session.error = nil; session.receipt = nil; session.authenticationError = nil } } message: { Text(session.authenticationError ?? (session.unlocked ? (session.error ?? session.receipt ?? "") : "")) }
@@ -76,7 +198,7 @@ struct MobileRoot: View {
         let formatter = NumberFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.minimumFractionDigits = 2; formatter.maximumFractionDigits = 2
         return formatter.string(from: NSDecimalNumber(decimal: amount)) ?? "Unavailable"
     }
-    func transaction(_ row: FinanceCore.Transaction) -> some View { VStack(alignment: .leading, spacing: 6) { Text(row.merchant).font(.headline); Text("\(row.date) · \(session.state.accounts.first { $0.id == row.accountID }?.name ?? "Account") · USD \(money(row.signedAmount))").monospacedDigit() } }
+    func transaction(_ row: FinanceCore.Transaction) -> some View { VStack(alignment: .leading, spacing: 6) { Text(row.merchant).font(.headline); Text("\(BookDate.label(row.date)) · \(session.state.accounts.first { $0.id == row.accountID }?.name ?? "Account") · USD \(money(row.signedAmount))").monospacedDigit() } }
 }
 
 private struct EncryptedBackupFile: FileDocument {
@@ -152,7 +274,7 @@ private struct BackupControls: View {
                     List(document.state.transactions.sorted { $0.date > $1.date }) { row in
                         VStack(alignment: .leading) {
                             Text(row.merchant)
-                            Text("\(row.date) · \(document.state.accounts.first(where: { $0.id == row.accountID })?.currency ?? document.state.currency) \(NSDecimalNumber(decimal: row.signedAmount).stringValue)")
+                            Text("\(BookDate.label(row.date)) · \(document.state.accounts.first(where: { $0.id == row.accountID })?.currency ?? document.state.currency) \(NSDecimalNumber(decimal: row.signedAmount).stringValue)")
                         }
                     }.navigationTitle("Backup transactions")
                 }

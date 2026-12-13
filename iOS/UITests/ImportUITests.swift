@@ -1,5 +1,82 @@
 import XCTest
 final class ImportUITests: XCTestCase {
+    func testOpeningBalanceCalendar() {
+        let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
+        app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--screen-accounts"]
+        app.launch()
+        let picker = app.buttons["account.balance-date"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 15), app.debugDescription)
+        let initial = XCTAttachment(screenshot: app.screenshot())
+        initial.name = "Opening balance"
+        initial.lifetime = .keepAlways
+        add(initial)
+        XCTAssertLessThan(picker.frame.height, 92)
+        let clock = Calendar(identifier: .gregorian)
+        let now = Date()
+        let day = clock.component(.day, from: now) == 1 ? 2 : 1
+        var components = clock.dateComponents([.year, .month], from: now)
+        components.day = day
+        let date = clock.date(from: components)!
+        let label = date.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        let reset = app.buttons["account.today"]
+        func choose() {
+            picker.tap()
+            let choice = app.buttons[label]
+            XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Balance calendar"
+            shot.lifetime = .keepAlways
+            add(shot)
+            choice.tap()
+            XCTAssertTrue(choice.waitForNonExistence(timeout: 4))
+            XCTAssertEqual(picker.value as? String, date.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
+        }
+        choose()
+        picker.tap()
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        reset.tap()
+        XCTAssertTrue(reset.waitForNonExistence(timeout: 4))
+        choose()
+        let name = app.textFields["Account name"]
+        name.tap()
+        name.typeText("Holiday fund")
+        let amount = app.textFields["Starting balance (USD)"]
+        amount.tap()
+        amount.typeText("135")
+        app.buttons["Add account"].tap()
+        let shown = date.formatted(.dateTime.month(.abbreviated).day().year())
+        let balance = app.staticTexts["USD 135 starting · \(shown)"]
+        for _ in 0..<3 where !balance.exists { app.swipeDown() }
+        XCTAssertTrue(balance.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(picker.value as? String, now.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
+    }
+
+    func testCalendarCancelWithAccessibilityText() {
+        let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
+        app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--screen-accounts",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 15))
+        let picker = app.buttons["account.balance-date"]
+        for _ in 0..<5 where !picker.isHittable { app.swipeUp() }
+        XCTAssertTrue(picker.isHittable)
+        let before = picker.value as? String
+        picker.tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertTrue(cancel.isHittable)
+        XCTAssertTrue(app.buttons["account.today"].isHittable)
+        XCTAssertTrue(app.buttons["DatePicker.NextMonth"].isHittable)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Large text balance calendar"
+        shot.lifetime = .keepAlways
+        add(shot)
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        XCTAssertNotNil(before)
+        XCTAssertEqual(before, picker.value as? String)
+    }
+
     func testCompanionPersistsIndependentlyAfterWrongSource() {
         let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
         app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--companion-evidence"]

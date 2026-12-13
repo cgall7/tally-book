@@ -90,7 +90,7 @@ struct CompanionSnapshot: Codable {
         perform {
             guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VaultError.message("Enter an account name.") }
             guard let store else { throw VaultError.message("Unlock the ledger first.") }
-            guard let amount = Decimal(string: balance), !amount.isNaN, ImportEngine.isISODate(date) else { throw VaultError.message("Enter a valid starting balance and date (YYYY-MM-DD).") }
+            guard let amount = Decimal(string: balance), !amount.isNaN, ImportEngine.isISODate(date) else { throw VaultError.message("Enter a valid starting balance and choose a date.") }
             try store.mutate(label: "Add account") { $0.accounts.append(Account(name: name, kind: kind, openingBalance: amount, openingDate: date)) }
             state = store.document.state
         }

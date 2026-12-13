@@ -2,6 +2,8 @@
 
 Open `iOS/TallyBook.xcodeproj` and select **TallyBookMobile**. The native app uses FinanceCore and vendored SQLCipher. Its first slice supports a local encrypted ledger, dated USD starting balances, merchant/date search over the full ledger, and explicit CSV/OFX/QFX import review. The editable phone ledger is independent of the Mac. Settings can also open a separate, read-only Mac backup. No bank provider, cloud sync or AI runtime is required.
 
+In Accounts, tap **Balance date** and choose a day or **Today**. Choosing a day closes the calendar. **Cancel** keeps the original selection. The date is recorded when you tap **Add account**. Date searches accept the displayed day or its year-month-day form. For CSVs, choose the date order by example or select **Custom** for another format.
+
 Build for the installed Apple Silicon simulator with ordinary local simulator signing:
 
 ```sh
