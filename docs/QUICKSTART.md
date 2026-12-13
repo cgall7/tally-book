@@ -6,6 +6,10 @@ Open `dist/Tally Book.app`. Choose **Create an environment** for your own record
 
 Switching locks the previous environment by default. Returning to a real environment uses macOS device authentication. The optional “keep previous environment unlocked” setting is useful only when you deliberately want an agent to keep working there.
 
+## Find a setting
+
+Use **General** for appearance and environments, **Planning** for recurring items and exchange rates, **Imports** for statements and payees, **Access** for connected services and request history, and **Backup & history** for recovery and undo. Locking a book hides its financial settings.
+
 ## Choose your appearance
 
 Open **Settings** in the sidebar or press **⌘,**. The Appearance section offers **System**, **Light**, and **Dark**. System follows your Mac’s appearance automatically. Your choice updates the app immediately, is saved on this Mac, and applies to every environment, including before you create or unlock one.
@@ -20,15 +24,15 @@ A property is one dated value, not shares. Choose **Real estate** when adding or
 
 ## Import and reconcile
 
-Use **Import** or ⌘I. Select the destination account, choose a local CSV, OFX, QFX, or PDF, and review the rows. Adjust column mappings and amount signs when your institution uses different conventions. Correct or exclude uncertain rows; PDF/OCR candidates always need review. Importing the same file again does not create duplicate transactions.
+Use **Import** or ⌘I. Select the destination account, choose a local CSV, OFX, QFX, or PDF, and review the rows. Adjust column mappings and amount signs when your institution uses different conventions. Choose **Review next** to inspect uncertain rows, including possible duplicates and amounts read from a scan. A shared payee classification leaves individual warnings unresolved. For transfers choose the other active account in the same currency. The amount sign determines which account receives the money. Importing the same file again does not create duplicate transactions.
 
 Use the account’s reconciliation action to compare its calculated balance with the statement’s closing balance. Later edits can mark an earlier reconciliation stale. Retained source files can be exported from the statement library in Settings.
 
 ## Know which statement is missing
 
-In Settings, **Statements** lists every institution you import from. A connection holds a name, the account it belongs to, the page you download from, and the day of the month the statement usually arrives. Add a **file pattern** if the bank renames its export each month — `chase-sapphire-*.pdf` covers every statement. Once a file matches, the row says whether it imported or is waiting for you, instead of only ever saying a statement is missing. Tally Book never contacts the bank: **Open page** hands the saved link to your browser, where you are already signed in. The status comes from imports already in this environment, so a connection reads **Current** once a statement for that account has been imported since its due day, and **Expected** when the day has passed with nothing new. An agent connected over MCP can do the same work with `create_connection`, `update_connection`, `delete_connection`, and `list_connections`.
+In **Settings → Imports**, **Statements** lists every institution you import from. A connection holds a name, the account it belongs to, the page you download from, and the day of the month the statement usually arrives. Add a **file pattern** if the bank renames its export each month — `chase-sapphire-*.pdf` covers every statement. Once a file matches, the row says whether it imported or is waiting for you, instead of only ever saying a statement is missing. **Open page** opens the saved link in your browser. You handle sign-in there. The status comes from imports already in this environment, so a connection reads **Current** once a statement for that account has been imported since its due day, and **Expected** when the day has passed with nothing new. An agent connected over MCP can do the same work with `create_connection`, `update_connection`, `delete_connection`, and `list_connections`.
 
-Under **What left this Mac** in Settings, Tally Book keeps a receipt for every request it has sent off the Mac. Each row shows the destination, the provider and model, the size of the request, and how it ended; opening a row shows the exact text Tally Book sent and what came back. Without the optional SimpleFIN bridge, the only network path in Tally Book is the local AI app on this Mac, so the destination count staying at one is the point. The newest 200 receipts are kept and the text of all but the newest 50 is pruned to a summary. Nothing in the ledger is editable, and it never enters change history or undo.
+Open **Settings → Access → Request history** to inspect receipts for this book. Private AI contacts the local runtime you choose. That runtime manages its own connections. SimpleFIN and authorized property lookups use separate services. Bank receipts use summaries. The app keeps up to 200 receipts and retains available request details for the newest 50. **Check for Updates** contacts GitHub separately and sends no financial data.
 
 ## Let Tally Book fetch statements for you (optional)
 
@@ -42,13 +46,25 @@ Reports uses posted activity through today. Choose a month to open its posted tr
 
 To update a position, open it in Portfolio and record a dated value. Its account and symbol stay fixed. Add a different position separately.
 
+## Check a purchase before payday
+
+Open **Can I afford this?** on Overview or Weekly Review. Enter an amount, then try today and the day after payday. Compare the lowest combined cash balance, its date and how much remains above or below your goal reserves. Inspect the payments and income behind the low. No purchase is recorded.
+
+The estimate starts with checking, savings and cash. It includes future posted entries and confirmed monthly plans over the next 30 days. Transfers between included cash accounts have no net effect. Payments come before income on the same day. A posted entry can replace one matching plan in the same month based on its account, type, amount and merchant. A card expense in a monthly plan counts as a cash payment. Review the list for overlaps with card payments.
+
+Compare unverified balances with statements. Pending entries are excluded. Enter an omitted outflow once in **Extra obligations**. That amount comes out today in both scenarios. A buffer raises the minimum you want to keep. Check the individual account you intend to pay from before relying on a combined balance.
+
+Add missing plans or dated exchange rates in **Settings → Planning**. An unconverted amount appears as unavailable. A fully refunded purchase still counts as recorded spending with a net amount of zero.
+
 ## Shape your plan
 
-In Budget, start with **Create monthly plan** or choose **Build from my spending** after recording expenses. The proposal explains its observed history and uses completed months. Adjust the category amounts and accept the plan. Missing income is displayed as unknown; it is never inferred from credit-card spending. Add or confirm recurring items in Settings to support the cash forecast.
+In Budget, start with **Create monthly plan** or choose **Build from my spending** after recording expenses. The proposal explains its observed history and uses completed months. Suggestions fill unplanned categories. Leave a field blank to skip it or enter zero to set an explicit zero target. Review the changes and save. Missing income is displayed as unknown; it is never inferred from credit-card spending. Add or confirm recurring items in Settings to support the cash forecast.
 
-The month control above the plan moves one month at a time and defaults to the current month; **This month** returns to it. When a month has no imported activity yet, the page offers the most recent month that does. Select any category row to open it: the sheet opens on the month you were viewing, lets you step through months, and lists every posted transaction behind the amount, newest first, with the count and total. Spending in categories that have no plan line appears under **Spent without a plan** and opens the same sheet.
+The month control above the plan moves one month at a time and defaults to the current month; **This month** returns to it. When a month has no imported activity yet, the page offers the most recent month that does. Select any category row to open it: the sheet opens on the month you were viewing, lets you step through months, and lists every posted transaction behind the amount, newest first, with the count and total. Spending in categories that have no plan line appears under **Activity without a plan** and opens the same sheet.
 
 Use Transactions to search, sort, filter, tag, split, edit, or bulk-categorize your history. Saved views belong to the current environment. A credit-card payment is a transfer between your accounts. A refund is negative spending. For a mortgage payment, record principal as a transfer to the mortgage account and interest as an expense.
+
+In Reports, select a month or a category to see the matching posted records. **Clear filters** restores all transactions. An income or spending dash means no recorded amount or a missing rate. The six-month difference appears only when both figures are known in every month.
 
 ## Plan for your family
 
@@ -71,7 +87,7 @@ Create an encrypted backup in Settings and keep its password separately. Restore
 | ⌘N | Add a transaction |
 | ⇧⌘N | Create an environment |
 | ⌘I | Import statements |
-| ⌘K | Go to a page or search Transactions |
+| ⌘K | Go to a page |
 | ⌘F | Focus search on Transactions |
 | ⌘, | Open Settings |
 | ⌘Z | Undo the last eligible financial change |

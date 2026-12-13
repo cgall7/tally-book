@@ -2,6 +2,8 @@
 
 A native, local macOS personal finance workspace. Independent encrypted environments keep personal and household finances separate. The companion MCP server lets a deliberately authorized agent work with one environment at a time.
 
+Use **Overview → Can I afford this?** to compare a purchase today and after payday with the next 30 days of recorded bills and income. The scenario is read-only. The [quickstart](docs/QUICKSTART.md) explains how to check the balances and fill in missing payments.
+
 ## Build and run
 
 Requires macOS 15+ and Xcode with Swift 6.1 or newer. The initial dependency resolution requires internet access; financial workflows do not.

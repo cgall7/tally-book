@@ -33,6 +33,8 @@ Every request explicitly supplies `environment_id`, matching the profile. There 
 
 ## Financial and mutation contracts
 
+In Mac 1.2, treat a null financial value as unavailable. A recorded zero remains an amount. `get_overview` and `get_net_worth` withhold combined balances or activity when a required exchange rate is missing. Inspect the warnings. `list_goals` returns a null projection and lists `missing_currencies` for a goal that needs rates. `get_budget` counts posted spending through today and returns null with a coverage explanation when no expenses are recorded or a conversion is unavailable.
+
 Amounts, quantities, and rates use exact decimal strings. Transaction expenses are positive and refunds are negative expenses. Transfers are records between owned accounts and require a destination account. Dates are `YYYY-MM-DD`; budget months are `YYYY-MM`.
 
 Mutation requests require `idempotency_key`. Retry an uncertain request with exactly the same payload and key. The result is durably recorded with the mutation; changing the payload under the same key is rejected. Authentication and permissions are rechecked before a receipt is returned.

@@ -1,4 +1,13 @@
-# Tally Book for Mac 1.1.0 (4) · December 12, 2026
+# Tally Book for Mac 1.2.0 (5) · December 12, 2026
+
+The new cash outlook on Overview shares a purchase planner with Weekly Review. It projects the lowest combined cash balance over the next 30 days, shows the date and supporting entries, and compares the result with goal reservations. A scenario never posts a transaction. Check individual account balances, pending entries and unrecorded obligations before acting.
+
+The release suite ran 357 tests with 355 passes, two optional live Maple checks skipped and no failures. This includes dated cash flows, incomplete valuations, selected import totals, report and budget filters, stale edits, vault selection, statement connection undo and 100,000-row fixtures. On a fictional account, native checks showed the low moving from $300 to $800 when a $500 purchase was moved past payday. The goal reserve was $500. The planner closed on lock without writing a purchase.
+
+This is a locally signed Apple Silicon build for feedback. Native checks used fictional data. They do not establish the usability of personal sign-in, live bank sync, the optional AI runtime or the iPhone companion. The public release path still requires Developer ID signing, notarization, stapling and testing on a clean Mac.
+
+## Tally Book for Mac 1.1.0 (4) · December 12, 2026
+
 
 The local release suite executed 327 tests with 325 passing, two optional live Maple checks skipped and no failures. It used the signed MCP helper for the Unix broker integration test. ReleaseSafetyTests covers amount syntax, position identity, lock cleanup and posted evidence. The fixture with 100,000 rows and the import fixture with another 100,000 existing rows both passed.
 

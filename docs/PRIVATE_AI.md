@@ -73,7 +73,7 @@ rows, the account with the oldest balance. They appear when the bar is focused.
 
 ## The loopback rule
 
-This is the only networking code Tally Book runs without an explicit decision from you. It is deliberately narrow:
+The Private AI client is limited to this Mac. The runtime you choose has its own network policy. SimpleFIN, manual update checks and authorized property lookups use separate connections.
 
 * `Sources/LocalAI/Policy.swift` — `LocalAIPolicy.permits(_:)` accepts only
   `http`/`https` URLs whose host is exactly `127.0.0.1`, `localhost`, or `::1`.
