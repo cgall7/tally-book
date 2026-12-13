@@ -9,7 +9,7 @@ struct InvestmentActivityEditor: View {
     @State private var destinationID = ""
     @State private var symbol = ""
     @State private var kind = InvestmentActivityKind.buy
-    @State private var date = Date()
+    @State private var date = FinanceDate.today
     @State private var quantity = ""
     @State private var price = ""
     @State private var amount = ""
@@ -18,7 +18,7 @@ struct InvestmentActivityEditor: View {
     private var sameDaySnapshots: [Holding] {
         guard let state = model.state, positionEvent else { return [] }
         let ids = kind == .transferOut ? [accountID, destinationID] : [accountID]
-        return FinanceEngine.currentHoldings(state, asOf: tallyISODate(date)).filter { ids.contains($0.accountID) && $0.symbol.caseInsensitiveCompare(symbol) == .orderedSame && $0.snapshotDate == tallyISODate(date) }
+        return FinanceEngine.currentHoldings(state, asOf: date).filter { ids.contains($0.accountID) && $0.symbol.caseInsensitiveCompare(symbol) == .orderedSame && $0.snapshotDate == date }
     }
     private var snapshotSignature: String { sameDaySnapshots.map { $0.id + ":" + String($0.revision) }.sorted().joined(separator: ",") }
     private var positionEvent: Bool { [.buy, .sell, .reinvestment, .split, .transferOut].contains(kind) }
@@ -32,14 +32,14 @@ struct InvestmentActivityEditor: View {
                 Field(title: "Investment account") { Picker("Account", selection: $accountID) { Text("Choose an account").tag(""); ForEach(model.state?.accounts.filter { $0.kind.isInvestment && $0.valuationMode == .holdings && !$0.isArchived } ?? []) { Text($0.name).tag($0.id) } }.labelsHidden() }
                 if accountID.isEmpty { Text("Configure an account as Investment cash + holdings in Accounts first, with cash-only opening balance.").font(.system(size:11)).foregroundStyle(TallyBookTheme.secondary) }
                 Field(title: "Activity") { Picker("Activity", selection: $kind) { Text("Purchase").tag(InvestmentActivityKind.buy); Text("Sale").tag(InvestmentActivityKind.sell); Text("Dividend").tag(InvestmentActivityKind.dividend); Text("Dividend reinvestment").tag(InvestmentActivityKind.reinvestment); Text("Fee").tag(InvestmentActivityKind.fee); Text("Stock split").tag(InvestmentActivityKind.split); Text("Move holdings to another account").tag(InvestmentActivityKind.transferOut) }.labelsHidden() }
-                HStack(spacing: 15) { Field(title: "Symbol") { TextField(kind == .fee ? "Optional" : "VTI", text: $symbol) }; Field(title: "Activity date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() } }
+                HStack(spacing: 15) { Field(title: "Symbol") { TextField(kind == .fee ? "Optional" : "VTI", text: $symbol) }; Field(title: "Activity date") { TallyDateField(title: "Activity date", value: $date, use: .recorded) } }
                 if positionEvent {
                     HStack(spacing: 15) { Field(title: kind == .split ? "Split multiplier · 2 = two for one" : "Quantity") { TextField("0", text: $quantity) }; if kind != .split { Field(title: "Price per unit") { TextField("0.00", text: $price) } } }
                 }
                 if [.buy, .sell, .dividend, .fee].contains(kind) {
                     Field(title: "Cash moved · positive amount") { TextField("0.00", text: $amount) }
                     Text(kind == .buy ? "Enter the total cash paid, including any fees already charged." : kind == .sell ? "Enter the net cash received. Do not record included fees again." : "This changes investment cash once.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
-                    Field(title: "Already imported as a cash transaction? · optional") { Picker("Linked transaction", selection: $linkedTransaction) { Text("No — record the cash movement here").tag(""); ForEach(model.state?.transactions.filter { $0.accountID == accountID } ?? []) { Text("\($0.date) · \($0.merchant) · \(tallyMoney($0.signedAmount, decimals: 2))").tag($0.id) } }.labelsHidden() }
+                    Field(title: "Already imported as a cash transaction? · optional") { Picker("Linked transaction", selection: $linkedTransaction) { Text("No — record the cash movement here").tag(""); ForEach(model.state?.transactions.filter { $0.accountID == accountID } ?? []) { Text("\(BookDate.label($0.date)) · \($0.merchant) · \(tallyMoney($0.signedAmount, decimals: 2))").tag($0.id) } }.labelsHidden() }
                 }
                 if kind == .transferOut {
                     Field(title: "Destination investment account") { Picker("Destination", selection: $destinationID) { Text("Choose account").tag(""); ForEach(model.state?.accounts.filter { $0.kind.isInvestment && $0.valuationMode == .holdings && $0.id != accountID && !$0.isArchived && $0.currency == model.state?.accounts.first(where: { $0.id == accountID })?.currency } ?? []) { Text($0.name).tag($0.id) } }.labelsHidden() }
@@ -68,10 +68,10 @@ struct InvestmentActivityEditor: View {
         let destinationSnapshot = afterSnapshots ? sameDaySnapshots.first { $0.accountID == destinationID } : nil
         model.mutate(label: "Recorded investment \(kind.rawValue)") { state in
             guard state.accounts.contains(where:{$0.id==accountID && $0.kind.isInvestment && $0.valuationMode == .holdings}) else{throw FinanceError.invalid("Configure this account as Investment cash + holdings before recording activity.")}
-            state.investmentActivities.append(InvestmentActivity(accountID:accountID,symbol:symbol.uppercased(),date:tallyISODate(date),kind:kind,quantity:q,price:p,amount:cash,linkedTransactionID:linkedTransaction.isEmpty ? nil:linkedTransaction,afterSnapshotID:sourceSnapshot?.id,afterSnapshotRevision:sourceSnapshot?.revision))
+            state.investmentActivities.append(InvestmentActivity(accountID:accountID,symbol:symbol.uppercased(),date:date,kind:kind,quantity:q,price:p,amount:cash,linkedTransactionID:linkedTransaction.isEmpty ? nil:linkedTransaction,afterSnapshotID:sourceSnapshot?.id,afterSnapshotRevision:sourceSnapshot?.revision))
             if let i=state.accounts.firstIndex(where:{$0.id==accountID}) { state.accounts[i].valuationMode = .holdings }
             if kind == .transferOut {
-                state.investmentActivities.append(InvestmentActivity(accountID:destinationID,symbol:symbol.uppercased(),date:tallyISODate(date),kind:.transferIn,quantity:q,price:p,amount:0,afterSnapshotID:destinationSnapshot?.id,afterSnapshotRevision:destinationSnapshot?.revision))
+                state.investmentActivities.append(InvestmentActivity(accountID:destinationID,symbol:symbol.uppercased(),date:date,kind:.transferIn,quantity:q,price:p,amount:0,afterSnapshotID:destinationSnapshot?.id,afterSnapshotRevision:destinationSnapshot?.revision))
                 if let i=state.accounts.firstIndex(where:{$0.id==destinationID}) { state.accounts[i].valuationMode = .holdings }
             }
         }

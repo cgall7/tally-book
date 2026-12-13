@@ -7,8 +7,14 @@ public enum FinanceError: LocalizedError, Equatable {
 
 public enum FinanceDate {
     public static var calendar: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(secondsFromGMT: 0)!; return c }
-    public static var today: String {
-        let local = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+    public static var today: String { localDay(Date()) }
+
+    /// The user's time zone determines the day. An alternate display calendar
+    /// must not change the Gregorian year written into the ledger.
+    public static func localDay(_ instant: Date, timeZone: TimeZone = .current) -> String {
+        var clock = Calendar(identifier: .gregorian)
+        clock.timeZone = timeZone
+        let local = clock.dateComponents([.year, .month, .day], from: instant)
         return String(format: "%04d-%02d-%02d", local.year!, local.month!, local.day!)
     }
     public static var currentMonth: String { month(today) }

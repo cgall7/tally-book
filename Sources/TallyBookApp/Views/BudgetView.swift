@@ -32,14 +32,7 @@ struct BudgetView: View {
                         }
                     }
                     HStack(spacing: 12) {
-                        Button { changeMonth(-1) } label: { Image(systemName: "chevron.left") }
-                            .accessibilityLabel("Previous month")
-                        Text(tallyMonthLabel(month)).font(.system(size: 16, weight: .medium)).fixedSize().frame(minWidth: 135)
-                        Button { changeMonth(1) } label: { Image(systemName: "chevron.right") }
-                            .accessibilityLabel("Next month")
-                        if month != FinanceDate.currentMonth {
-                            Button("This month") { month = FinanceDate.currentMonth }.buttonStyle(.link)
-                        }
+                        MonthNavigator(title: "Budget month", month: $month)
                         Spacer()
                         Button(lines.isEmpty ? "Create monthly plan" : "Edit monthly plan") { editBudget = true }
                             .buttonStyle(TallyBookButtonStyle(prominent: !hasSuggestions))
@@ -120,7 +113,6 @@ struct BudgetView: View {
             .sheet(isPresented: $editBudget) { BudgetEditor(month: month, useProposal: false) }
         }
     }
-    private func changeMonth(_ offset: Int) { month = String(FinanceDate.addingMonths(offset, to: month + "-01").prefix(7)) }
     /// The newest month at or before now that actually has posted spending.
     private func latestMonthWithSpending(_ state: FinanceState, through day: String) -> String? {
         state.transactions.lazy.filter { $0.kind == .expense && $0.status == .posted && $0.date <= day }

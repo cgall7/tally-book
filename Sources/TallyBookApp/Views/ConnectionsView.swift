@@ -55,7 +55,7 @@ struct StatementsCard: View {
                     .font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
                     .lineLimit(1).truncationMode(.middle)
                 if let seen {
-                    Text("\(seen.fileName) · \(seen.label) \(tallyShortDate(seen.seenAt))")
+                    Text("\(seen.fileName) · \(seen.label) \(tallyShortDate(tallyLocalDay(seen.seenAt)))")
                         .font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
@@ -213,9 +213,8 @@ struct ConnectionEditor: View {
                     }
                 }
                 Field(title: "Day of the month the statement usually arrives") {
-                    Picker("Day", selection: $expectedDay) {
-                        ForEach(Array(Connections.expectedDayRange), id: \.self) { day in Text("\(day)").tag(day) }
-                    }.labelsHidden().frame(width: 90)
+                    MonthDayField(title: "Statement arrival day", day: $expectedDay, days: Connections.expectedDayRange)
+                        .frame(width: 180)
                 }
                 Field(title: "Note · optional") { TextField("Joint account, statement email", text: $note) }
                 Text("Tally Book stores the address but never opens it. Pressing Open page in the list hands the link to your browser, where you are already signed in.")

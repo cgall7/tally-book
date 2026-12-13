@@ -38,7 +38,7 @@ public extension ImportEngine {
             if symbol.isEmpty { issues.append("Enter the security symbol.") }
             if quantity == nil || (quantity ?? 0) < 0 { issues.append("Enter a nonnegative quantity.") }
             if price == nil || (price ?? 0) < 0 { issues.append("Enter a nonnegative unit price.") }
-            if date.isEmpty { issues.append("Enter the date of this holdings snapshot.") }
+            if date.isEmpty { issues.append(ImportDateIssue.holding) }
             let rawBasis=value(bi), basis=rawBasis.isEmpty ? nil : parseAmount(rawBasis)
             if !rawBasis.isEmpty && (basis == nil || (basis ?? 0) < 0) { issues.append("Correct or clear the total cost basis.") }
             let isCash=["CASH","USD","US DOLLAR","CASH BALANCE"].contains(symbol)
@@ -65,7 +65,7 @@ public extension ImportEngine {
             if record.count != headers.count { issues.append("Column count differs from the header. Check this row against the source file.") }
             if symbol.isEmpty { issues.append("Enter the security symbol, or CASH for an account-level fee.") }
             if kind == nil { issues.append("Choose a supported activity type.") }
-            if date.isEmpty { issues.append("Enter the transaction date.") }
+            if date.isEmpty { issues.append(ImportDateIssue.activity) }
             if quantity == nil || (quantity ?? 0) < 0 { issues.append("Enter a nonnegative quantity or split ratio.") }
             if price == nil || (price ?? 0) < 0 { issues.append("Enter a nonnegative unit price.") }
             if amount == nil { issues.append("Enter the cash amount. Its direction follows the activity type.") }

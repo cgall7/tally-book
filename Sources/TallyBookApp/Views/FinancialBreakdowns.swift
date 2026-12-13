@@ -118,12 +118,7 @@ struct BudgetCategoryDetail: View {
                 Button { dismiss() } label: { Image(systemName: "xmark").padding(6) }.buttonStyle(.plain).accessibilityLabel("Close").keyboardShortcut(.cancelAction)
             }
             HStack(spacing: 8) {
-                Button { switchMonth(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).help("Previous month")
-                Text(tallyMonthLabel(month)).font(.system(size: 15, weight: .medium)).frame(width: 120)
-                Button { switchMonth(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).help("Next month")
-                if month != String(tallyToday().prefix(7)) {
-                    Button("This month") { goTo(String(tallyToday().prefix(7))) }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(TallyBookTheme.forest).padding(.leading, 6)
-                }
+                MonthNavigator(title: "Category month", month: Binding(get: { month }, set: goTo))
                 Spacer()
             }.padding(.top, 16)
             if let state = model.state {
@@ -255,7 +250,6 @@ struct BudgetCategoryDetail: View {
         }
         return nil
     }
-    private func switchMonth(_ offset: Int) { goTo(String(FinanceDate.addingMonths(offset, to: month + "-01").prefix(7))) }
     private func goTo(_ target: String) {
         guard target != month else { return }
         if dirty { queuedMonth = target; confirmSwitch = true } else { applyMonth(target) }

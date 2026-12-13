@@ -123,7 +123,27 @@ public enum ImportError: LocalizedError, Equatable {
     }
 }
 
+/// Import previews preserve the warnings from the file. When a reviewer
+/// supplies a valid date, only the corresponding date prompt is resolved.
+enum ImportDateIssue {
+    private static let csvPrefix = "Correct the transaction date: "
+    static func csv(_ raw: String) -> String { csvPrefix + (raw.isEmpty ? "missing" : raw) + "." }
+    static let posted = "Correct the posted date."
+    static let incomplete = "The date is incomplete or invalid. Enter a full date including year."
+    static let holding = "Enter the date of this holdings snapshot."
+    static let activity = "Enter the transaction date."
+
+    static func matches(_ message: String) -> Bool {
+        message.hasPrefix(csvPrefix) || [posted, incomplete, holding, activity].contains(message)
+    }
+}
+
 public enum ImportEngine {
+    public static func reviewIssues(_ issues: [String], date: String) -> [String] {
+        guard !issues.isEmpty, isISODate(date) else { return issues }
+        return issues.filter { !ImportDateIssue.matches($0) }
+    }
+
     public static let maximumBytes = 25 * 1024 * 1024
     public static let maximumRows = 100_000
 
@@ -241,7 +261,7 @@ public enum ImportEngine {
             if record.count != headers.count { issues.append("Column count differs from the header. Check the row mapping.") }
             let rawDate = value(di)
             let date = parseDate(rawDate, format: mapping.dateFormat) ?? ""
-            if date.isEmpty { issues.append("Correct the transaction date: \(rawDate.isEmpty ? "missing" : rawDate).") }
+            if date.isEmpty { issues.append(ImportDateIssue.csv(rawDate)) }
             let merchant = value(mi)
             if merchant.isEmpty { issues.append("Enter a merchant or description.") }
             var amount: Decimal?
@@ -281,7 +301,7 @@ public enum ImportEngine {
             let merchant = decodedEntities(tag("NAME", in: block) ?? tag("MEMO", in: block) ?? "")
             let fitID = tag("FITID", in: block)
             var issues: [String] = []
-            if date.isEmpty { issues.append("Correct the posted date.") }
+            if date.isEmpty { issues.append(ImportDateIssue.posted) }
             if amount == nil { issues.append("Correct the amount.") }
             if merchant.isEmpty { issues.append("Enter a description.") }
             rows.append(ImportRow(date: date, merchant: merchant, signedAmount: amount, sourceID: fitID.map { "institution:\($0)" } ?? "ofx:\(hash):\(offset)", sourceRow: offset + 1, originalText: block, issues: issues))
@@ -345,7 +365,7 @@ public enum ImportEngine {
             let parsed = parseAmount(rawAmount)
             let explicitlySigned = rawAmount.hasPrefix("+") || rawAmount.hasPrefix("-") || rawAmount.hasPrefix("−") || rawAmount.contains("(") || rawAmount.uppercased().hasSuffix("CR") || rawAmount.uppercased().hasSuffix("DR")
             var issues = ["Verify this extracted PDF row and its account direction."]
-            if date.isEmpty { issues.append("The date is incomplete or invalid. Enter a full date including year.") }
+            if date.isEmpty { issues.append(ImportDateIssue.incomplete) }
             if !explicitlySigned { issues.append("The PDF does not specify direction. Confirm whether this is an inflow or outflow.") }
             if ocr { issues.append("Verify the OCR text against the original page.") }
             // Unsigned amounts remain positive candidates and are blocked until explicitly reviewed.

@@ -269,14 +269,18 @@ struct ImportWizard:View {
             } else {
                 Color.clear.frame(width: 38, height: 1).accessibilityHidden(true)
             }
-            Text(row.date).font(.system(size: 11)).frame(width: 90, alignment: .leading)
+            Text(importDateLabel(row.date)).lineLimit(1).minimumScaleFactor(0.8).font(.system(size: 11)).frame(width: 90, alignment: .leading)
             VStack(alignment: .leading, spacing: 3) { Text(row.merchant.isEmpty ? "Missing description" : row.merchant).lineLimit(1).font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary); if !row.isReady { Text(row.issues.joined(separator: " · ")).font(.system(size: 10)).foregroundStyle(TallyBookTheme.coral).lineLimit(2) } }.frame(maxWidth: .infinity, alignment: .leading)
             Text(row.signedAmount.map { tallyMoney($0, currency: currency, decimals: 2) } ?? "Missing").monospacedDigit().font(.system(size: 12)).frame(width: 110, alignment: .trailing)
             Button(row.isReady ? "Edit" : "Review") { editingRow = row }.buttonStyle(TallyBookButtonStyle(prominent: !row.isReady)).frame(width: 85, alignment: .trailing)
         }.padding(.vertical, 7).padding(.horizontal, 8).padding(.leading, 22)
     }
 
-    private func groupDate(_ rows: [ImportRow]) -> String { rows.first?.date ?? "" }
+    private func importDateLabel(_ date: String) -> String {
+        date.isEmpty ? "Missing date" : BookDate.label(date)
+    }
+
+    private func groupDate(_ rows: [ImportRow]) -> String { rows.first.map { importDateLabel($0.date) } ?? "" }
 
     private func isExpanded(_ group: PayeeGroup, rows: [ImportRow]) -> Bool {
         if group.count == 1 { return true }
@@ -310,7 +314,7 @@ struct ImportWizard:View {
                             VStack(alignment: .leading, spacing: 4) { Text(row.symbol.isEmpty ? "Missing symbol" : row.symbol).font(.system(size: 12, weight: .semibold)); Text(row.isReady ? row.name : row.issues.joined(separator: " · ")).font(.system(size: 10)).foregroundStyle(row.isReady ? TallyBookTheme.secondary : TallyBookTheme.coral).lineLimit(2) }.frame(maxWidth: .infinity, alignment: .leading)
                             Text(row.quantity.map(Money.exactString) ?? "Missing").font(.system(size: 11)).monospacedDigit().frame(width: 90, alignment: .trailing)
                             Text(row.price.map { tallyUnitPrice($0, currency: currency) } ?? "Missing").font(.system(size: 11)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).frame(width: 90, alignment: .trailing)
-                            Text(row.priceDate).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary).frame(width: 85, alignment: .trailing)
+                            Text(importDateLabel(row.priceDate)).lineLimit(1).minimumScaleFactor(0.8).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary).frame(width: 85, alignment: .trailing)
                             Button(row.isReady ? "Edit" : "Review") { editingHolding = row }.buttonStyle(TallyBookButtonStyle(prominent: !row.isReady)).frame(width: 85, alignment: .trailing)
                         }.padding(.vertical, 10).padding(.horizontal, 8).background(row.isReady ? Color.clear : TallyBookTheme.coral.opacity(0.04))
                         Divider().overlay(TallyBookTheme.line)
@@ -327,7 +331,7 @@ struct ImportWizard:View {
                     ForEach(data.activityRows) { row in
                         HStack(spacing: 10) {
                             Toggle("Include activity row \(row.sourceRow)", isOn: Binding(get: { preview?.activityRows.first { $0.id == row.id }?.isSelected ?? false }, set: { value in if let i = preview?.activityRows.firstIndex(where: { $0.id == row.id }) { preview?.activityRows[i].isSelected = value } })).labelsHidden().toggleStyle(.checkbox).frame(width: 40)
-                            Text(row.date).font(.system(size: 11)).frame(width: 85, alignment: .leading)
+                            Text(importDateLabel(row.date)).lineLimit(1).minimumScaleFactor(0.8).font(.system(size: 11)).frame(width: 85, alignment: .leading)
                             VStack(alignment: .leading, spacing: 4) { Text(row.symbol + " · " + (row.kind?.rawValue.capitalized ?? "Unknown activity")).font(.system(size: 12, weight: .medium)); if !row.isReady { Text(row.issues.joined(separator: " · ")).font(.system(size: 10)).foregroundStyle(TallyBookTheme.coral).lineLimit(2) } }.frame(maxWidth: .infinity, alignment: .leading)
                             Text(row.quantity.map(Money.exactString) ?? "Missing").font(.system(size: 11)).monospacedDigit().frame(width: 85, alignment: .trailing)
                             Text(row.amount.map { tallyMoney($0, currency: currency, decimals: 2) } ?? "Missing").font(.system(size: 11)).monospacedDigit().frame(width: 100, alignment: .trailing)
@@ -341,7 +345,7 @@ struct ImportWizard:View {
     }
     private var mappingSheet:some View{
         EditorFrame(title:"Map your columns",subtitle:"Use your bank’s headers and date convention.",saveTitle:"Apply mapping",cancel:{showMapping=false},save:{showMapping=false;parse(useMapping:true)}){
-            VStack(spacing:16){mappingPicker("Date",selection:$mapping.date);mappingPicker("Description",selection:$mapping.merchant);optionalMappingPicker("Signed amount",selection:$mapping.amount);optionalMappingPicker("Debit / money out",selection:$mapping.debit);optionalMappingPicker("Credit / money in",selection:$mapping.credit);Field(title:"Date format"){Picker("Date format",selection:$mapping.dateFormat){Text("MM/dd/yyyy").tag("MM/dd/yyyy");Text("dd/MM/yyyy").tag("dd/MM/yyyy");Text("yyyy-MM-dd").tag("yyyy-MM-dd")}.labelsHidden()};Toggle("Invert amount signs",isOn:$mapping.invertSign);Field(title:"Decimal separator"){Picker("Decimal separator",selection:$mapping.decimalSeparator){Text("Period (123.45)").tag(".");Text("Comma (123,45)").tag(",")}.labelsHidden()}}
+            VStack(spacing:16){mappingPicker("Date",selection:$mapping.date);mappingPicker("Description",selection:$mapping.merchant);optionalMappingPicker("Signed amount",selection:$mapping.amount);optionalMappingPicker("Debit / money out",selection:$mapping.debit);optionalMappingPicker("Credit / money in",selection:$mapping.credit);Field(title:"Date format"){Picker("Date format",selection:$mapping.dateFormat){Text("Month first · 12/31/2026").tag("MM/dd/yyyy");Text("Day first · 31/12/2026").tag("dd/MM/yyyy");Text("Year first · 2026-12-31").tag("yyyy-MM-dd")}.labelsHidden()};Toggle("Invert amount signs",isOn:$mapping.invertSign);Field(title:"Decimal separator"){Picker("Decimal separator",selection:$mapping.decimalSeparator){Text("Period (123.45)").tag(".");Text("Comma (123,45)").tag(",")}.labelsHidden()}}
         }
     }
     private func mappingPicker(_ title:String,selection:Binding<String>)->some View{Field(title:title){Picker(title,selection:selection){ForEach(preview?.headers ?? [],id:\.self){Text($0).tag($0)}}.labelsHidden()}}
@@ -392,10 +396,10 @@ private struct ImportRowEditor: View {
     var body: some View {
         EditorFrame(title: "Review imported transaction", subtitle: "Source row \(row.sourceRow)" + (row.sourcePage.map { " · Page \($0)" } ?? ""), canSave: canSave, cancel: { dismiss() }, save: saveRow) {
             VStack(alignment: .leading, spacing: 16) {
-                ForEach(row.issues, id: \.self) { issue in
+                ForEach(ImportEngine.reviewIssues(row.issues, date: row.date), id: \.self) { issue in
                     Label(issue, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(TallyBookTheme.coral)
                 }
-                Field(title: "Date (YYYY-MM-DD)") { TextField("2026-10-29", text: $row.date) }
+                Field(title: "Date") { TallyDateField(title: "Transaction date", value: $row.date, use: .recorded) }
                 Field(title: "Description") { TextField("Merchant or description", text: $row.merchant) }
                 Field(title: "Signed amount · negative = money out") { TextField("-42.50", text: $amount) }
                 Field(title: "Classification") {

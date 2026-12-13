@@ -8,8 +8,8 @@ extension SavedTransactionFilter {
     }
 
     var filterIssue: String? {
-        if !startDate.isEmpty && !ImportEngine.isISODate(startDate) { return "Use a valid start date, such as 2026-01-31." }
-        if !endDate.isEmpty && !ImportEngine.isISODate(endDate) { return "Use a valid end date, such as 2026-01-31." }
+        if !startDate.isEmpty && !ImportEngine.isISODate(startDate) { return "Choose a valid start date." }
+        if !endDate.isEmpty && !ImportEngine.isISODate(endDate) { return "Choose a valid end date." }
         if !endDate.isEmpty && endDate < startDate { return "End date must be on or after the start date." }
         let low = tallyDecimal(minimumAmount), high = tallyDecimal(maximumAmount)
         if (!minimumAmount.isEmpty && low == nil) || (!maximumAmount.isEmpty && high == nil) {
@@ -23,11 +23,11 @@ extension SavedTransactionFilter {
     var additionalCriteria: String {
         var criteria = [kind.capitalized, status.capitalized].filter { !$0.isEmpty }
         if !startDate.isEmpty && !endDate.isEmpty {
-            criteria.append("\(startDate) – \(endDate)")
+            criteria.append(BookDate.rangeLabel(startDate, endDate))
         } else if !startDate.isEmpty {
-            criteria.append("From \(startDate)")
+            criteria.append("From \(BookDate.label(startDate))")
         } else if !endDate.isEmpty {
-            criteria.append("Through \(endDate)")
+            criteria.append("Through \(BookDate.label(endDate))")
         }
         if !minimumAmount.isEmpty { criteria.append("Min \(minimumAmount)") }
         if !maximumAmount.isEmpty { criteria.append("Max \(maximumAmount)") }
@@ -54,6 +54,8 @@ extension SavedTransactionFilter {
         let low = tallyDecimal(minimumAmount), high = tallyDecimal(maximumAmount)
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let number = tallyDecimal(search)
+        let searchedDate = number == nil && !search.isEmpty
+            ? BookDate.parse(search, monthOnly: false, currentYear: Int(FinanceDate.today.prefix(4)) ?? 0) : nil
         let matches = state.transactions.filter { t in
             if !accountID.isEmpty && t.accountID != accountID && t.destinationAccountID != accountID { return false }
             if !categoryID.isEmpty {
@@ -70,7 +72,7 @@ extension SavedTransactionFilter {
             if let high, abs(t.amount) > high { return false }
             if !tag.isEmpty && !t.tags.contains(where: { $0.localizedCaseInsensitiveContains(tag) }) { return false }
             return search.isEmpty || t.merchant.localizedCaseInsensitiveContains(search) ||
-                t.notes.localizedCaseInsensitiveContains(search) || t.date.contains(search) ||
+                t.notes.localizedCaseInsensitiveContains(search) || t.date.contains(search) || t.date == searchedDate ||
                 number == abs(t.amount) || number == amountShown(for: t) ||
                 (number != nil && Money.exactString(t.amount).contains(search)) ||
                 t.tags.contains { $0.localizedCaseInsensitiveContains(search) }
@@ -260,7 +262,10 @@ struct TransactionsView: View {
         let accounts = Dictionary(uniqueKeysWithValues: state.accounts.map { ($0.id, $0) })
         let today = FinanceDate.today
         return Table(rows, selection: $selection, sortOrder: $sortOrder) {
-            TableColumn("Date", value: \.date) { t in Text(t.date).font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) }.width(min: 78, ideal: 85, max: 100)
+            TableColumn("Date", value: \.date) { t in
+                Text(BookDate.label(t.date)).font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.8).accessibilityLabel(BookDate.spoken(t.date))
+            }.width(min: 80, ideal: 90, max: 108)
             TableColumn("Merchant", value: \.merchant) { t in
                 HStack(spacing: 9) {
                     Image(systemName: state.categories.first { $0.id == t.categoryID }?.icon ?? (t.kind == .transfer ? "arrow.left.arrow.right" : "tag")).font(.system(size: 12)).foregroundStyle(TallyBookTheme.forest).frame(width: 29, height: 29).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 8))
@@ -353,10 +358,7 @@ private struct TransactionFilterEditor: View {
                     saveTitle: "Apply filters", canSave: filter.filterIssue == nil, guidance: filter.filterIssue,
                     cancel: { dismiss() }, save: { apply(filter); dismiss() }) {
             VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    Field(title: "From · YYYY-MM-DD") { TextField("Any date", text: $filter.startDate) }
-                    Field(title: "Through · YYYY-MM-DD") { TextField("Any date", text: $filter.endDate) }
-                }
+                FilterDateFields(start: $filter.startDate, end: $filter.endDate)
                 HStack {
                     Field(title: "Type") {
                         Picker("Type", selection: $filter.kind) {
@@ -398,7 +400,7 @@ struct TransactionEditor: View {
     @State private var accountID = ""
     @State private var destination = ""
     @State private var categoryID = ""
-    @State private var date = Date()
+    @State private var date = FinanceDate.today
     @State private var kind = TransactionKind.expense
     @State private var status = TransactionStatus.posted
     @State private var notes = ""
@@ -483,7 +485,7 @@ struct TransactionEditor: View {
                             Text("Use a minus sign for a refund.").font(.caption).foregroundStyle(TallyBookTheme.secondary)
                         }
                     }
-                    Field(title: "Date") { DatePicker("Transaction date", selection: $date, displayedComponents: .date).labelsHidden() }
+                    Field(title: "Date") { TallyDateField(title: "Transaction date", value: $date).frame(width: 176) }
                 }
                 .padding(16).background(TallyBookTheme.mint.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
 
@@ -517,8 +519,8 @@ struct TransactionEditor: View {
                     }
                 }
                 if let source = model.state?.accounts.first(where: { $0.id == accountID }),
-                   source.valuationMode == .ledger && tallyISODate(date) < source.openingDate {
-                    Label("This entry predates the opening balance on \(source.openingDate). It will appear in history without changing that balance.", systemImage: "info.circle")
+                   source.valuationMode == .ledger && date < source.openingDate {
+                    Label("This entry predates the opening balance on \(BookDate.label(source.openingDate)). It will appear in history without changing that balance.", systemImage: "info.circle")
                         .font(.callout).foregroundStyle(TallyBookTheme.ochre)
                 }
                 HStack { Text("Status").font(.system(size: 12)); Spacer(); Picker("Status", selection: $status) { Text("Posted").tag(TransactionStatus.posted); Text("Pending").tag(TransactionStatus.pending) }.labelsHidden().frame(width: 155) }
@@ -551,7 +553,7 @@ struct TransactionEditor: View {
             accountID = transaction?.accountID ?? model.state?.accounts.first(where: { !$0.isArchived })?.id ?? ""
             showNotes = transaction.map { !$0.notes.isEmpty || !$0.tags.isEmpty } ?? false
             if transaction == nil { amountFocused = true }
-            if let t = transaction { merchant=t.merchant; amount=Money.exactString(t.amount); destination=t.destinationAccountID ?? ""; categoryID=t.categoryID ?? ""; date=tallyDate(t.date); kind=t.kind; status=t.status; notes=t.notes; tags=t.tags.joined(separator:", "); splitDrafts=t.splits.map { SplitDraft(id: $0.id, category: $0.categoryID, amount: Money.exactString($0.amount)) } }
+            if let t = transaction { merchant=t.merchant; amount=Money.exactString(t.amount); destination=t.destinationAccountID ?? ""; categoryID=t.categoryID ?? ""; date=t.date; kind=t.kind; status=t.status; notes=t.notes; tags=t.tags.joined(separator:", "); splitDrafts=t.splits.map { SplitDraft(id: $0.id, category: $0.categoryID, amount: Money.exactString($0.amount)) } }
         }
     }
     private func save() {
@@ -562,9 +564,9 @@ struct TransactionEditor: View {
             if let original = transaction {
                 guard let current = state.transactions.first(where: { $0.id == original.id }), current == original else { throw FinanceError.invalid("This transaction changed while you were editing. Reopen it to review the latest version.") }
             }
-            var t = transaction ?? Transaction(accountID: accountID, date: tallyISODate(date), merchant: merchant, amount: value)
+            var t = transaction ?? Transaction(accountID: accountID, date: date, merchant: merchant, amount: value)
             t.accountID = accountID
-            t.date = tallyISODate(date)
+            t.date = date
             t.merchant = merchant
             t.amount = value
             t.kind = kind

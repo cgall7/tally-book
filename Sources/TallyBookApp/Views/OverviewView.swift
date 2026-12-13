@@ -154,9 +154,7 @@ struct OverviewView: View {
             if oldest == nil || date < oldest!.date { oldest = (account.name, date) }
         }
         guard let oldest else { return nil }
-        let formatter = DateFormatter(); formatter.dateFormat = "MMM d, yyyy"
-        formatter.timeZone = FinanceDate.calendar.timeZone
-        let then = FinanceDate.date(oldest.date).map { formatter.string(from: $0) } ?? oldest.date
+        let then = BookDate.label(oldest.date)
         return "\(oldest.name) · oldest value \(then)"
     }
     private func heroMetric(_ name: String, amount: Decimal, icon: String) -> some View {

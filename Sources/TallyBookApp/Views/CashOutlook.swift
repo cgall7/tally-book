@@ -64,7 +64,7 @@ struct CashOutlook {
     }
 
     func date(_ day: String) -> String {
-        day == estimate.day ? "Today" : tallyShortDate(day)
+        day == estimate.day ? "Today" : BookDate.label(day, year: false)
     }
 
     var qualification: String? {

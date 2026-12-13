@@ -96,7 +96,7 @@ struct GoalEditor: View {
     @State private var name = ""
     @State private var kind = GoalKind.custom
     @State private var target = ""
-    @State private var date = Calendar.current.date(byAdding: .year, value: 3, to: Date()) ?? Date()
+    @State private var date = BookDate.adding(3, .year, to: FinanceDate.today)
     @State private var contribution = "0"
     @State private var beneficiary = ""
     @State private var growth = "0"
@@ -118,7 +118,7 @@ struct GoalEditor: View {
     @State private var hoa = "0"
     private var house: HousePlan { HousePlan(purchasePrice: tallyDecimal(purchase) ?? 0, downPaymentPercent: tallyDecimal(down) ?? 0, closingCosts: tallyDecimal(closing) ?? 0, movingCosts: tallyDecimal(moving) ?? 0, reserves: tallyDecimal(reserves) ?? 0, mortgageRate: tallyDecimal(rate) ?? 0, mortgageYears: years, annualTax: tallyDecimal(tax) ?? 0, annualInsurance: tallyDecimal(insurance) ?? 0, monthlyHOA: tallyDecimal(hoa) ?? 0) }
     private var draft: Goal {
-        Goal(id: goal?.id ?? draftID, name: name, kind: kind, targetAmount: kind == .house ? house.cashTarget : tallyDecimal(target) ?? 0, targetDate: tallyISODate(date), monthlyContribution: tallyDecimal(contribution) ?? 0, beneficiary: beneficiary, priority: goal?.priority ?? 1, annualGrowthRate: tallyDecimal(growth) ?? 0, inflationRate: tallyDecimal(inflation) ?? 0, allocations: allocations.compactMap { id, value in guard let amount = tallyDecimal(value), amount > 0 else { return nil }; return GoalAllocation(accountID: id, amount: amount) }, eligibleAccountIDs: showOtherAccounts ? allocations.filter { (tallyDecimal($0.value) ?? 0) > 0 }.map(\.key) : [], housePlan: kind == .house ? house : nil, revision: (goal?.revision ?? 0) + 1)
+        Goal(id: goal?.id ?? draftID, name: name, kind: kind, targetAmount: kind == .house ? house.cashTarget : tallyDecimal(target) ?? 0, targetDate: date, monthlyContribution: tallyDecimal(contribution) ?? 0, beneficiary: beneficiary, priority: goal?.priority ?? 1, annualGrowthRate: tallyDecimal(growth) ?? 0, inflationRate: tallyDecimal(inflation) ?? 0, allocations: allocations.compactMap { id, value in guard let amount = tallyDecimal(value), amount > 0 else { return nil }; return GoalAllocation(accountID: id, amount: amount) }, eligibleAccountIDs: showOtherAccounts ? allocations.filter { (tallyDecimal($0.value) ?? 0) > 0 }.map(\.key) : [], housePlan: kind == .house ? house : nil, revision: (goal?.revision ?? 0) + 1)
     }
     private var valid: Bool { (kind != .house || [purchase, down, closing, moving, reserves, rate, tax, insurance, hoa].allSatisfy { tallyDecimal($0) != nil }) && !name.isEmpty && draft.targetAmount > 0 && tallyDecimal(contribution) != nil && tallyDecimal(growth) != nil && tallyDecimal(inflation) != nil && allocations.values.allSatisfy { $0.isEmpty || (tallyDecimal($0) ?? -1) >= 0 } }
     private var currency: String { model.state?.currency ?? "USD" }
@@ -145,7 +145,8 @@ struct GoalEditor: View {
                             .focused($amountFocused)
                     }
                     Field(title: "Target date") {
-                        DatePicker("Target date", selection: $date, displayedComponents: .date).labelsHidden()
+                        TallyDateField(title: "Target date", value: $date, use: .goal,
+                                       bounds: BookDate.supported.lowerBound...FinanceDate.endOfMonth(BookDate.month(FinanceDate.today, shiftedBy: 1200)))
                     }
                 }.padding(14).background(TallyBookTheme.mint.opacity(0.65), in: RoundedRectangle(cornerRadius: 10))
                 if kind == .house { houseFields }
@@ -297,7 +298,7 @@ struct GoalEditor: View {
     private func previewState(_ state: FinanceState) -> FinanceState { var s = state; s.goals.removeAll { $0.id == draft.id }; s.goals.append(draft); return s }
     private func load() {
         environmentID = model.activeEnvironment?.id ?? ""
-        if let g = goal { name=g.name; kind=g.kind; target=Money.exactString(g.targetAmount); date=tallyDate(g.targetDate); contribution=Money.exactString(g.monthlyContribution); beneficiary=g.beneficiary; growth=Money.exactString(g.annualGrowthRate); inflation=Money.exactString(g.inflationRate); allocations=Dictionary(uniqueKeysWithValues: g.allocations.map { ($0.accountID, Money.exactString($0.amount)) }); showOtherAccounts = !g.eligibleAccountIDs.isEmpty
+        if let g = goal { name=g.name; kind=g.kind; target=Money.exactString(g.targetAmount); date=g.targetDate; contribution=Money.exactString(g.monthlyContribution); beneficiary=g.beneficiary; growth=Money.exactString(g.annualGrowthRate); inflation=Money.exactString(g.inflationRate); allocations=Dictionary(uniqueKeysWithValues: g.allocations.map { ($0.accountID, Money.exactString($0.amount)) }); showOtherAccounts = !g.eligibleAccountIDs.isEmpty
             if let h = g.housePlan { purchase=Money.exactString(h.purchasePrice); down=Money.exactString(h.downPaymentPercent); closing=Money.exactString(h.closingCosts); moving=Money.exactString(h.movingCosts); reserves=Money.exactString(h.reserves); rate=Money.exactString(h.mortgageRate); years=h.mortgageYears; tax=Money.exactString(h.annualTax); insurance=Money.exactString(h.annualInsurance); hoa=Money.exactString(h.monthlyHOA) }
         }
     }

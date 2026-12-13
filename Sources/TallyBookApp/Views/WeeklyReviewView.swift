@@ -55,19 +55,11 @@ struct WeeklyReviewView: View {
         }
     }
 
-    private func dateRange(_ first: String, _ last: String) -> String {
-        guard let from = FinanceDate.date(first), let to = FinanceDate.date(last) else { return first + " – " + last }
-        let formatter = DateIntervalFormatter()
-        formatter.timeZone = FinanceDate.calendar.timeZone
-        formatter.dateTemplate = "MMMd"
-        return formatter.string(from: from, to: to)
-    }
-
     private var weekRange: String {
         let today = FinanceDate.today
         guard let end = FinanceDate.date(today),
               let start = FinanceDate.calendar.date(byAdding: .day, value: -6, to: end) else { return today }
-        return dateRange(FinanceDate.string(start), today)
+        return BookDate.rangeLabel(FinanceDate.string(start), today)
     }
 
     private func inbox(_ state: FinanceState) -> some View {
@@ -120,10 +112,10 @@ struct WeeklyReviewView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(item.account.name).font(.headline).foregroundStyle(TallyBookTheme.ink)
                                     if (item.coverage.balanceEvidenceDate ?? "") < start {
-                                        Text(item.coverage.balanceEvidenceDate.map { "Balance last verified " + $0 } ?? "Last verification date unknown")
+                                        Text(item.coverage.balanceEvidenceDate.map { "Balance last verified " + BookDate.label($0) } ?? "Last verification date unknown")
                                     }
                                     ForEach(item.coverage.unverifiedPeriods, id: \.start) { gap in
-                                        Text("Statement coverage missing · \(dateRange(gap.start, gap.end))")
+                                        Text("Statement coverage missing · \(BookDate.rangeLabel(gap.start, gap.end))")
                                     }
                                 }.font(.subheadline).foregroundStyle(TallyBookTheme.secondary)
                                 Spacer()
@@ -181,7 +173,7 @@ struct WeeklyReviewView: View {
                     DisclosureGroup("Hidden recurring charges (\(hidden.count))") {
                         ForEach(hidden) { charge in
                             HStack {
-                                Text("\(charge.transaction.date) · \(charge.plan.name)")
+                                Text("\(BookDate.label(charge.transaction.date)) · \(charge.plan.name)")
                                 Spacer()
                                 Button("Restore to review") { restoreCharge(charge, environmentID: environmentID) }
                                     .buttonStyle(TallyBookButtonStyle())
@@ -244,7 +236,7 @@ struct WeeklyReviewView: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(rows.prefix(15)) { transaction in
                 let currency = state.accounts.first { $0.id == transaction.accountID }?.currency ?? state.currency
-                Button("\(transaction.date) · \(transaction.merchant) · \(tallyMoney(transaction.signedAmount, currency: currency, decimals: 2))") {
+                Button("\(BookDate.label(transaction.date)) · \(transaction.merchant) · \(tallyMoney(transaction.signedAmount, currency: currency, decimals: 2))") {
                     evidence = .transaction(transaction)
                 }.buttonStyle(TallyBookButtonStyle())
             }

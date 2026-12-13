@@ -78,8 +78,8 @@ struct BankBridgeCard: View {
                     Text("Talks only to \(settings.destination)")
                         .font(.system(size: 12, weight: .medium))
                     Text(settings.lastSyncAt.isEmpty
-                         ? "Linked \(tallyShortDate(String(settings.linkedAt.prefix(10))))"
-                         : "Last sync \(tallyShortDate(String(settings.lastSyncAt.prefix(10)))) · linked \(tallyShortDate(String(settings.linkedAt.prefix(10))))")
+                         ? "Linked \(tallyShortDate(tallyLocalDay(settings.linkedAt)))"
+                         : "Last sync \(tallyShortDate(tallyLocalDay(settings.lastSyncAt))) · linked \(tallyShortDate(tallyLocalDay(settings.linkedAt)))")
                         .font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
                 }
                 Spacer()

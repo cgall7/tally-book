@@ -64,7 +64,7 @@ struct AskBar: View {
                 EditorFrame(title: transaction.merchant, subtitle: account?.name ?? "Ledger transaction",
                             saveTitle: "Done", canSave: true, cancel: { supportingRecord = nil }, save: { supportingRecord = nil }) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(transaction.date)
+                        Text(BookDate.label(transaction.date))
                         Text(tallyMoney(transaction.amount, currency: account?.currency ?? state.currency, decimals: 2))
                         Text(FinanceEngine.categoryName(transaction.categoryID, in: state))
                         if let batch = state.importBatches.first(where: { $0.id == transaction.importBatchID }) {
@@ -395,7 +395,7 @@ struct AskBar: View {
                     let records = state.transactions.filter { ids.contains($0.id) }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
                     ForEach(records) { transaction in
                         let currency = state.accounts.first { $0.id == transaction.accountID }?.currency ?? state.currency
-                        Button("\(transaction.date) · \(transaction.merchant) · \(tallyMoney(transaction.amount, currency: currency, decimals: 2))") {
+                        Button("\(BookDate.label(transaction.date)) · \(transaction.merchant) · \(tallyMoney(transaction.amount, currency: currency, decimals: 2))") {
                             supportingRecord = SupportingRecord(id: transaction.id, environmentID: environmentID)
                         }.buttonStyle(TallyBookButtonStyle())
                     }
@@ -407,7 +407,7 @@ struct AskBar: View {
                 DisclosureGroup("Supporting statement reconciliations") {
                     let ids = Set(message.supportingReconciliationIDs)
                     ForEach(state.reconciliations.filter { ids.contains($0.id) }) { comparison in
-                        Button("Statement ending \(comparison.date)") {
+                        Button("Statement ending \(BookDate.label(comparison.date))") {
                             supportingStatement = SupportingRecord(id: comparison.id, environmentID: environmentID)
                         }.buttonStyle(TallyBookButtonStyle())
                     }

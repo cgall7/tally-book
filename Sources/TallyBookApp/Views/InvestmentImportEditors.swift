@@ -16,12 +16,12 @@ struct ImportHoldingEditor: View {
     var body: some View {
         EditorFrame(title: "Review imported position", subtitle: "Source row \(row.sourceRow)", saveTitle: "Confirm position", canSave: valid, cancel: { dismiss() }, save: saveRow) {
             VStack(alignment: .leading, spacing: 17) {
-                ForEach(row.issues, id: \.self) { issue in
+                ForEach(ImportEngine.reviewIssues(row.issues, date: row.priceDate), id: \.self) { issue in
                     Label(issue, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(TallyBookTheme.coral)
                 }
                 HStack(spacing: 15) {
                     Field(title: "Symbol") { TextField("VTI", text: $row.symbol) }
-                    Field(title: "Snapshot date · YYYY-MM-DD") { TextField("2026-10-29", text: $row.priceDate) }
+                    Field(title: "Snapshot date") { TallyDateField(title: "Snapshot date", value: $row.priceDate, use: .recorded) }
                 }
                 Field(title: "Investment name") { TextField("Investment name", text: $row.name) }
                 HStack(spacing: 15) {
@@ -83,12 +83,12 @@ struct ImportActivityEditor: View {
     var body: some View {
         EditorFrame(title: "Review investment activity", subtitle: "Source row \(row.sourceRow)", saveTitle: "Confirm activity", canSave: valid, cancel: { dismiss() }, save: saveRow) {
             VStack(alignment: .leading, spacing: 17) {
-                ForEach(row.issues, id: \.self) { issue in
+                ForEach(ImportEngine.reviewIssues(row.issues, date: row.date), id: \.self) { issue in
                     Label(issue, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(TallyBookTheme.coral)
                 }
                 HStack(spacing: 15) {
                     Field(title: "Symbol") { TextField("VTI · CASH for account fees", text: $row.symbol) }
-                    Field(title: "Activity date · YYYY-MM-DD") { TextField("2026-10-29", text: $row.date) }
+                    Field(title: "Activity date") { TallyDateField(title: "Activity date", value: $row.date, use: .recorded) }
                 }
                 Field(title: "Activity type") {
                     Picker("Activity type", selection: $row.kind) {

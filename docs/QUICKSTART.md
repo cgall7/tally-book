@@ -14,6 +14,14 @@ Use **General** for appearance and environments, **Planning** for recurring item
 
 Open **Settings** in the sidebar or press **⌘,**. The Appearance section offers **System**, **Light**, and **Dark**. System follows your Mac’s appearance automatically. Your choice updates the app immediately, is saved on this Mac, and applies to every environment, including before you create or unlock one.
 
+## Choose dates
+
+Click a date to open its calendar. Choose a day or use a shortcut such as **Yesterday**. Click the month heading to jump to another month, then the year to jump further. Budget opens directly on the months. **This month** brings you back.
+
+With the calendar open, start typing or click the keyboard button. Try **Feb 29, 2028** or **2028-02-29**. A month field accepts **Feb 2028** or **2028-02**. The highlighted date previews your choice. Arrow keys move the highlight, Page Up and Page Down turn the page, Return selects and Escape closes the calendar. Save the form separately.
+
+In Transactions, choose **Filters** for a range. Both ends count. **Last 30 days** includes today. Clear either end to leave it open or choose **All dates**. The historical spending calculator has shortcuts for 1, 3, 6 and 12 calendar months ending in the current month.
+
 ## Establish accurate balances
 
 In Accounts, enter each account’s opening balance and date. The opening balance means the balance **before transactions on that date**. Transactions from that date onward affect the balance; earlier imports remain in history but are already represented by the opening balance. For money owed, select **Amount owed** and enter a positive figure. Choose **Overpaid credit** for a credit balance. Use a decimal point and optional comma grouping, such as 1,234.56.
@@ -47,6 +55,8 @@ Reports uses posted activity through today. Choose a month to open its posted tr
 To update a position, open it in Portfolio and record a dated value. Its account and symbol stay fixed. Add a different position separately.
 
 ## Check a purchase before payday
+
+Open the purchase date calendar to see when money is due. A circle marks money coming in and a diamond marks money going out. Point at a marked day or move to it with the arrow keys to see the scheduled names and amounts. The markers cover only the records counted in the projection.
 
 Open **Can I afford this?** on Overview or Weekly Review. Enter an amount, then try today and the day after payday. Compare the lowest combined cash balance, its date and how much remains above or below your goal reserves. Inspect the payments and income behind the low. No purchase is recorded.
 

@@ -204,7 +204,7 @@ struct SettingsView: View {
                         Text(code).fontWeight(.semibold)
                         Spacer()
                         if let latest = state.exchangeRates.filter({ $0.currency == code && $0.date <= FinanceDate.today }).sorted(by: { $0.date < $1.date }).last {
-                            Text("1 \(code) = \(Money.exactString(latest.rateToBase)) \(state.currency) · \(latest.date)").monospacedDigit()
+                            Text("1 \(code) = \(Money.exactString(latest.rateToBase)) \(state.currency) · \(BookDate.label(latest.date))").monospacedDigit()
                         } else {
                             Label("Missing rate", systemImage: "exclamationmark.triangle").foregroundStyle(TallyBookTheme.coral)
                         }
@@ -213,7 +213,7 @@ struct SettingsView: View {
                 if !state.exchangeRates.isEmpty {
                     DisclosureGroup("Rate history") {
                         ForEach(state.exchangeRates.sorted { $0.date > $1.date }) { rate in
-                            Text("\(rate.date)    1 \(rate.currency) = \(Money.exactString(rate.rateToBase)) \(state.currency)")
+                            Text("\(BookDate.label(rate.date))    1 \(rate.currency) = \(Money.exactString(rate.rateToBase)) \(state.currency)")
                                 .monospacedDigit().frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
@@ -334,7 +334,7 @@ struct SettingsView: View {
             TallyBookCard {
                 VStack(alignment: .leading, spacing: 17) {
                     HStack { SectionHeading(title: "Change history", subtitle: "Edits from you and your agents"); Spacer(); Button("Undo last eligible change") { model.undoLastChange() }.buttonStyle(TallyBookButtonStyle()).disabled(!model.canUndoFinancialChange).help(model.undoTitle) }
-                    ForEach(Array(model.recentChanges.prefix(12))) { entry in HStack(alignment: .top, spacing: 12) { Image(systemName: entry.undone ? "arrow.uturn.backward.circle" : "checkmark.circle").foregroundStyle(TallyBookTheme.forest); VStack(alignment: .leading, spacing: 4) { Text(entry.label).font(.system(size: 12)); Text("\(entry.actor) · \(entry.date)").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); if entry.undone { Pill(text: "Undone") } } }
+                    ForEach(Array(model.recentChanges.prefix(12))) { entry in HStack(alignment: .top, spacing: 12) { Image(systemName: entry.undone ? "arrow.uturn.backward.circle" : "checkmark.circle").foregroundStyle(TallyBookTheme.forest); VStack(alignment: .leading, spacing: 4) { Text(entry.label).font(.system(size: 12)); Text("\(entry.actor) · \(tallyLocalMoment(entry.date))").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); if entry.undone { Pill(text: "Undone") } } }
                     if model.recentChanges.isEmpty { Text("No changes yet.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
                 }
             }.id("Change history")
@@ -362,7 +362,10 @@ struct RecurringEditor: View {
             VStack(alignment: .leading, spacing: 20) {
                 Field(title: "Name to match against actual transactions") { TextField("Monthly rent", text:$name) }
                 Picker("Type",selection:$kind) { Text("Expense").tag(TransactionKind.expense);Text("Income").tag(TransactionKind.income) }.pickerStyle(.segmented)
-                HStack(spacing:15) { Field(title:"Amount") { TextField("0.00",text:$amount) }; Field(title:"Day of month") { Picker("Day", selection: $day) { ForEach(1...31, id: \.self) { Text(String($0)).tag($0) } }.labelsHidden() } }
+                HStack(spacing: 15) {
+                    Field(title: "Amount") { TextField("0.00", text: $amount) }
+                    Field(title: "Day of month") { MonthDayField(title: "Day of month", day: $day) }
+                }
                 Field(title:"Account") { Picker("Account",selection:$accountID) { Text("Choose an account").tag(""); ForEach(model.state?.accounts.filter{!$0.isArchived || $0.id==item?.accountID} ?? []) { Text($0.name).tag($0.id) } }.labelsHidden() }
                 Field(title:"Category") { Picker("Category",selection:$categoryID) { Text("Uncategorized").tag("");ForEach(model.state?.categories ?? []) { Text($0.name).tag($0.id) } }.labelsHidden() }
                 Toggle("Confirmed · include in the cash forecast",isOn:$confirmed).font(.system(size:12))
@@ -397,14 +400,14 @@ struct ExchangeRateEditor: View {
     @Environment(\.dismiss) var dismiss
     @State private var currency=""
     @State private var rate=""
-    @State private var date=Date()
+    @State private var date = FinanceDate.today
     @State private var environmentID=""
     var body: some View {
         EditorFrame(title:"Record exchange rate",subtitle:"Keep original account amounts; convert totals using an explicit rate.",saveTitle:"Save rate",canSave:currency.range(of: #"^[A-Za-z]{3}$"#, options: .regularExpression) != nil && currency.uppercased() != model.state?.currency && (tallyDecimal(rate) ?? 0)>0,cancel:{dismiss()},save:{
             guard environmentID == model.activeEnvironment?.id else { model.error="Reopen this rate in its original environment."; return }
             guard let value=tallyDecimal(rate) else{return}
             model.mutate(label:"Recorded exchange rate") { state in
-                let code = currency.uppercased(), day = tallyISODate(date)
+                let code = currency.uppercased(), day = date
                 state.exchangeRates.removeAll { $0.currency == code && $0.date == day }
                 state.exchangeRates.append(ExchangeRate(currency: code, rateToBase: value, date: day))
             }
@@ -413,8 +416,8 @@ struct ExchangeRateEditor: View {
             VStack(alignment:.leading,spacing:20){
                 Field(title:"Foreign currency code"){TextField("EUR",text:$currency)}
                 Field(title:"1 foreign unit equals this many \(model.state?.currency ?? "USD")"){TextField("1.00",text:$rate)}
-                Field(title:"Rate date"){DatePicker("",selection:$date,displayedComponents:.date).labelsHidden()}
-                if let prior = model.state?.exchangeRates.last(where: { $0.currency == currency.uppercased() && $0.date == tallyISODate(date) }) {
+                Field(title:"Rate date"){TallyDateField(title: "Rate date", value: $date, use: .recorded)}
+                if let prior = model.state?.exchangeRates.last(where: { $0.currency == currency.uppercased() && $0.date == date }) {
                     Text("Saving replaces the existing rate of \(Money.exactString(prior.rateToBase)) on this date.").foregroundStyle(TallyBookTheme.ochre)
                 }
                 if !rate.isEmpty && tallyDecimal(rate) == nil { Text(amountExample).foregroundStyle(TallyBookTheme.coral) }

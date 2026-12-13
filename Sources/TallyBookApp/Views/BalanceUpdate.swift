@@ -5,7 +5,7 @@ struct BalanceUpdate: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
     @State private var entries: [Entry] = []
-    @State private var date = Date()
+    @State private var date = FinanceDate.today
     @State private var environmentID = ""
     @FocusState private var focused: String?
 
@@ -44,7 +44,7 @@ struct BalanceUpdate: View {
             Divider()
             HStack(spacing: 14) {
                 Text("Value date").font(.system(size: 12, weight: .medium))
-                DatePicker("Value date", selection: $date, displayedComponents: .date).labelsHidden()
+                TallyDateField(title: "Value date", value: $date, use: .recorded).frame(width: 185)
                 Spacer()
                 Text("\(entries.filter { $0.value != nil }.count) to save").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
             }.padding(.horizontal, 28).padding(.vertical, 16)
@@ -66,7 +66,7 @@ struct BalanceUpdate: View {
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                 VStack(alignment: .trailing, spacing: 3) {
                                     Text(entry.stored.map { tallyMoney($0, currency: entry.currency, decimals: 2) } ?? "Not set").font(.system(size: 12)).monospacedDigit()
-                                    if let stored = entry.storedDate { Text(stored).font(.system(size: 9)).foregroundStyle(TallyBookTheme.secondary) }
+                                    if let stored = entry.storedDate { Text(BookDate.label(stored)).font(.system(size: 9)).foregroundStyle(TallyBookTheme.secondary) }
                                 }.frame(width: 130, alignment: .trailing)
                                 HStack(spacing: 6) {
                                     TextField(entry.kind.isLiability ? "Amount owed" : "New amount", text: $entry.text)
@@ -131,7 +131,7 @@ struct BalanceUpdate: View {
             model.error = "Unlock this environment before updating balances."
             return
         }
-        let stamp = tallyISODate(date)
+        let stamp = date
         guard canSave else { return }
         let updated = entries.compactMap { entry -> (Entry, Decimal)? in
             guard let value = entry.value else { return nil }
@@ -151,7 +151,7 @@ struct BalanceUpdate: View {
                 }
             }
             model.refresh()
-            model.notice = updated.count == 1 ? "Balance updated for \(updated[0].0.name)." : "Updated \(updated.count) balances as of \(stamp)."
+            model.notice = updated.count == 1 ? "Balance updated for \(updated[0].0.name)." : "Updated \(updated.count) balances as of \(BookDate.label(stamp))."
             dismiss()
         } catch {
             model.error = error.localizedDescription

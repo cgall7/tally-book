@@ -16,7 +16,7 @@ struct ReportsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     HStack {
-                        PageHeading(title: "Reports", subtitle: "\(tallyMonthLabel(months[0])) through \(today) · posted activity")
+                        PageHeading(title: "Reports", subtitle: "\(tallyMonthLabel(months[0])) through \(BookDate.label(today)) · posted activity")
                         Spacer()
                         Menu("Export data") {
                             Button("All transactions as CSV") { model.exportCSV() }

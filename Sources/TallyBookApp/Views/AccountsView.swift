@@ -171,7 +171,7 @@ struct AccountEditor: View {
     @State private var kind = AccountKind.checking
     @State private var mode = ValuationMode.ledger
     @State private var balance = "0"
-    @State private var date = Date()
+    @State private var date = FinanceDate.today
     @State private var included = true
     @State private var valueSource = "Manual"
     @State private var environmentID = ""
@@ -199,7 +199,7 @@ struct AccountEditor: View {
                         }.pickerStyle(.segmented).labelsHidden()
                     }
                 }
-                HStack(spacing: 16) { Field(title: kind.isLiability ? (isCreditBalance ? "Credit balance (overpaid)" : "Amount owed") : mode == .manual ? "Current valuation" : mode == .holdings ? "Opening investment cash" : "Opening balance") { TextField("0.00", text: $balance) }; Field(title: mode == .manual ? "Valuation date" : "Opening date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() } }
+                HStack(spacing: 16) { Field(title: kind.isLiability ? (isCreditBalance ? "Credit balance (overpaid)" : "Amount owed") : mode == .manual ? "Current valuation" : mode == .holdings ? "Opening investment cash" : "Opening balance") { TextField("0.00", text: $balance) }; Field(title: mode == .manual ? "Valuation date" : "Opening date") { TallyDateField(title: mode == .manual ? "Valuation date" : "Opening date", value: $date, use: .recorded) } }
                 if mode == .manual { Field(title: "Where this value came from · optional") { TextField("Zillow Zestimate, appraisal, county record", text: $valueSource) } }
                 Text(mode == .manual ? "Use the value on the selected date." : kind.isLiability ? (isCreditBalance ? "Enter the credit your lender owes you as a positive amount." : "Enter what you owe as a positive amount. Tally Book subtracts it from net worth.") : mode == .holdings ? "Enter cash only. Your holdings are valued separately and added once." : "Enter the balance before any transactions on the opening date. Earlier transactions appear in history but do not change this balance.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
                 Toggle("Include in net worth", isOn: $included).toggleStyle(.switch).controlSize(.small).font(.system(size: 12))
@@ -207,7 +207,7 @@ struct AccountEditor: View {
         }.onAppear {
             environmentID = model.activeEnvironment?.id ?? ""
             currency = model.state?.currency ?? "USD"
-            if let a = account { valueSource = model.state?.valuations.last { $0.accountID == a.id }?.source ?? "Manual"; name=a.name; institution=a.institution; owner=a.owner; currency=a.currency; kind=a.kind; mode=a.valuationMode; balance=Money.exactString(a.valuationMode == .manual ? a.manualValue ?? a.openingBalance : a.openingBalance); date=tallyDate(a.valuationMode == .manual ? a.valuationDate ?? a.openingDate : a.openingDate); included=a.includedInNetWorth; if a.kind.isLiability, let stored = tallyDecimal(balance) { isCreditBalance = stored > 0; balance = Money.exactString(abs(stored)) } }
+            if let a = account { valueSource = model.state?.valuations.last { $0.accountID == a.id }?.source ?? "Manual"; name=a.name; institution=a.institution; owner=a.owner; currency=a.currency; kind=a.kind; mode=a.valuationMode; balance=Money.exactString(a.valuationMode == .manual ? a.manualValue ?? a.openingBalance : a.openingBalance); date=a.valuationMode == .manual ? a.valuationDate ?? a.openingDate : a.openingDate; included=a.includedInNetWorth; if a.kind.isLiability, let stored = tallyDecimal(balance) { isCreditBalance = stored > 0; balance = Money.exactString(abs(stored)) } }
         }
     }
     private func save() {
@@ -220,8 +220,8 @@ struct AccountEditor: View {
             }
             var a = account ?? Account(name: name)
             a.name=name; a.institution=institution; a.owner=owner; a.kind=kind; a.currency=currency.uppercased(); a.valuationMode=mode; a.includedInNetWorth=included; a.revision += 1
-            if mode == .manual { a.manualValue=value; a.valuationDate=tallyISODate(date); state.valuations.append(AccountValuation(accountID: a.id, date: tallyISODate(date), value: value, source: String(valueSource.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)).isEmpty ? "Manual" : String(valueSource.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)))) }
-            else { a.openingBalance=value; a.openingDate=tallyISODate(date) }
+            if mode == .manual { a.manualValue=value; a.valuationDate=date; state.valuations.append(AccountValuation(accountID: a.id, date: date, value: value, source: String(valueSource.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)).isEmpty ? "Manual" : String(valueSource.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)))) }
+            else { a.openingBalance=value; a.openingDate=date }
             if let i = state.accounts.firstIndex(where: { $0.id == a.id }) { state.accounts[i]=a } else { state.accounts.append(a) }
             for i in state.reconciliations.indices where state.reconciliations[i].accountID == a.id { state.reconciliations[i].isStale = true }
         }
@@ -233,31 +233,42 @@ struct ReconciliationEditor: View {
     let account: Account
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
-    @State private var date = Date()
+    @State private var date = FinanceDate.today
     @State private var balance = ""
     @State private var includePeriod = false
-    @State private var periodStart = Date()
+    @State private var periodStart = ""
+    private var validPeriod: Bool { !periodStart.isEmpty && periodStart <= date }
     @State private var environmentID = ""
     var body: some View {
-        EditorFrame(title: "Reconcile account", subtitle: account.name, saveTitle: "Save reconciliation", canSave: tallyDecimal(balance) != nil && tallyISODate(date) <= tallyToday() && (!includePeriod || tallyISODate(periodStart) <= tallyISODate(date)), cancel: { dismiss() }, save: {
+        EditorFrame(title: "Reconcile account", subtitle: account.name, saveTitle: "Save reconciliation", canSave: tallyDecimal(balance) != nil && date <= FinanceDate.today && (!includePeriod || validPeriod),
+                    guidance: includePeriod && !validPeriod ? "Choose a statement opening date on or before the close." : nil,
+                    cancel: { dismiss() }, save: {
             guard environmentID == model.activeEnvironment?.id else { model.error = "Reopen this reconciliation in its original environment."; return }
-            guard let value = tallyDecimal(balance) else { return }
+            guard let value = tallyDecimal(balance), date <= FinanceDate.today, !includePeriod || validPeriod else { return }
             model.mutate(label: "Reconciled \(account.name)") { s in
                 guard let current=s.accounts.first(where:{$0.id==account.id}) else{throw FinanceError.invalid("This account is no longer available.")}
-                let ledger=FinanceEngine.balance(current,in:s,asOf:tallyISODate(date))
-                s.reconciliations.append(Reconciliation(accountID:account.id,date:tallyISODate(date),statementBalance:value,ledgerBalance:ledger,isStale:value != ledger,statementStartDate:includePeriod ? tallyISODate(periodStart) : nil))
+                let ledger=FinanceEngine.balance(current,in:s,asOf:date)
+                s.reconciliations.append(Reconciliation(accountID:account.id,date:date,statementBalance:value,ledgerBalance:ledger,isStale:value != ledger,statementStartDate:includePeriod ? periodStart : nil))
             }
             if model.error == nil { dismiss() }
         }) {
             VStack(alignment: .leading, spacing: 21) {
-                Field(title: "Statement closing date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() }
+                Field(title: "Statement closing date") {
+                    TallyDateField(title: "Statement closing date", value: $date, use: .statementEnd,
+                                   bounds: BookDate.supported.lowerBound...FinanceDate.today,
+                                   otherEnd: includePeriod ? periodStart : nil)
+                }
                 Toggle("Confirm I entered all transactions for this statement period", isOn: $includePeriod)
                 if includePeriod {
-                    Field(title: "Statement opening date") { DatePicker("", selection: $periodStart, displayedComponents: .date).labelsHidden() }
+                    Field(title: "Statement opening date") {
+                        TallyDateField(title: "Statement opening date", value: $periodStart, use: .statementStart(date),
+                                       bounds: BookDate.supported.lowerBound...date, otherEnd: date,
+                                       placeholder: "Choose opening date")
+                    }
                 }
                 Field(title: "Statement closing balance · " + account.currency) { TextField("0.00", text: $balance) }
                 Text("Use a negative statement balance for money owed. Reconciliation records the comparison without inserting a balancing transaction.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
-                if let value = tallyDecimal(balance), let state = model.state, let current=state.accounts.first(where:{$0.id==account.id}) { let ledger = FinanceEngine.balance(current, in: state, asOf: tallyISODate(date)); TallyBookCard { VStack(spacing: 15) { HStack { Text("Ledger balance"); Spacer(); Text(tallyMoney(ledger,currency:current.currency,decimals:2)) }; HStack { Text("Difference"); Spacer(); Text(tallyMoney(value-ledger,currency:current.currency,decimals:2)).foregroundStyle(value == ledger ? TallyBookTheme.forest : TallyBookTheme.coral) } }.font(.system(size: 12)).monospacedDigit() } }
+                if let value = tallyDecimal(balance), let state = model.state, let current=state.accounts.first(where:{$0.id==account.id}) { let ledger = FinanceEngine.balance(current, in: state, asOf: date); TallyBookCard { VStack(spacing: 15) { HStack { Text("Ledger balance"); Spacer(); Text(tallyMoney(ledger,currency:current.currency,decimals:2)) }; HStack { Text("Difference"); Spacer(); Text(tallyMoney(value-ledger,currency:current.currency,decimals:2)).foregroundStyle(value == ledger ? TallyBookTheme.forest : TallyBookTheme.coral) } }.font(.system(size: 12)).monospacedDigit() } }
             }
         }.onAppear { environmentID = model.activeEnvironment?.id ?? "" }
     }

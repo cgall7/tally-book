@@ -88,7 +88,7 @@ struct RuleHistoryPreviewSheet: View {
                             Text(tallyMoney(transaction.signedAmount, currency: account?.currency ?? state.currency, decimals: 2))
                                 .monospacedDigit()
                         }
-                        Text("\(transaction.date) · \(account?.name ?? "Unknown account")")
+                        Text("\(BookDate.label(transaction.date)) · \(account?.name ?? "Unknown account")")
                         Text("\(FinanceEngine.categoryName(transaction.categoryID, in: state)) → \(preview.category.name)")
                     }.font(.system(size: 12)).padding(.vertical, 8)
                     Divider()

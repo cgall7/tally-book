@@ -15,12 +15,12 @@ func tallyBytes(_ count: Int) -> String {
 /// should not appear under tomorrow's date.
 func tallyLocalDay(_ stored: String) -> String {
     guard let date = FinanceDate.timestampDate(stored) else { return String(stored.prefix(10)) }
-    let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
-    return f.string(from: date)
+    return FinanceDate.localDay(date)
 }
 
 func tallyLocalMoment(_ stored: String) -> String {
     guard let date = FinanceDate.timestampDate(stored) else {
+        if FinanceDate.date(stored) != nil { return BookDate.label(stored) }
         return stored.prefix(19).replacingOccurrences(of: "T", with: " ")
     }
     let f = DateFormatter(); f.dateFormat = "MMM d, h:mm a"; f.locale = Locale(identifier: "en_US_POSIX")

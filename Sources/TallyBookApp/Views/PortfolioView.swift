@@ -136,7 +136,7 @@ struct PortfolioView: View {
                             VStack(alignment: .leading, spacing: 16) {
                                 SectionHeading(title: "Recent investment activity")
                                 ForEach(Array(state.investmentActivities.filter { selectedAccount.isEmpty || $0.accountID == selectedAccount }.sorted { $0.date > $1.date }.prefix(8))) { item in
-                                    HStack { Image(systemName: "arrow.left.arrow.right").frame(width: 25).foregroundStyle(TallyBookTheme.secondary); VStack(alignment: .leading, spacing: 4) { Text(item.kind.rawValue.capitalized + (item.symbol.isEmpty ? "" : " · " + item.symbol)).font(.system(size: 12, weight: .medium)); Text(item.date + " · " + (state.accounts.first { $0.id == item.accountID }?.name ?? "")).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); if item.quantity > 0 { Text(Money.exactString(item.quantity) + " units").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) }; Text(tallyMoney(item.amount,currency:state.accounts.first{$0.id==item.accountID}?.currency ?? state.currency,decimals:2)).font(.system(size:12,weight:.medium)).monospacedDigit() }
+                                    HStack { Image(systemName: "arrow.left.arrow.right").frame(width: 25).foregroundStyle(TallyBookTheme.secondary); VStack(alignment: .leading, spacing: 4) { Text(item.kind.rawValue.capitalized + (item.symbol.isEmpty ? "" : " · " + item.symbol)).font(.system(size: 12, weight: .medium)); Text(BookDate.label(item.date) + " · " + (state.accounts.first { $0.id == item.accountID }?.name ?? "")).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); if item.quantity > 0 { Text(Money.exactString(item.quantity) + " units").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) }; Text(tallyMoney(item.amount,currency:state.accounts.first{$0.id==item.accountID}?.currency ?? state.currency,decimals:2)).font(.system(size:12,weight:.medium)).monospacedDigit() }
                                 }
                             }
                         }
@@ -160,7 +160,7 @@ struct HoldingEditor: View {
     @State private var quantity = ""
     @State private var price = ""
     @State private var basis = ""
-    @State private var date = Date()
+    @State private var date = FinanceDate.today
     @State private var environmentID = ""
     @State private var copiedRequest = false
     private var currency: String { model.state?.accounts.first { $0.id == accountID }?.currency ?? "USD" }
@@ -186,7 +186,7 @@ struct HoldingEditor: View {
                 if accountID.isEmpty { Text("In Accounts, add an investment account valued as Investment cash + holdings. Enter opening cash separately from positions.").font(.system(size:11)).foregroundStyle(TallyBookTheme.secondary) }
                 if isProperty {
                     Field(title: "Property") { TextField("Street address or name", text: $name) }
-                    HStack(spacing: 15) { Field(title: "Estimated value") { TextField("0.00", text: $price) }; Field(title: "Value as of") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() } }
+                    HStack(spacing: 15) { Field(title: "Estimated value") { TextField("0.00", text: $price) }; Field(title: "Value as of") { TallyDateField(title: "Value as of", value: $date, use: .recorded) } }
                     Field(title: "Purchase price · optional") { TextField("What you paid", text: $basis) }
                     if let value = tallyDecimal(price) { HStack { Text("Recorded value").font(.system(size: 13)); Spacer(); AmountText(amount: value, size: 25, currency: currency) }.padding(18).background(TallyBookTheme.mint.opacity(0.5), in: RoundedRectangle(cornerRadius: 12)) }
                     Text("A home is one dated value, so there is no ticker, share count, or share price. Enter the estimate you trust — a Zestimate, an appraisal, or your own figure — and the date it applies to. Every earlier value stays in history.")
@@ -205,12 +205,12 @@ struct HoldingEditor: View {
                     HStack(spacing: 15) { Field(title: "Symbol") { TextField("VTI", text: $symbol).disabled(holding != nil) }; Field(title: "Asset class") { assetClassPicker } }
                     Field(title: "Name") { TextField("Total stock market", text: $name) }
                     HStack(spacing: 15) { Field(title: "Quantity") { TextField("0", text: $quantity) }; Field(title: "Price per unit") { TextField("0.00", text: $price) } }
-                    HStack(spacing: 15) { Field(title: "Total cost basis · optional") { TextField("Unknown", text: $basis) }; Field(title: "Valuation date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() } }
+                    HStack(spacing: 15) { Field(title: "Total cost basis · optional") { TextField("Unknown", text: $basis) }; Field(title: "Valuation date") { TallyDateField(title: "Valuation date", value: $date, use: .recorded) } }
                     if let q = tallyDecimal(quantity), let p = tallyDecimal(price) { HStack { Text("Market value").font(.system(size: 13)); Spacer(); AmountText(amount: q * p, size: 25, currency: currency) }.padding(18).background(TallyBookTheme.mint.opacity(0.5), in: RoundedRectangle(cornerRadius: 12)) }
                     Text("A new dated snapshot replaces the prior position anchor for this symbol. Investment cash stays separate.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
                 }
             }
-        }.onAppear { environmentID=model.activeEnvironment?.id ?? ""; accountID=holding?.accountID ?? model.state?.accounts.first { $0.kind.isInvestment && $0.valuationMode == .holdings && !$0.isArchived }?.id ?? ""; if let h = holding { symbol=h.symbol; name=h.name; assetClass=h.assetClass; quantity=Money.exactString(h.quantity); price=Money.exactString(h.price); basis=h.costBasis.map(Money.exactString) ?? ""; date=tallyDate(h.priceDate) } }
+        }.onAppear { environmentID=model.activeEnvironment?.id ?? ""; accountID=holding?.accountID ?? model.state?.accounts.first { $0.kind.isInvestment && $0.valuationMode == .holdings && !$0.isArchived }?.id ?? ""; if let h = holding { symbol=h.symbol; name=h.name; assetClass=h.assetClass; quantity=Money.exactString(h.quantity); price=Money.exactString(h.price); basis=h.costBasis.map(Money.exactString) ?? ""; date=h.priceDate } }
     }
     private var assetClassPicker: some View {
         Picker("Class", selection: $assetClass) { ForEach(classes, id: \.self) { Text($0) } }.labelsHidden().onChange(of: assetClass) { _, new in
@@ -245,13 +245,13 @@ struct HoldingEditor: View {
         let q = isProperty ? Decimal(1) : (tallyDecimal(quantity) ?? 0)
         let p = typed
         let ticker = isProperty ? (holding?.symbol ?? propertySymbol) : symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        model.mutate(label: isProperty ? "Recorded \(name) at \(tallyMoney(p, currency: currency, decimals: 2)) on \(tallyISODate(date))" : "Updated holding \(ticker)") { state in
+        model.mutate(label: isProperty ? "Recorded \(name) at \(tallyMoney(p, currency: currency, decimals: 2)) on \(date)" : "Updated holding \(ticker)") { state in
             try PositionIdentity.validate(original: holding, account: accountID, symbol: ticker, property: isProperty, state: state)
             if let original = holding {
                 guard let current = FinanceEngine.currentHoldings(state).first(where: { $0.accountID == original.accountID && $0.symbol == original.symbol }), current == original else { throw FinanceError.invalid("This holding changed while you were editing. Reopen it to review the latest version.") }
             }
             guard state.accounts.contains(where:{$0.id==accountID && $0.kind.isInvestment && $0.valuationMode == .holdings}) else{throw FinanceError.invalid("Configure this account as Investment cash + holdings with opening cash only before adding positions.")}
-            var h = Holding(accountID: accountID, symbol: ticker, name: name, assetClass: assetClass, quantity: q, price: p, priceDate: tallyISODate(date), costBasis: tallyDecimal(basis))
+            var h = Holding(accountID: accountID, symbol: ticker, name: name, assetClass: assetClass, quantity: q, price: p, priceDate: date, costBasis: tallyDecimal(basis))
             h.revision = (state.holdings.filter { $0.accountID == accountID && $0.symbol == h.symbol && $0.snapshotDate == h.snapshotDate }.map(\.revision).max() ?? 0) + 1
             state.holdings.append(h)
             if let i = state.accounts.firstIndex(where: { $0.id == accountID }) { state.accounts[i].valuationMode = .holdings }

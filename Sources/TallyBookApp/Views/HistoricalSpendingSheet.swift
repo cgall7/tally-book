@@ -31,12 +31,9 @@ struct HistoricalSpendingSheet: View {
                         }
                     }
                     Field(title: "Exact merchant name") { TextField("Merchant as shown in the ledger", text: $merchant) }
-                    HStack {
-                        Field(title: "First month") { TextField("YYYY-MM", text: $startMonth).accessibilityLabel("First month") }
-                        Field(title: "Last month") { TextField("YYYY-MM", text: $endMonth).accessibilityLabel("Last month") }
-                    }
+                    HistoryMonthFields(start: $startMonth, end: $endMonth)
                     if !validMonths {
-                        Text("Enter months in YYYY-MM order.").font(.caption).foregroundStyle(TallyBookTheme.coral)
+                        Text("Choose an end month on or after the first month.").font(.caption).foregroundStyle(TallyBookTheme.coral)
                     }
                     Divider()
                     Toggle("Use approved aliases", isOn: $useAliases)
@@ -52,7 +49,7 @@ struct HistoricalSpendingSheet: View {
                                 HStack {
                                     VStack(alignment: .leading) {
                                         Text("\(approval.alias) → \(approval.merchant)")
-                                        Text("\(approval.startMonth) through \(approval.endMonth)")
+                                        Text("\(tallyMonthLabel(approval.startMonth)) through \(tallyMonthLabel(approval.endMonth))")
                                             .font(.caption).foregroundStyle(TallyBookTheme.secondary)
                                     }
                                     Spacer()
@@ -81,12 +78,12 @@ struct HistoricalSpendingSheet: View {
             Button("Cancel", role: .cancel) {}
             Button("Approve alias", action: approve)
         } message: {
-            Text("Include transactions recorded as “\(exactAlias)” when calculating spending at “\(exactMerchant)” in \(account?.name ?? "this account") from \(startMonth) through \(endMonth).")
+            Text("Include transactions recorded as “\(exactAlias)” when calculating spending at “\(exactMerchant)” in \(account?.name ?? "this account") from \(tallyMonthLabel(startMonth)) through \(tallyMonthLabel(endMonth)).")
         }
         .confirmationDialog("Revoke merchant alias?", isPresented: $confirmingRevoke, presenting: selectedApproval) { approval in
             Button("Revoke alias", role: .destructive) { revoke(approval) }
         } message: { approval in
-            Text("Remove the approval for \(approval.alias) → \(approval.merchant) in \(account?.name ?? "this account") from \(approval.startMonth) through \(approval.endMonth)? Other approvals still apply.")
+            Text("Remove the approval for \(approval.alias) → \(approval.merchant) in \(account?.name ?? "this account") from \(tallyMonthLabel(approval.startMonth)) through \(tallyMonthLabel(approval.endMonth))? Other approvals still apply.")
         }
         .onChange(of: accountID) { _, _ in approvedAlias = "" }
         .onChange(of: merchant) { _, _ in approvedAlias = "" }

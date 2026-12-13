@@ -18,7 +18,7 @@ struct ReconciliationHistory: View {
                         ScrollView {
                             VStack(alignment: .leading) {
                                 ForEach(coverage.unverifiedPeriods, id: \.start) { period in
-                                    Text("\(period.start) through \(period.end)")
+                                    Text(BookDate.rangeLabel(period.start, period.end))
                                 }
                             }
                         }.frame(maxHeight: 100)
@@ -34,7 +34,7 @@ struct ReconciliationHistory: View {
             else{ScrollView{LazyVStack(spacing:14){ForEach(records){record in
                 VStack(alignment:.leading,spacing:14){
                     HStack{Text(tallyShortDate(record.date)).font(.system(size:13,weight:.semibold));Spacer();Pill(text:record.isStale ? "Records changed" : record.difference == 0 ? "Matched":"Difference",color:record.isStale || record.difference != 0 ? TallyBookTheme.coral:TallyBookTheme.forest)}
-                    if let start = record.statementStartDate { Text("Statement period starts \(start)").font(.system(size: 12)) }
+                    if let start = record.statementStartDate { Text("Statement period starts \(BookDate.label(start))").font(.system(size: 12)) }
                     balanceRow("Statement balance",amount:record.statementBalance)
                     balanceRow("Ledger when compared",amount:record.ledgerBalance)
                     balanceRow("Recorded difference",amount:record.difference)

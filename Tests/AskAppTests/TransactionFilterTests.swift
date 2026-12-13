@@ -17,7 +17,7 @@ final class TransactionFilterTests: XCTestCase {
         ledger.transactions.append(.init(accountID: "card", date: "2026-12-11", merchant: "Later", amount: 100))
         XCTAssertTrue(filter.isFiltering)
         XCTAssertTrue(filter.additionalCriteria.contains("Posted"))
-        XCTAssertTrue(filter.additionalCriteria.contains("2026-12-10"))
+        XCTAssertTrue(filter.additionalCriteria.contains(BookDate.rangeLabel("2026-12-01", "2026-12-10")))
         XCTAssertNil(filter.filterIssue)
         XCTAssertEqual(filter.rows(in: ledger), [first, second])
         filter.endDate = "2026-11-30"
@@ -41,6 +41,7 @@ final class TransactionFilterTests: XCTestCase {
         XCTAssertNotNil(filter.filterIssue)
         XCTAssertEqual(SavedTransactionFilter(name: "", query: "$1,234.56").rows(in: state), [first])
         XCTAssertEqual(SavedTransactionFilter(name: "", query: "2026-12-10").rows(in: state), [second])
+        XCTAssertEqual(SavedTransactionFilter(name: "", query: BookDate.label(second.date)).rows(in: state), [second])
     }
 
     func testTransferSignAndSortFollowSelectedAccount() {

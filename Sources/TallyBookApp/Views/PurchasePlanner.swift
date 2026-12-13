@@ -26,16 +26,22 @@ struct PurchasePlanner: View {
 
     private var estimate: Affordability { outlook.estimate }
 
-    // Use local calendar days in both directions. A UTC midnight displayed by
-    // AppKit would put a US purchase on the previous day.
-    private var calendar: Calendar { Calendar(identifier: .gregorian) }
-    private var start: Date { tallyDate(estimate.day) }
-    private func day(_ number: Int) -> Date {
-        calendar.date(byAdding: .day, value: number, to: start) ?? start
+    /// Only movements in this projection get a calendar marker. Pending entries
+    /// and unconfirmed suggestions stay out of the date comparison.
+    private var purchaseDays: [String: CalendarMark] {
+        let days = Dictionary(grouping: outlook.movements.filter { $0.amount != 0 }, by: \.day)
+        return days.mapValues { items in
+            let lines = items.prefix(2).map { item in
+                item.name + " " + (item.amount > 0 ? "+" : "") + outlook.money(item.amount)
+            }
+            let other = items.count > 2 ? " · \(items.count - 2) more" : ""
+            return CalendarMark(moneyIn: items.contains { $0.amount > 0 }, moneyOut: items.contains { $0.amount < 0 },
+                                detail: lines.joined(separator: " · ") + other)
+        }
     }
-    private func dayOffset(_ date: Date) -> Int {
-        calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: date)).day ?? 0
-    }
+
+    private func day(_ number: Int) -> String { BookDate.adding(number, to: estimate.day) }
+    private func dayOffset(_ date: String) -> Int { BookDate.distance(estimate.day, to: date) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -92,18 +98,17 @@ struct PurchasePlanner: View {
                         .frame(height: 2).accessibilityHidden(true)
                 }
                 Field(title: "Purchase date") {
-                    DatePicker("Purchase date", selection: Binding(
+                    TallyDateField(title: "Purchase date", value: Binding(
                         get: { day(offset) }, set: { offset = dayOffset($0) }
-                    ), in: start...day(Affordability.days), displayedComponents: .date)
-                    .labelsHidden().controlSize(.large)
-                }.frame(width: 160, alignment: .leading)
+                    ), use: .purchase, bounds: estimate.day...day(Affordability.days), marks: { purchaseDays })
+                }.frame(width: 176, alignment: .leading)
             }
             HStack(spacing: 12) {
                 if offset != 0 { Button("Use today") { offset = 0 } }
                 if let income = outlook.movements.first(where: { $0.isIncome && $0.amount > 0 }) {
-                    let after = dayOffset(tallyDate(income.day)) + 1
+                    let after = dayOffset(income.day) + 1
                     if after <= Affordability.days && offset != after {
-                        Button("Try \(day(after).formatted(.dateTime.month(.abbreviated).day())), after \(income.name)") {
+                        Button("Try \(BookDate.label(day(after), year: false)), after \(income.name)") {
                             offset = after
                         }.lineLimit(2)
                     }
@@ -144,7 +149,7 @@ struct PurchasePlanner: View {
                         Text(outlook.margin(after)).font(.headline)
                             .foregroundStyle(after.lowestCash < after.floor ? TallyBookTheme.coral : TallyBookTheme.ink)
                     }
-                    if cost > 0 && after.lowestDate < tallyISODate(day(offset)) {
+                    if cost > 0 && after.lowestDate < day(offset) {
                         Text("The lowest balance comes before this purchase.").font(.callout)
                     }
                     Text("Combined cash ends at \(outlook.money(after.endingCash)). Payments count before same-day income.")
@@ -201,7 +206,7 @@ struct PurchasePlanner: View {
                 let currency = estimate.cash.first { $0.account.id == row.accountID }?.account.currency ?? outlook.currency
                 Button { evidence = .transaction(row) } label: {
                     HStack {
-                        Text(row.date)
+                        Text(BookDate.label(row.date))
                         Text(row.merchant)
                         Spacer()
                         AmountText(amount: row.signedAmount, currency: currency)
@@ -269,7 +274,7 @@ struct PurchasePlanner: View {
                                     Text("Check statement coverage").foregroundStyle(TallyBookTheme.ochre)
                                 }
                                 if let match = cash.comparison {
-                                    Text(match.isStale || match.difference != 0 ? "Comparison needs review · \(match.date)" : "Matched · \(match.date)")
+                                    Text(match.isStale || match.difference != 0 ? "Comparison needs review · \(BookDate.label(match.date))" : "Matched · \(BookDate.label(match.date))")
                                 }
                             }
                             Spacer()

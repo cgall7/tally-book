@@ -198,17 +198,10 @@ func tallyDecimal(_ value: String) -> Decimal? {
 }
 
 func tallyNumber(_ amount: Decimal) -> Double { NSDecimalNumber(decimal: amount).doubleValue }
-func tallyShortDate(_ value: String) -> String {
-    let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
-    guard let date = f.date(from: value) else { return value }; f.dateFormat = "MMM d"; return f.string(from: date)
-}
-func tallyMonthLabel(_ value: String) -> String {
-    let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM"
-    guard let date = f.date(from: String(value.prefix(7))) else { return value }; f.dateFormat = "MMMM yyyy"; return f.string(from: date)
-}
-func tallyToday() -> String { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f.string(from: Date()) }
+func tallyShortDate(_ value: String) -> String { BookDate.label(value, year: value.prefix(4) != FinanceDate.today.prefix(4)) }
+func tallyMonthLabel(_ value: String) -> String { BookDate.monthLabel(value) }
+func tallyToday() -> String { FinanceDate.today }
 func tallyDate(_ value: String) -> Date { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f.date(from: value) ?? Date() }
-func tallyISODate(_ value: Date) -> String { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f.string(from: value) }
 
 struct SheetHeading: View {
     let title: String
