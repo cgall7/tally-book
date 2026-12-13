@@ -252,37 +252,15 @@ public final class VaultStore {
         if let receiptKey,let r=document.receipts[receiptKey] { guard r.fingerprint==fingerprint else{throw VaultError.message("IDEMPOTENCY_CONFLICT")};return r.result }
         var next=document;let before=next.state;try body(&next.state)
         try Self.validateAccountingTransitions(before:before,after:next.state)
+        try Self.validateConnectionChanges(before: before, after: next.state)
         for item in (attachment.map{[$0]} ?? []) + additionalAttachments {
             guard !next.attachments.contains(where: { $0.id == item.id }) else { throw VaultError.message("An attachment with this identity already exists.") }
             next.attachments.append(item)
         }
         if let mappingKey, let mapping { next.importMappings[mappingKey] = mapping }
         var patches=try Self.diff(before,next.state)
-        let financialChange=patches.contains{["transactions","accounts","holdings","investmentActivities","valuations"].contains($0.collection)}
-        if financialChange {
-            let changedAccounts=Set(patches.filter{$0.collection=="accounts"}.compactMap{$0.recordID})
-            let changedTx=Set(patches.filter{$0.collection=="transactions"}.compactMap{$0.recordID})
-            let changedTransactions = (before.transactions + next.state.transactions).filter { changedTx.contains($0.id) }
-            var earliestChangedDate: [String: String] = [:]
-            for transaction in changedTransactions {
-                for accountID in [transaction.accountID, transaction.destinationAccountID].compactMap({ $0 }) {
-                    earliestChangedDate[accountID] = min(earliestChangedDate[accountID] ?? transaction.date, transaction.date)
-                }
-            }
-            var txAccounts = Set<String>()
-            let holdingIDs=Set(patches.filter{$0.collection=="holdings"}.compactMap(\.recordID))
-            txAccounts.formUnion((before.holdings+next.state.holdings).filter{holdingIDs.contains($0.id)}.map(\.accountID))
-            let activityIDs=Set(patches.filter{$0.collection=="investmentActivities"}.compactMap(\.recordID))
-            txAccounts.formUnion((before.investmentActivities+next.state.investmentActivities).filter{activityIDs.contains($0.id)}.map(\.accountID))
-            let valuationIDs=Set(patches.filter{$0.collection=="valuations"}.compactMap(\.recordID))
-            txAccounts.formUnion((before.valuations+next.state.valuations).filter{valuationIDs.contains($0.id)}.map(\.accountID))
-            for index in next.state.reconciliations.indices {
-                let record = next.state.reconciliations[index]
-                let changedByClosing = earliestChangedDate[record.accountID].map { $0 <= record.date } ?? false
-                if changedAccounts.contains(record.accountID) || txAccounts.contains(record.accountID) || changedByClosing {
-                    next.state.reconciliations[index].isStale = true
-                }
-            }
+        for index in Self.affectedReconciliations(before: before, after: next.state, patches: patches) {
+            next.state.reconciliations[index].isStale = true
         }
         next.state=try Self.bumpRevisions(before:before,after:next.state)
         try FinanceEngine.validate(next.state)
@@ -315,6 +293,7 @@ public final class VaultStore {
 
     public static func previewUndo(changeID:String,document:VaultDocument)throws->FinanceState {
         guard let entry=document.history.first(where:{$0.id==changeID}),!entry.undone else{throw VaultError.message("This change cannot be undone.")}
+        guard !entry.patches.isEmpty else { throw VaultError.message("This change has no recorded edits to undo.") }
         var restored=document.state
         let groups=Dictionary(grouping:entry.patches,by: \.collection)
         for (collection,patches) in groups {
@@ -334,6 +313,7 @@ public final class VaultStore {
             case "valuations":try apply(patches,to:&restored.valuations)
             case "payees":try apply(patches,to:&restored.payees)
             case "importProfiles":try apply(patches,to:&restored.importProfiles)
+            case "connections":try apply(patches,to:&restored.connections)
             case "schemaVersion":try applyScalar(patches,to:&restored.schemaVersion)
             case "currency":try applyScalar(patches,to:&restored.currency)
             case "householdName":try applyScalar(patches,to:&restored.householdName)
@@ -341,8 +321,67 @@ public final class VaultStore {
             }
         }
         try FinanceEngine.validate(restored)
+        try validateConnectionChanges(before: document.state, after: restored)
+        // A later statement is independent evidence. Never leave it apparently verified
+        // against a balance that undo would change, including a restored stale flag.
+        var indices = Set(affectedReconciliations(before: document.state, after: restored, patches: entry.patches))
+        if let comparisons = groups["reconciliations"] {
+            let ids = Set(comparisons.compactMap(\.recordID))
+            indices.formUnion(restored.reconciliations.indices.filter { ids.contains(restored.reconciliations[$0].id) })
+        }
+        for index in indices.sorted() {
+            let record = restored.reconciliations[index]
+            guard !record.isStale, record.difference == 0,
+                  let account = restored.accounts.first(where: { $0.id == record.accountID }) else { continue }
+            guard FinanceEngine.balance(account, in: restored, asOf: record.date) == record.ledgerBalance else {
+                throw VaultError.message("UNDO_CONFLICT: This would change the reconciled balance for \(account.name) on \(record.date). Review that statement first.")
+            }
+        }
         return restored
     }
+    /// Use both versions of a posting so moves between dates or accounts and both
+    /// legs of transfers affect the right statements in either direction.
+    private static func affectedReconciliations(before: FinanceState, after: FinanceState, patches: [RecordPatch]) -> [Int] {
+        guard !after.reconciliations.isEmpty else { return [] }
+        func ids(_ collection: String) -> Set<String> {
+            Set(patches.compactMap { $0.collection == collection ? $0.recordID : nil })
+        }
+        var accounts = ids("accounts")
+        let holdings = ids("holdings"), activities = ids("investmentActivities"), valuations = ids("valuations")
+        let transactions = ids("transactions")
+        var earliest: [String: String] = [:]
+        for state in [before, after] {
+            for item in state.holdings where holdings.contains(item.id) { accounts.insert(item.accountID) }
+            for item in state.investmentActivities where activities.contains(item.id) { accounts.insert(item.accountID) }
+            for item in state.valuations where valuations.contains(item.id) { accounts.insert(item.accountID) }
+            guard !transactions.isEmpty else { continue }
+            for item in state.transactions where transactions.contains(item.id) {
+                for accountID in [item.accountID, item.destinationAccountID].compactMap({ $0 }) {
+                    earliest[accountID] = min(earliest[accountID] ?? item.date, item.date)
+                }
+            }
+        }
+        return after.reconciliations.indices.filter { index in
+            let record = after.reconciliations[index]
+            return accounts.contains(record.accountID) || (earliest[record.accountID].map { $0 <= record.date } ?? false)
+        }
+    }
+
+    /// Older vaults may already contain a dangling connection. Allow unrelated
+    /// edits while rejecting new broken links, including undo of a linked account.
+    private static func validateConnectionChanges(before: FinanceState, after: FinanceState) throws {
+        guard !after.connections.isEmpty, before.connections != after.connections || before.accounts != after.accounts else { return }
+        let accounts = Set(after.accounts.map(\.id))
+        var ids = Set<String>()
+        for connection in after.connections {
+            guard ids.insert(connection.id).inserted else { throw VaultError.message("Duplicate statement connection.") }
+            if !accounts.contains(connection.accountID),
+               before.accounts.contains(where: { $0.id == connection.accountID }) || !before.connections.contains(connection) {
+                throw VaultError.message("A statement connection needs an existing account. Update or remove the connection first.")
+            }
+        }
+    }
+
     private static func validateAccountingTransitions(before:FinanceState,after:FinanceState)throws {
         if before.currency != after.currency && (!before.accounts.isEmpty || !before.transactions.isEmpty || !before.budgets.isEmpty || !before.goals.isEmpty) {
             throw VaultError.message("Changing the base currency would reinterpret existing amounts. Create a new environment for a different base currency.")
@@ -391,6 +430,7 @@ public final class VaultStore {
     private static func bumpRevisions(before:FinanceState,after:FinanceState)throws->FinanceState{
         var next=after
         bump(before.accounts,&next.accounts,revision: \.revision)
+        bump(before.connections,&next.connections,revision: \.revision)
         bump(before.transactions,&next.transactions,revision: \.revision)
         bump(before.budgets,&next.budgets,revision: \.revision)
         bump(before.holdings,&next.holdings,revision: \.revision)
@@ -428,6 +468,7 @@ public final class VaultStore {
         result += try changes(before.valuations,after.valuations,collection:"valuations")
         result += try changes(before.payees,after.payees,collection:"payees")
         result += try changes(before.importProfiles,after.importProfiles,collection:"importProfiles")
+        result += try changes(before.connections,after.connections,collection:"connections")
         result += try scalarChange(before.schemaVersion,after.schemaVersion,collection:"schemaVersion")
         result += try scalarChange(before.currency,after.currency,collection:"currency")
         result += try scalarChange(before.householdName,after.householdName,collection:"householdName")
