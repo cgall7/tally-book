@@ -4,11 +4,6 @@ import FinanceCore
 struct WeeklyReviewView: View {
     @EnvironmentObject private var model: AppModel
     @State private var evidence: Evidence?
-    @State private var purchase = ""
-    @State private var purchaseDay = 0
-    @State private var obligations = "0"
-    @State private var buffer = "0"
-
     private enum Evidence: Identifiable {
         case transaction(FinanceCore.Transaction), account(Account), recurring(RecurringItem), patterns
         case statement(InboxException)
@@ -34,11 +29,10 @@ struct WeeklyReviewView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     ViewThatFits(in: .horizontal) {
-                        HStack { reviewTitle; Spacer(); importButton }
-                        VStack(alignment: .leading, spacing: 12) { reviewTitle; importButton }
+                        HStack { reviewTitle; Spacer(); CashOutlookView(compact: true) }
+                        VStack(alignment: .leading, spacing: 12) { reviewTitle; CashOutlookView(compact: true) }
                     }
                     inbox(state)
-                    scenario(state)
                 }.frame(maxWidth: 680).padding(24)
             }.frame(maxWidth: .infinity)
             .sheet(item: $evidence) { item in
@@ -56,14 +50,9 @@ struct WeeklyReviewView: View {
     private var reviewTitle: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(weekRange).font(.subheadline.weight(.medium)).foregroundStyle(TallyBookTheme.forest)
-            Text("Weekly review").font(.system(size: 34, weight: .medium, design: .serif))
+            Text("Weekly review").font(.system(size: 30, weight: .medium, design: .serif))
                 .accessibilityAddTraits(.isHeader)
         }
-    }
-
-    private var importButton: some View {
-        Button { model.showingImport = true } label: { Label("Import statement", systemImage: "tray.and.arrow.down") }
-            .buttonStyle(TallyBookButtonStyle())
     }
 
     private func dateRange(_ first: String, _ last: String) -> String {
@@ -219,110 +208,9 @@ struct WeeklyReviewView: View {
     }
 
     @ViewBuilder private var secondaryActions: some View {
+        Button("Import statement") { model.showingImport = true }.disabled(!model.hasActiveAccounts)
         Button("Find recurring patterns") { evidence = .patterns }
         if model.inboxPath != nil { Button("Check statement folder") { model.checkInbox() } }
-    }
-
-    private func scenario(_ state: FinanceState) -> some View {
-        let estimate = Affordability(state: state)
-        let incompleteCash = estimate.cash.contains { cash in
-            let coverage = FinanceEngine.accountCoverage(cash.account, in: state, from: estimate.day, through: estimate.day)
-            return !coverage.unverifiedPeriods.isEmpty || coverage.balanceEvidenceDate != estimate.day
-        }
-        let projection = amount(purchase).flatMap { cost in
-            amount(obligations).flatMap { extra in
-                amount(buffer).flatMap { estimate.project(purchase: cost, purchaseDay: purchaseDay, additionalObligations: extra, buffer: $0) }
-            }
-        }
-        return TallyBookCard {
-            VStack(alignment: .leading, spacing: 14) {
-                SectionHeading(title: "Can I afford this?", subtitle: "Compare a purchase against 30 days of known cash flows.")
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .bottom, spacing: 24) { purchaseFields(state) }
-                    VStack(alignment: .leading, spacing: 10) { purchaseFields(state) }
-                }
-                DisclosureGroup {
-                    Field(title: "Extra obligations today (\(state.currency))") { TextField("0", text: $obligations) }
-                    Field(title: "Additional cash buffer (\(state.currency))") { TextField("0", text: $buffer) }
-                    Label("Enter planned debt payments and pending outflows under Extra obligations. Extra obligations apply today. Same-day outflows are applied before inflows.", systemImage: "exclamationmark.circle")
-                    .font(.callout).foregroundStyle(TallyBookTheme.secondary)
-                } label: {
-                    VStack(alignment: .leading) {
-                        Text("Adjust assumptions")
-                        if amount(obligations) != 0 || amount(buffer) != 0 {
-                            Text("Extra obligations today \(money(amount(obligations), state)) · Buffer \(money(amount(buffer), state))")
-                                .font(.caption).foregroundStyle(TallyBookTheme.secondary)
-                        }
-                    }
-                }
-                if incompleteCash {
-                    Label("Cash coverage through today is unverified. Treat the calculation as provisional.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(TallyBookTheme.ochre)
-                }
-                if let projection {
-                    Text("Projected low · \(money(projection.lowestCash, state)) on \(projection.lowestDate)")
-                        .font(.title3.weight(.semibold)).monospacedDigit()
-                    Text("Cash floor \(money(projection.floor, state)) · Ending cash \(money(projection.endingCash, state))")
-                    if projection.lowestCash < projection.floor {
-                        Text("\(money(projection.floor - projection.lowestCash, state)) below the cash floor")
-                            .foregroundStyle(TallyBookTheme.coral)
-                    } else if projection.lowestCash == projection.floor {
-                        Text("At the cash floor")
-                    } else {
-                        Text("\(money(projection.lowestCash - projection.floor, state)) above the cash floor")
-                    }
-                    Label(projection.scopeNotice, systemImage: "exclamationmark.circle")
-                        .font(.callout).foregroundStyle(TallyBookTheme.secondary)
-                } else if estimate.cashTotal == nil || estimate.billsTotal == nil || estimate.incomeTotal == nil || estimate.reserved == nil {
-                    Text(estimate.cash.isEmpty ? "Add a ledger-based cash, checking, or savings account to estimate." : "Add missing exchange rates to estimate.")
-                } else if !purchase.isEmpty || amount(obligations) == nil || amount(buffer) == nil {
-                    Text("Enter nonnegative amounts with up to two decimal places.")
-                }
-                Divider()
-                DisclosureGroup("Calculation details") {
-                DisclosureGroup("Posted cash · \(money(estimate.cashTotal, state))") {
-                    ForEach(estimate.cash, id: \.account.id) { cash in
-                        Button { evidence = .account(cash.account) } label: {
-                            VStack(alignment: .leading) {
-                                Text("\(cash.account.name) · \(money(cash.amount, state))")
-                                Text(comparisonDetail(cash.comparison))
-                                    .font(.caption).foregroundStyle(TallyBookTheme.secondary)
-                            }
-                        }.buttonStyle(TallyBookButtonStyle())
-                    }
-                }.disabled(estimate.cash.isEmpty)
-                DisclosureGroup("Upcoming bills \(money(estimate.billsTotal, state)) · Income \(money(estimate.incomeTotal, state))") {
-                    ForEach(estimate.flows, id: \.item.id) { bill in
-                        Button("\(bill.item.name) · \(bill.item.date) · \(money(bill.amount, state))") { evidence = .recurring(bill.plan) }
-                            .buttonStyle(TallyBookButtonStyle())
-                    }
-                }.disabled(estimate.flows.isEmpty)
-                Button("See goal reserves · \(money(estimate.reserved, state))") { model.selectedPage = "Goals" }
-                    .buttonStyle(TallyBookButtonStyle())
-                if !estimate.pending.isEmpty {
-                    DisclosureGroup("Pending cash transactions · \(estimate.pending.count)") {
-                        transactionRows(estimate.pending, state: state)
-                    }
-                }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func purchaseFields(_ state: FinanceState) -> some View {
-        Field(title: "Purchase amount (\(state.currency))") { TextField("Enter an amount", text: $purchase) }
-            .frame(minWidth: 125)
-        if let today = FinanceDate.date(FinanceDate.today),
-           let end = FinanceDate.calendar.date(byAdding: .day, value: Affordability.days, to: today) {
-            let selection = Binding<Date>(
-                get: { FinanceDate.calendar.date(byAdding: .day, value: purchaseDay, to: today) ?? today },
-                set: { purchaseDay = FinanceDate.calendar.dateComponents([.day], from: today, to: $0).day ?? 0 }
-            )
-            Field(title: "Purchase date") {
-                DatePicker("Purchase date", selection: selection, in: today...end, displayedComponents: .date)
-                    .labelsHidden().environment(\.timeZone, FinanceDate.calendar.timeZone)
-            }
-        }
     }
 
     private func dismissCharge(_ charge: RecurringCharge, environmentID: String?) {
@@ -367,16 +255,6 @@ struct WeeklyReviewView: View {
         }.padding(.top, 8)
     }
 
-    private func amount(_ text: String) -> Decimal? {
-        guard let value = tallyDecimal(text), value >= 0, value <= 1_000_000_000_000,
-              value == value.rounded() else { return nil }
-        return value
-    }
-
-    private func money(_ value: Decimal?, _ state: FinanceState) -> String {
-        value.map { tallyMoney($0, currency: state.currency, decimals: 2) } ?? "Unavailable"
-    }
-
     private func statementDetail(_ status: ConnectionStatus) -> String {
         switch status.state {
         case .waiting: status.lastFileName ?? "Statement needs review"
@@ -384,11 +262,5 @@ struct WeeklyReviewView: View {
         case .noStatement: "No statement imported"
         case .current: "Statement received"
         }
-    }
-
-    private func comparisonDetail(_ comparison: Reconciliation?) -> String {
-        guard let comparison else { return "No statement comparison" }
-        if comparison.isStale || comparison.difference != 0 { return "Comparison needs review · \(comparison.date)" }
-        return "Last matched statement · \(comparison.date)"
     }
 }

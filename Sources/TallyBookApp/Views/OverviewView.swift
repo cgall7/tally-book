@@ -7,6 +7,7 @@ struct OverviewView: View {
     @State private var period = "1Y"
     @State private var selectedDate: Date?
     @State private var breakdown = false
+    @State private var editing: Transaction?
     @State private var updatingBalances = false
     @State private var cachedOverview: FinancialOverview?
     @State private var cachedHistory: [HistoryPoint] = []
@@ -17,12 +18,12 @@ struct OverviewView: View {
         Group {
         if let state = model.state, let overview = cachedOverview {
             ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: 20) {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 8) {
                             Eyebrow(text: tallyMonthLabel(month))
-                            Text("Financial overview").font(.system(size: 30, weight: .semibold, design: .serif)).tracking(-0.9)
-                            Text("Balances as of \(tallyToday())").font(.system(size: 13)).foregroundStyle(TallyBookTheme.secondary)
+                            Text("Financial overview").font(.system(size: 30, weight: .medium, design: .serif)).tracking(-0.9)
+                                .accessibilityAddTraits(.isHeader)
                         }
                         Spacer()
                         if calculatedRevision != analyticsKey { ProgressView().controlSize(.small) } else { Button("Weekly review →") { model.selectedPage = "Weekly Review" }.buttonStyle(.link) }
@@ -31,7 +32,21 @@ struct OverviewView: View {
                         Label("Import a statement or add a transaction above to start tracking spending.", systemImage: "tray.and.arrow.down")
                     }
                     if model.activeEnvironment?.isDemo != true { BackupStatusView(showCurrentStatus: false) }
-                    netWorthCard(state, overview: overview)
+                    CashOutlookView()
+                    if let issue = overview.warnings.first(where: { $0.hasPrefix("Missing ") }) {
+                        TallyBookCard {
+                            VStack(alignment: .leading, spacing: 10) {
+                                SectionHeading(title: "Net worth unavailable")
+                                Text(issue).foregroundStyle(TallyBookTheme.coral)
+                                HStack(spacing: 16) {
+                                    Button("Currency & valuation") { model.openSettings(.currency) }
+                                    Button("View accounts") { model.selectedPage = "Accounts" }
+                                }.buttonStyle(.link)
+                            }
+                        }
+                    } else if state.accounts.contains(where: \.includedInNetWorth) {
+                        netWorthCard(state, overview: overview)
+                    }
                     HStack(alignment: .top, spacing: 22) {
                         OverviewSpendingCard(state: state, overview: overview).frame(maxWidth: .infinity)
                         goalsCard(state).frame(width: 295)
@@ -40,14 +55,16 @@ struct OverviewView: View {
                         recentTransactions(state).frame(maxWidth: .infinity)
                         accountSummary(state).frame(width: 295)
                     }
-                    if !overview.warnings.isEmpty {
+                    let notes = overview.warnings.filter { !$0.hasPrefix("Missing ") && !(state.transactions.isEmpty && $0.hasPrefix("Import statements")) }
+                    if !notes.isEmpty {
                         HStack(alignment: .top, spacing: 9) {
                             Image(systemName: "info.circle")
-                            Text(overview.warnings.joined(separator: " · ")).lineSpacing(3)
+                            Text(notes.joined(separator: " · ")).lineSpacing(3)
                         }.font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
                     }
                 }.padding(32).frame(maxWidth: 1500)
             }.sheet(isPresented: $breakdown) { NetWorthBreakdown() }
+            .sheet(item: $editing) { TransactionEditor(transaction: $0) }
             .sheet(isPresented: $updatingBalances) { BalanceUpdate() }
         } else {
             VStack(spacing: 14) { ProgressView(); Text("Loading…").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -72,15 +89,17 @@ struct OverviewView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 7) { Text("TOTAL NET WORTH").font(.system(size: 10, weight: .semibold)).tracking(1.5); Button { breakdown = true } label: { Image(systemName: "info.circle").font(.system(size: 10)) }.buttonStyle(.plain).accessibilityLabel("Net worth breakdown").help("See exactly how net worth is calculated") }.foregroundStyle(TallyBookTheme.secondary)
-                        AmountText(amount: overview.netWorth, size: 46, weight: .medium, currency: state.currency).tracking(-1.9)
-                        if let issue = overview.warnings.first(where: { $0.hasPrefix("Missing ") }) {
-                            Text(issue + " See Settings → Currency & valuation.").foregroundStyle(TallyBookTheme.coral).font(.callout)
-                        } else if history.count > 1 && change != 0 {
-                        HStack(spacing: 7) {
-                            Pill(text: "\(change >= 0 ? "+" : "")\(tallyMoney(change, currency: state.currency))", color: change >= 0 ? TallyBookTheme.forest : TallyBookTheme.coral, icon: change >= 0 ? "arrow.up.right" : "arrow.down.right")
-                            Text("since \(tallyMonthLabel(String((history.first?.date ?? month).prefix(7))))").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
+                        AmountText(amount: overview.netWorth, size: 36, weight: .medium, currency: state.currency).tracking(-0.8)
+                        if history.count > 1 && change != 0 {
+                            HStack(spacing: 7) {
+                                let delta = tallyMoney(change, currency: state.currency, decimals: change == change.rounded(scale: 0) ? 0 : 2)
+                                Pill(text: (change > 0 ? "+" : "") + delta,
+                                     color: change > 0 ? TallyBookTheme.forest : TallyBookTheme.coral,
+                                     icon: change > 0 ? "arrow.up.right" : "arrow.down.right")
+                                Text("since \(tallyMonthLabel(String((history.first?.date ?? month).prefix(7))))")
+                                    .font(.callout).foregroundStyle(TallyBookTheme.secondary)
+                            }
                         }
-                    }
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 8) {
@@ -128,17 +147,17 @@ struct OverviewView: View {
             let date: String?
             switch account.valuationMode {
             case .manual: date = account.valuationDate
-            case .holdings: date = state.holdings.filter { $0.accountID == account.id }.map(\.priceDate).max()
+            case .holdings: date = FinanceEngine.currentHoldings(state, accountID: account.id).filter { $0.quantity > 0 }.map(\.priceDate).min()
             case .ledger: date = nil
             }
             guard let date, date < tallyToday() else { continue }
             if oldest == nil || date < oldest!.date { oldest = (account.name, date) }
         }
         guard let oldest else { return nil }
-        let formatter = DateFormatter(); formatter.dateFormat = "MMM d"
-        let today = FinanceDate.date(tallyToday()).map { formatter.string(from: $0) } ?? ""
+        let formatter = DateFormatter(); formatter.dateFormat = "MMM d, yyyy"
+        formatter.timeZone = FinanceDate.calendar.timeZone
         let then = FinanceDate.date(oldest.date).map { formatter.string(from: $0) } ?? oldest.date
-        return "Balances as of \(today) · \(oldest.name) \(then)"
+        return "\(oldest.name) · oldest value \(then)"
     }
     private func heroMetric(_ name: String, amount: Decimal, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 7) { HStack(spacing: 5) { Image(systemName: icon).font(.system(size: 9)); Eyebrow(text: name) }.foregroundStyle(TallyBookTheme.secondary); AmountText(amount: amount, size: 21, weight: .medium, currency: model.state?.currency ?? "USD").tracking(-0.5) }.frame(maxWidth: .infinity, alignment: .leading)
@@ -152,7 +171,7 @@ struct OverviewView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 4) { AmountText(amount: p.funded, size: 24, currency: state.currency); Text("saved").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) }
                 ProgressView(value: max(0, min(p.progress, 1))).tint(TallyBookTheme.forest)
                 Text("\(Int(max(0, p.progress) * 100))% of \(tallyMoney(goal.targetAmount, currency: state.currency))").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
-            } else { Text("No goals yet. Set a target and Tally Book works out the monthly amount.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(4) }
+            } else { Text("Set a target and Tally Book works out the monthly amount.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(4) }
             Button { model.selectedPage = "Goals" } label: { HStack { Text("View goals"); Spacer(); Image(systemName: "arrow.right") }.font(.system(size: 11, weight: .semibold)).padding(.top, 4) }.buttonStyle(.plain)
         }.padding(24).frame(maxWidth: .infinity, minHeight: 300, alignment: .topLeading).background(TallyBookTheme.mint.opacity(0.6), in: RoundedRectangle(cornerRadius: 20)).overlay(RoundedRectangle(cornerRadius: 20).stroke(TallyBookTheme.line.opacity(0.5), lineWidth: 1))
     }
@@ -160,10 +179,14 @@ struct OverviewView: View {
         TallyBookCard {
             VStack(alignment: .leading, spacing: 18) {
                 HStack { SectionHeading(title: "Recent transactions"); Spacer(); Button("View all") { model.selectedPage = "Transactions" }.font(.system(size: 11, weight: .medium)).buttonStyle(.plain).foregroundStyle(TallyBookTheme.secondary) }
-                ForEach(Array(state.transactions.sorted { $0.date > $1.date }.prefix(4))) { transaction in
-                    TransactionRow(transaction: transaction, state: state, showAccount: false)
+                let today = tallyToday()
+                let recent = state.transactions.filter { $0.date <= today }.sorted { $0.date > $1.date }.prefix(4)
+                ForEach(recent) { transaction in
+                    Button { editing = transaction } label: {
+                        TransactionRow(transaction: transaction, state: state, showAccount: false).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityHint("Opens transaction details")
                 }
-                if state.transactions.isEmpty { Text("No transactions yet.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
+                if recent.isEmpty { Text("No transactions through today.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
             }
         }
     }
@@ -196,8 +219,9 @@ struct TransactionRow: View {
         let category = state.categories.first { $0.id == transaction.categoryID }
         HStack(spacing: 12) {
             Image(systemName: transaction.kind == .transfer ? "arrow.left.arrow.right" : category?.icon ?? "bag").font(.system(size: 13)).foregroundStyle(TallyBookTheme.forest).frame(width: 34, height: 34).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 10))
-            VStack(alignment: .leading, spacing: 4) { Text(transaction.merchant).font(.system(size: 12, weight: .medium)).lineLimit(1); Text("\(tallyShortDate(transaction.date)) · \(transaction.kind == .transfer ? "Transfer" : category?.name ?? "Uncategorized")").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }
+            VStack(alignment: .leading, spacing: 4) { Text(transaction.merchant).font(.system(size: 12, weight: .medium)).lineLimit(1); Text("\(tallyShortDate(transaction.date)) · \(transaction.kind == .transfer ? "Transfer" : transaction.splits.isEmpty ? category?.name ?? "Uncategorized" : "Split")").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }
             Spacer()
+            if transaction.status == .pending { Pill(text: "Pending", color: TallyBookTheme.ochre) }
             if showAccount { Text(state.accounts.first { $0.id == transaction.accountID }?.name ?? "").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).frame(width: 130, alignment: .leading) }
             Text("\(transaction.signedAmount > 0 ? "+" : "")\(tallyMoney(transaction.signedAmount, currency: state.accounts.first { $0.id == transaction.accountID }?.currency ?? state.currency, decimals: 2))").font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(transaction.signedAmount > 0 ? TallyBookTheme.forest : TallyBookTheme.ink)
         }.padding(.vertical, 4)
