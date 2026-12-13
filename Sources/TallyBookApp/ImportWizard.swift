@@ -3,6 +3,28 @@ import AppKit
 import UniformTypeIdentifiers
 import FinanceCore
 
+enum ImportAmounts {
+    /// An empty selection and an unreadable value both withhold the total.
+    /// A verified zero remains a real amount.
+    static func net(_ rows: [ImportRow]) -> Decimal? {
+        var sum: Decimal?
+        for row in rows where row.isSelected {
+            guard let amount = row.signedAmount else { return nil }
+            sum = (sum ?? 0) + amount
+        }
+        return sum
+    }
+
+    static func listed(_ rows: [ImportHoldingRow]) -> Decimal? {
+        var sum: Decimal?
+        for row in rows where row.isSelected {
+            guard let quantity = row.quantity, quantity >= 0, let price = row.price, price >= 0 else { return nil }
+            sum = (sum ?? 0) + quantity * price
+        }
+        return sum
+    }
+}
+
 struct ImportWizard:View {
     var inboxException: InboxException? = nil
     @EnvironmentObject var model:AppModel
@@ -123,11 +145,18 @@ struct ImportWizard:View {
                 Label(data.fileName, systemImage: "doc.text").font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Spacer()
                 Pill(text: data.format)
-                if !data.holdingRows.isEmpty {
-                    let total = data.holdingRows.filter(\.isSelected).reduce(Decimal(0)) { $0 + ($1.quantity ?? 0) * ($1.price ?? 0) }
-                    Text("Listed value " + tallyMoney(total, currency: currency, decimals: 2)).font(.system(size: 12)).monospacedDigit()
-                } else if data.activityRows.isEmpty {
-                    Text("Net change " + tallyMoney(data.total, currency: currency, decimals: 2)).font(.system(size: 12)).monospacedDigit()
+                if data.selectedRecordCount > 0 && data.activityRows.isEmpty {
+                    if data.holdingRows.isEmpty {
+                        if let total = ImportAmounts.net(data.rows) {
+                            Text("Net change " + tallyMoney(total, currency: currency, decimals: 2)).monospacedDigit()
+                        } else {
+                            Text("Review missing amounts to see net change").foregroundStyle(TallyBookTheme.coral)
+                        }
+                    } else if let total = ImportAmounts.listed(data.holdingRows) {
+                        Text("Listed value " + tallyMoney(total, currency: currency, decimals: 2)).monospacedDigit()
+                    } else {
+                        Text("Review quantities and prices to see listed value").foregroundStyle(TallyBookTheme.coral)
+                    }
                 }
             }
             ForEach(data.warnings.prefix(3), id: \.self) { Text($0).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(2) }
@@ -182,9 +211,12 @@ struct ImportWizard:View {
     /// One counterparty, one decision. The header carries the shared classification; the
     /// rows beneath it are the individual charges that decision applies to.
     private func payeeGroupHeader(_ group: PayeeGroup, rows: [ImportRow]) -> some View {
-        let staged = rows
-        let selections = staged.map(rowSelection)
-        let needsDecision = group.kind == nil && group.categoryID == nil && group.destinationAccountID == nil
+        let selections = rows.map(rowSelection)
+        let selected = rows.filter(\.isSelected)
+        let total = ImportAmounts.net(selected)
+        let needsDecision = selected.contains { $0.requiresClassification && $0.kindOverride == nil }
+        let unclassified = group.kind == nil && group.categoryID == nil && group.destinationAccountID == nil
+        let label = selected.isEmpty ? "Excluded" : total.map { tallyMoney($0, currency: currency, decimals: 2) } ?? "Missing amount"
         return HStack(spacing: 10) {
             Toggle("Include \(group.displayName)", sources: selections, isOn: \.self)
                 .labelsHidden().toggleStyle(.checkbox).frame(width: 38)
@@ -199,7 +231,7 @@ struct ImportWizard:View {
                         .accessibilityLabel("\(expanded ? "Hide" : "Show") \(group.displayName) charges")
                 }.buttonStyle(.plain).foregroundStyle(TallyBookTheme.secondary)
             }
-            Text(group.count > 1 ? "\(group.count) charges" : groupDate(staged)).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary).frame(width: 90, alignment: .leading)
+            Text(group.count > 1 ? "\(group.count) charges" : groupDate(rows)).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary).frame(width: 90, alignment: .leading)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(group.displayName).font(.system(size: 12, weight: .semibold)).lineLimit(1)
@@ -207,8 +239,17 @@ struct ImportWizard:View {
                 }
                 Text(groupDescription(group, needsDecision: needsDecision)).font(.system(size: 10)).foregroundStyle(needsDecision ? TallyBookTheme.coral : TallyBookTheme.secondary).lineLimit(1)
             }.frame(maxWidth: .infinity, alignment: .leading)
-            Text(tallyMoney(group.total, currency: currency, decimals: 2)).monospacedDigit().font(.system(size: 12, weight: .medium)).frame(width: 110, alignment: .trailing)
-            Button(needsDecision ? "Classify" : "Change") { editingGroup = group }.buttonStyle(TallyBookButtonStyle(prominent: needsDecision)).frame(width: 85, alignment: .trailing)
+            Text(label).monospacedDigit().font(.system(size: 12, weight: .medium))
+                .foregroundStyle(total == nil && !selected.isEmpty ? TallyBookTheme.coral : TallyBookTheme.ink)
+                .frame(width: 110, alignment: .trailing)
+            Button(unclassified ? "Classify" : "Change") {
+                guard let total else { return }
+                var included = group
+                included.rowIDs = selected.map(\.id)
+                included.total = total
+                editingGroup = included
+            }.buttonStyle(TallyBookButtonStyle(prominent: needsDecision)).frame(width: 85, alignment: .trailing)
+                .disabled(total == nil)
         }.padding(.vertical, 10).padding(.horizontal, 8).background(needsDecision ? TallyBookTheme.coral.opacity(0.04) : TallyBookTheme.raised.opacity(0.35))
     }
 
@@ -255,7 +296,7 @@ struct ImportWizard:View {
         case .adjustment: return "Balance adjustment"
         case .expense: return category.map { "\($0)" } ?? "Expense, uncategorized"
         case .transfer: return "Transfer"
-        case nil: return category ?? ""
+        case nil: return category ?? "Uncategorized"
         }
     }
     private func holdingsTable(_ data: ImportPreview) -> some View {
@@ -463,7 +504,7 @@ private struct PayeeGroupEditor: View {
                 Text("Check individual warnings separately, including possible duplicates.").font(.caption)
                 Text(group.isRemembered
                      ? "Changes this remembered payee and applies it to these rows. Future imports follow the new classification."
-                     : "Applies to all \(group.count) \(group.count == 1 ? "row" : "rows") and remembers \(group.displayName) for future imports. Delete it later in Settings → Imports → Payees.")
+                     : "Applies to the selected \(group.count) \(group.count == 1 ? "row" : "rows") and remembers \(group.displayName) for future imports. Delete it later in Settings → Imports → Payees.")
                     .font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
             }
         }.onAppear {
