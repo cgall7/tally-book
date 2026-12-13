@@ -53,36 +53,35 @@ public enum AskFocus: String, CaseIterable, Sendable, Codable, Identifiable {
     /// environment's own figures, so every one of them is answerable from the
     /// brief that will actually be sent.
     public func suggestions(_ state: FinanceState, asOf: String = FinanceDate.today) -> [String] {
-        let month = Advisor.focusMonth(state, asOf: asOf)
-        let posted = state.transactions.filter { $0.status == .posted && $0.date <= asOf }
         var out: [String] = []
 
         switch self {
         case .overview:
-            let over = state.budgets.filter { $0.month == month }.filter {
-                FinanceEngine.categorySpending(state, categoryID: $0.categoryID, month: month) > $0.planned
-            }
-            if let worst = over.max(by: { a, b in
-                (FinanceEngine.categorySpending(state, categoryID: a.categoryID, month: month) - a.planned) <
-                (FinanceEngine.categorySpending(state, categoryID: b.categoryID, month: month) - b.planned)
-            }) {
-                out.append("Why did \(FinanceEngine.categoryName(worst.categoryID, in: state)) go over budget?")
+            let month = Advisor.focusMonth(state, asOf: asOf)
+            let budgets = state.budgets.filter { $0.month == month }
+            if !budgets.isEmpty {
+                let spending = FinanceEngine.monthlyActivity(state, months: [month], through: asOf)[month]?.spendingByCategory ?? [:]
+                let overruns = budgets.map { ($0.categoryID, (spending[$0.categoryID] ?? 0) - $0.planned) }
+                if let (categoryID, amount) = overruns.max(by: { $0.1 < $1.1 }), amount > 0 {
+                    out.append("Why did \(FinanceEngine.categoryName(categoryID, in: state)) go over budget?")
+                }
             }
             out.append("What changed in my net worth over the past three months?")
             out.append("Where can I cut spending without touching fixed costs?")
 
         case .transactions:
+            let posted = state.transactions.filter { $0.status == .posted && $0.date <= asOf }
             out.append("What did I spend the most money on this past year?")
-            let year = Array(Advisor.trailingMonths(12, asOf: asOf))
-            let spend = posted.filter { FinanceDate.month($0.date) >= (year.first ?? month) && $0.kind == .expense }
+            let firstMonth = Advisor.trailingMonths(12, asOf: asOf).first ?? FinanceDate.month(asOf)
+            let spend = posted.lazy.filter { $0.kind == .expense && FinanceDate.month($0.date) >= firstMonth }
             if let biggest = spend.max(by: { $0.amount < $1.amount }) {
                 out.append("Tell me about the \(money(biggest.amount)) charge at \(biggest.merchant) on \(biggest.date).")
             }
             if let top = Advisor.topMerchants(posted, in: state, months: 12, asOf: asOf).first {
                 out.append("How much do I spend at \(top.name) in a typical month?")
             }
-            let uncategorized = posted.filter { $0.kind == .expense && $0.categoryID == nil && $0.splits.isEmpty }
-            if !uncategorized.isEmpty { out.append("Which \(uncategorized.count) uncategorized transactions matter most?") }
+            let uncategorized = posted.lazy.filter { $0.kind == .expense && $0.categoryID == nil && $0.splits.isEmpty }.count
+            if uncategorized > 0 { out.append("Which \(uncategorized) uncategorized transactions matter most?") }
 
         case .budget:
             out.append("Which categories am I over on this month, and by how much?")

@@ -1,6 +1,8 @@
 import Foundation
 
 public enum FinanceEngine {
+    private static let moneyLimit: Decimal = 1_000_000_000_000_000_000
+
     public static func validate(_ state: FinanceState) throws {
         guard state.schemaVersion == 1 else { throw FinanceError.invalid("This vault schema is not supported by this version of Tally Book.") }
         func unique(_ values: [String], _ label: String) throws { if Set(values).count != values.count { throw FinanceError.invalid("Duplicate \(label) identity.") } }
@@ -14,7 +16,7 @@ public enum FinanceEngine {
         try unique(state.payees.map(\.id), "payee"); try unique(state.importProfiles.map(\.id), "import profile")
         let accounts = Dictionary(uniqueKeysWithValues: state.accounts.map { ($0.id, $0) })
         let categories = Set(state.categories.map(\.id))
-        func validMoney(_ value: Decimal) -> Bool { !value.isNaN && value >= -Decimal(string:"1000000000000000000")! && value <= Decimal(string:"1000000000000000000")! }
+        func validMoney(_ value: Decimal) -> Bool { !value.isNaN && value >= -moneyLimit && value <= moneyLimit }
         for account in state.accounts {
             guard !account.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, validMoney(account.openingBalance), FinanceDate.date(account.openingDate) != nil else { throw FinanceError.invalid("Account name, opening balance, and opening date must be valid.") }
             if let value = account.manualValue, !validMoney(value) { throw FinanceError.invalid("Account valuation is invalid.") }
@@ -136,14 +138,17 @@ public enum FinanceEngine {
     }
 
     public static func balance(_ account: Account, in state: FinanceState, asOf: String? = nil) -> Decimal {
-        let day = asOf ?? FinanceDate.today
+        balance(account, in: state, day: asOf ?? FinanceDate.today, transactions: state.transactions)
+    }
+
+    private static func balance(_ account: Account, in state: FinanceState, day: String, transactions: [Transaction]) -> Decimal {
         if account.valuationMode == .manual {
             if let last = latestValuation(account, in: state, asOf: day) { return last.value }
             return account.openingDate <= day ? account.openingBalance : 0
         }
         guard account.openingDate <= day else { return 0 }
         var value = account.openingBalance
-        for transaction in state.transactions where transaction.status == .posted && transaction.date >= account.openingDate && transaction.date <= day {
+        for transaction in transactions where transaction.status == .posted && transaction.date >= account.openingDate && transaction.date <= day {
             if transaction.accountID == account.id { value += transaction.signedAmount }
             if transaction.kind == .transfer && transaction.destinationAccountID == account.id { value += transaction.amount }
         }
@@ -210,19 +215,16 @@ public enum FinanceEngine {
             if account.kind.isLiquid { cash += value }
             if account.valuationMode == .manual && (account.valuationDate == nil || account.valuationDate! > day) && !state.valuations.contains(where: { $0.accountID == account.id && $0.date <= day }) { warnings.append("\(account.name) has no dated valuation.") }
         }
-        var observed = state
-        observed.transactions = state.transactions.filter { $0.date <= day }
-        let income = monthlyIncome(observed, month: period), spending = monthlySpending(observed, month: period)
-        let currencies = Dictionary(uniqueKeysWithValues: state.accounts.map { ($0.id, $0.currency) })
-        let incomeRecords = observed.transactions.filter { $0.status == .posted && $0.kind == .income && FinanceDate.month($0.date) == period }
-        let known = !incomeRecords.isEmpty && incomeRecords.allSatisfy { converted($0.amount, from: currencies[$0.accountID] ?? state.currency, in: state, asOf: $0.date) != nil }
-        if observed.transactions.contains(where: { ($0.kind == .expense || $0.kind == .income) && $0.status == .posted && FinanceDate.month($0.date) == period && converted($0.amount, from: currencies[$0.accountID] ?? state.currency, in: state, asOf: $0.date) == nil }) {
+        let activity = monthlyActivity(state, months: [period], through: day, includeCategories: false)[period]
+        let income = activity?.income ?? 0, spending = activity?.spending ?? 0
+        let known = activity?.income != nil && activity?.missingIncomeConversion == false
+        if activity?.missingConversion == true {
             warnings.append("Spending and income totals are incomplete because some dated currency conversions are missing.")
         }
         let total = state.budgets.filter { $0.month == period }.reduce(Decimal(0)) { $0 + $1.planned }
         if !known { warnings.append("Income coverage is incomplete. Savings capacity is unknown until income is recorded.") }
         if state.transactions.isEmpty { warnings.append("Import statements or add transactions to understand your cash flow.") }
-        return FinancialOverview(netWorth: assets-liabilities, assets: assets, liabilities: liabilities, cash: cash, income: income, spending: spending, budgetTotal: total, budgetRemaining: total-spending, incomeKnown: known, savingsRate: known && income > 0 ? ((income-spending)/income*100).rounded(scale: 1) : nil, month: period, asOf: day, warnings: warnings)
+        return FinancialOverview(netWorth: assets-liabilities, assets: assets, liabilities: liabilities, cash: cash, income: income, spending: spending, budgetTotal: total, budgetRemaining: total-spending, incomeKnown: known, savingsRate: known && income > 0 && activity?.recordedSpending != nil ? ((income-spending)/income*100).rounded(scale: 1) : nil, month: period, asOf: day, warnings: warnings)
     }
 
     public static func monthlySpending(_ state: FinanceState, month: String) -> Decimal { periodTotal(state, month: month, kind: .expense) }
@@ -240,17 +242,98 @@ public enum FinanceEngine {
             return value + (converted(amount, from: currencies[transaction.accountID] ?? state.currency, in: state, asOf: transaction.date) ?? 0)
         }
     }
+
+    /// Posted spending by month and category. Missing entries represent zero spending.
+    public static func categorySpendingByMonth(_ state: FinanceState, months: Set<String>) -> [String: [String: Decimal]] {
+        monthlyActivity(state, months: months).mapValues(\.spendingByCategory)
+    }
+
+    public struct MonthlyActivity: Sendable {
+        public fileprivate(set) var income: Decimal?
+        public fileprivate(set) var spending: Decimal = 0
+        public fileprivate(set) var spendingByCategory: [String: Decimal] = [:]
+        public fileprivate(set) var expenseCount = 0
+        public fileprivate(set) var uncategorizedCount = 0
+        public fileprivate(set) var missingExpenseConversion = false
+        public fileprivate(set) var missingIncomeConversion = false
+        public var missingConversion: Bool { missingExpenseConversion || missingIncomeConversion }
+        public var recordedSpending: Decimal? { expenseCount > 0 && !missingExpenseConversion ? spending : nil }
+        public var recordedIncome: Decimal? { missingIncomeConversion ? nil : income }
+    }
+
+    /// Includes months with posted activity. Income is nil when no income was recorded.
+    public static func monthlyActivity(_ state: FinanceState, months: Set<String>, through day: String? = nil) -> [String: MonthlyActivity] {
+        monthlyActivity(state, months: months, through: day, includeCategories: true)
+    }
+
+    static func monthlyActivity(_ state: FinanceState, months: Set<String>, through day: String? = nil, includeCategories: Bool) -> [String: MonthlyActivity] {
+        guard !months.isEmpty else { return [:] }
+        let currencies = Dictionary(uniqueKeysWithValues: state.accounts.map { ($0.id, $0.currency) })
+        var result: [String: MonthlyActivity] = [:]
+        for transaction in state.transactions where transaction.status == .posted {
+            if let day, transaction.date > day { continue }
+            let month = FinanceDate.month(transaction.date)
+            guard months.contains(month) else { continue }
+            accumulate(transaction, into: &result[month, default: MonthlyActivity()],
+                       currency: currencies[transaction.accountID] ?? state.currency, state: state, includeCategories: includeCategories)
+        }
+        return result
+    }
+
+    private static func accumulate(_ transaction: Transaction, into activity: inout MonthlyActivity, currency: String, state: FinanceState, includeCategories: Bool) {
+        guard transaction.kind == .expense || transaction.kind == .income else { return }
+        let value = converted(transaction.amount, from: currency, in: state, asOf: transaction.date)
+        if transaction.kind == .income {
+            activity.income = (activity.income ?? 0) + (value ?? 0)
+            if value == nil { activity.missingIncomeConversion = true }
+            return
+        }
+        activity.expenseCount += 1
+        if transaction.categoryID == nil && transaction.splits.isEmpty { activity.uncategorizedCount += 1 }
+        if value == nil { activity.missingExpenseConversion = true }
+        activity.spending += value ?? 0
+        guard includeCategories else { return }
+        if transaction.splits.isEmpty {
+            if let id = transaction.categoryID { activity.spendingByCategory[id, default: 0] += value ?? 0 }
+        } else {
+            // Convert the sum for each category once per transaction, preserving cent rounding.
+            var splitTotals: [String: Decimal] = [:]
+            for split in transaction.splits { splitTotals[split.categoryID, default: 0] += split.amount }
+            for (id, amount) in splitTotals {
+                activity.spendingByCategory[id, default: 0] += converted(amount, from: currency, in: state, asOf: transaction.date) ?? 0
+            }
+        }
+    }
+
     public static func categoryName(_ id: String?, in state: FinanceState) -> String { state.categories.first { $0.id == id }?.name ?? "Uncategorized" }
 
     public static func netWorthHistory(_ state: FinanceState, months: Int = 12, asOf: String? = nil) -> [HistoryPoint] {
         let day = asOf ?? FinanceDate.today
-        let included=state.accounts.filter(\.includedInNetWorth)
-        guard !included.isEmpty else{return []}
+        let included = state.accounts.filter(\.includedInNetWorth)
+        guard !included.isEmpty else { return [] }
+        let ledgerAccounts = Set(included.filter { $0.valuationMode != .manual }.map(\.id))
+        var transactionsByAccount: [String: [Transaction]] = [:]
+        for transaction in state.transactions where transaction.status == .posted && transaction.date <= day {
+            if ledgerAccounts.contains(transaction.accountID) {
+                transactionsByAccount[transaction.accountID, default: []].append(transaction)
+            }
+            if transaction.kind == .transfer, let destination = transaction.destinationAccountID,
+               destination != transaction.accountID, ledgerAccounts.contains(destination) {
+                transactionsByAccount[destination, default: []].append(transaction)
+            }
+        }
         return (0..<max(1, min(months, 120))).reversed().compactMap { offset in
             let shifted = FinanceDate.addingMonths(-offset, to: day)
             let date = offset == 0 ? day : FinanceDate.endOfMonth(FinanceDate.month(shifted))
-            guard included.allSatisfy({hasBalanceCoverage($0,in:state,asOf:date) && converted(1,from:$0.currency,in:state,asOf:date) != nil}) else{return nil}
-            return .init(date: date, value: overview(state, asOf: date).netWorth)
+            var assets: Decimal = 0
+            var liabilities: Decimal = 0
+            for account in included {
+                guard hasBalanceCoverage(account, in: state, asOf: date),
+                      let value = converted(balance(account, in: state, day: date, transactions: transactionsByAccount[account.id] ?? []),
+                                            from: account.currency, in: state, asOf: date) else { return nil }
+                if value >= 0 { assets += value } else { liabilities -= value }
+            }
+            return .init(date: date, value: assets - liabilities)
         }
     }
 
@@ -273,18 +356,20 @@ public enum FinanceEngine {
     public static func budgetProposal(_ state: FinanceState, months: Int = 3, asOf: String? = nil) -> BudgetProposal {
         let day = asOf ?? FinanceDate.today
         let window = (1...max(1, min(months, 24))).map { FinanceDate.month(FinanceDate.addingMonths(-$0, to: day)) }
-        let usable = window.filter { month in state.transactions.contains { $0.status == .posted && FinanceDate.month($0.date) == month } }
+        let activity = monthlyActivity(state, months: Set(window))
+        let usable = window.filter { activity[$0]?.missingExpenseConversion == false }
         var warnings = ["Proposal uses completed calendar months with recorded activity. Import coverage may be incomplete; review amounts before accepting."]
+        if activity.values.contains(where: \.missingConversion) { warnings.append("Missing exchange rates. Months with incomplete expense totals are excluded from the plan.") }
         if usable.isEmpty { warnings.append("No completed months are available. Add a manual plan or import more history.") }
         let lines: [BudgetSuggestion] = state.categories.filter { !$0.isIncome }.compactMap { category in
-            let samples = usable.map { max(0, categorySpending(state, categoryID: category.id, month: $0)) }.sorted()
+            let samples = usable.map { max(0, activity[$0]?.spendingByCategory[category.id] ?? 0) }.sorted()
             guard !samples.isEmpty, samples.contains(where: { $0 > 0 }) else { return nil }
             let median = samples.count % 2 == 1 ? samples[samples.count/2] : (samples[samples.count/2-1] + samples[samples.count/2]) / 2
             // Round to whole dollars; zero-activity months in the observed period remain part of the estimate.
             let amount = median.rounded(scale: 0)
             return .init(categoryID: category.id, amount: amount, explanation: "Median of \(samples.count) observed completed months, including zero-spend months. Transfers and card payments excluded; refunds netted.", sampleMonths: samples.count)
         }
-        let incomes = usable.filter { month in state.transactions.contains { $0.kind == .income && $0.status == .posted && FinanceDate.month($0.date) == month } }.map { monthlyIncome(state, month: $0) }.sorted()
+        let incomes = usable.compactMap { activity[$0]?.recordedIncome }.sorted()
         let income: Decimal? = incomes.isEmpty ? nil : (incomes.reduce(Decimal(0), +) / Decimal(incomes.count)).rounded()
         if income == nil { warnings.append("No income history is available. This is a spending proposal, not a complete household funding plan.") }
         return BudgetProposal(lines: lines, income: income, warnings: warnings)

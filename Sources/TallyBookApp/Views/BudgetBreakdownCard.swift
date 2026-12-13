@@ -4,6 +4,7 @@ import FinanceCore
 struct BudgetBreakdownCard: View {
     let state: FinanceState
     let overview: FinancialOverview
+    let activity: FinanceEngine.MonthlyActivity?
     @State private var mode = Mode.spending
 
     private enum Mode { case spending, plan }
@@ -30,12 +31,9 @@ struct BudgetBreakdownCard: View {
             values = lines.map { (FinanceEngine.categoryName($0.categoryID, in: state), $0.planned) }
         case .spending:
             total = overview.spending
-            var observed = state
-            observed.transactions = state.transactions.filter {
-                $0.status == .posted && $0.kind == .expense && $0.date <= overview.asOf && FinanceDate.month($0.date) == overview.month
-            }
+            guard activity?.recordedSpending != nil else { return [] }
             values = state.categories.map {
-                ($0.name, FinanceEngine.categorySpending(observed, categoryID: $0.id, month: overview.month))
+                ($0.name, activity?.spendingByCategory[$0.id] ?? 0)
             }
         }
         let largest = values.filter { $0.amount > 0 }.sorted {
@@ -59,6 +57,9 @@ struct BudgetBreakdownCard: View {
     }
 
     private var summary: String {
+        if activity?.missingExpenseConversion == true { return "Add dated rates in Settings → Currency & valuation to compare spending." }
+        if activity?.recordedSpending == nil { return "No posted expenses this month." }
+        if overview.spending == 0 { return "Posted expenses and refunds net to zero." }
         let spending = overview.spending >= 0 ? "You spent \(money(overview.spending))" : "You recorded a net credit of \(money(-overview.spending))"
         if lines.isEmpty { return "\(spending). No budget is set for this month." }
         if overview.budgetRemaining < 0 { return "\(spending), which puts you \(money(-overview.budgetRemaining)) over budget." }
@@ -73,7 +74,7 @@ struct BudgetBreakdownCard: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 5) {
                         Eyebrow(text: tallyMonthLabel(overview.month))
-                        Text(lines.isEmpty ? "\(money(overview.spending)) net spending" : "\(money(overview.budgetTotal)) monthly budget")
+                        Text(lines.isEmpty && activity?.recordedSpending == nil ? "Monthly spending" : lines.isEmpty ? "\(money(overview.spending)) net spending" : "\(money(overview.budgetTotal)) monthly budget")
                             .font(.system(size: 25, weight: .semibold, design: .serif))
                     }
                     Spacer()
@@ -97,8 +98,8 @@ struct BudgetBreakdownCard: View {
                             }.accessibilityElement(children: .combine)
                         }
                     }.font(.system(size: 13))
-                } else {
-                    Text(mode == .plan ? "No amounts planned for this month." : "No net spending recorded for this month.")
+                } else if mode == .plan || !lines.isEmpty {
+                    Text(mode == .plan ? "No amounts planned for this month." : "Select Plan to see your allocations.")
                         .foregroundStyle(TallyBookTheme.secondary)
                 }
                 Divider()

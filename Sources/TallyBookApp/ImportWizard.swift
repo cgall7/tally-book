@@ -45,12 +45,12 @@ struct ImportWizard:View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             else{
-                VStack(spacing:16){Image(systemName:"doc.badge.arrow.up").font(.system(size:38,weight:.light)).foregroundStyle(TallyBookTheme.forest);Text("Choose a file").font(.system(size:23,weight:.semibold));Text("Drop a CSV, OFX, QFX, or PDF statement here.\nYour files stay on this Mac.").font(.system(size:13)).foregroundStyle(TallyBookTheme.secondary).multilineTextAlignment(.center);Button("Choose a file…"){chooseFile()}.buttonStyle(TallyBookButtonStyle(prominent:true)).disabled(accountID.isEmpty);if model.state?.accounts.isEmpty==true{Text("Create an account first in Accounts.").font(.system(size:12)).foregroundStyle(TallyBookTheme.coral)}}
+                VStack(spacing:16){Image(systemName:"doc.badge.arrow.up").font(.system(size:38,weight:.light)).foregroundStyle(TallyBookTheme.forest);Text(accountID.isEmpty ? "Choose an account above" : "Choose a statement").font(.system(size:23,weight:.semibold,design:.serif));Text("Drop a CSV, OFX, QFX, or PDF statement here.\nYour files stay on this Mac.").font(.system(size:13)).foregroundStyle(TallyBookTheme.secondary).multilineTextAlignment(.center);Button("Choose a file…"){chooseFile()}.buttonStyle(TallyBookButtonStyle(prominent:true)).disabled(accountID.isEmpty);if model.state?.accounts.isEmpty==true{Text("Create an account first in Accounts.").font(.system(size:12)).foregroundStyle(TallyBookTheme.coral)}}
                     .frame(maxWidth:.infinity,maxHeight:.infinity).background(TallyBookTheme.raised.opacity(0.4),in:RoundedRectangle(cornerRadius:18)).padding(28)
                     .onDrop(of:[UTType.fileURL.identifier],isTargeted:nil){providers in guard !accountID.isEmpty,let p=providers.first else{return false};_ = p.loadObject(ofClass:URL.self){url,_ in guard let url else{return};Task{@MainActor in source=url;parse()}};return true}
             }
             Divider()
-            HStack{VStack(alignment:.leading,spacing:3){Text(preview.map{"\($0.selectedRecordCount) selected · \($0.unresolvedCount) need review"} ?? "Nothing is saved until you import.").font(.system(size:11,weight:.medium));Text("Import destination stays bound to \(environmentName).").font(.system(size:10)).foregroundStyle(TallyBookTheme.secondary)};Spacer();Button("Cancel"){parseTask?.cancel();dismiss()}.buttonStyle(TallyBookButtonStyle()).keyboardShortcut(.cancelAction);Button("Import \(preview?.selectedRecordCount ?? 0) records"){commitPreview()}.buttonStyle(TallyBookButtonStyle(prominent:true)).disabled(!canCommit)}.padding(20)
+            HStack{VStack(alignment:.leading,spacing:3){Text(preview.map{"\($0.selectedRecordCount) selected · \($0.unresolvedCount) need review"} ?? "CSV, OFX, QFX or PDF").font(.system(size:11,weight:.medium));Text("Import destination stays bound to \(environmentName).").font(.system(size:10)).foregroundStyle(TallyBookTheme.secondary)};Spacer();Button("Cancel"){parseTask?.cancel();dismiss()}.buttonStyle(TallyBookButtonStyle()).keyboardShortcut(.cancelAction);Button("Import \(preview?.selectedRecordCount ?? 0) records"){commitPreview()}.buttonStyle(TallyBookButtonStyle(prominent:true)).disabled(!canCommit)}.padding(20)
         }.frame(width:900,height:640).background(TallyBookTheme.canvas).foregroundStyle(TallyBookTheme.ink)
         .onAppear {
             environmentID = model.activeEnvironment?.id ?? ""
@@ -64,7 +64,14 @@ struct ImportWizard:View {
             }
         }
         .onChange(of: model.activeEnvironment?.id) { _, id in if id != environmentID { dismiss() } }
-        .onChange(of:accountID){_,_ in if source != nil{parse()}}
+        .onChange(of: model.isLocked) { _, locked in if locked { parseTask?.cancel(); dismiss() } }
+        .onChange(of: accountID) { _, _ in
+            parseTask?.cancel()
+            preview = nil
+            localError = nil
+            loading = false
+            if !accountID.isEmpty && source != nil { parse() }
+        }
         .onDisappear{parseTask?.cancel()}
         .sheet(item:$editingRow){row in ImportRowEditor(row:row,accounts:model.state?.accounts ?? [],categories:model.state?.categories ?? []){updated in if let i=preview?.rows.firstIndex(where:{$0.id==updated.id}){preview?.rows[i]=updated}}}
         .sheet(item:$editingGroup){group in PayeeGroupEditor(group:group,accounts:model.state?.accounts ?? [],categories:model.state?.categories ?? [],currency:currency){kind,categoryName,destination in applyGroup(group,kind:kind,categoryName:categoryName,destination:destination)}}
@@ -75,7 +82,7 @@ struct ImportWizard:View {
     private var isInvestment: Bool { !(preview?.holdingRows.isEmpty ?? true) || !(preview?.activityRows.isEmpty ?? true) }
     private var accountIsInvestment: Bool { model.state?.accounts.contains { $0.id == accountID && $0.kind.isInvestment && $0.valuationMode == .holdings } == true }
     private var canCommit: Bool {
-        guard let preview else { return false }
+        guard let preview, !model.isLocked, !accountID.isEmpty else { return false }
         let dates = Set(preview.holdingRows.filter(\.isSelected).map(\.priceDate))
         return preview.canCommit && !loading && preview.accountID == accountID && model.activeEnvironment?.id == environmentID && (!isInvestment || accountIsInvestment) && (!preview.holdingsAreCompleteSnapshot || dates.count == 1)
     }

@@ -74,6 +74,38 @@ final class FinanceEngineTests: XCTestCase {
         state.transactions[0].splits[0].amount=71
         XCTAssertThrowsError(try FinanceEngine.validate(state))
     }
+    func testBatchedMonthlyActivityPreservesRoundingAndCoverage() throws {
+        var state = basicState()
+        state.accounts.append(.init(id: "eur", name: "Euro", currency: "EUR"))
+        state.exchangeRates = [.init(currency: "EUR", rateToBase: 0.5, date: "2026-09-10")]
+        state.transactions = [
+            .init(accountID: "eur", date: "2026-09-15", merchant: "Split purchase", amount: 0.09,
+                  splits: [.init(categoryID: "food", amount: 0.03), .init(categoryID: "food", amount: 0.03),
+                           .init(categoryID: "home", amount: 0.03)]),
+            .init(accountID: "eur", date: "2026-09-16", merchant: "Refund", amount: -0.02, categoryID: "food"),
+            .init(accountID: "eur", date: "2026-09-05", merchant: "Pay before FX coverage", amount: 100, kind: .income),
+            .init(accountID: "checking", date: "2026-09-20", merchant: "Pay", amount: 60, kind: .income),
+            .init(accountID: "checking", date: "2026-09-20", merchant: "Pending", amount: 50, categoryID: "food", status: .pending),
+            .init(accountID: "checking", date: "2026-08-20", merchant: "Transfer", amount: 50, kind: .transfer, destinationAccountID: "savings"),
+            .init(accountID: "checking", date: "2026-09-30", merchant: "Later expense", amount: 10, categoryID: "home")
+        ]
+        try FinanceEngine.validate(state)
+        let september = "2026-09"
+        let spending = FinanceEngine.categorySpendingByMonth(state, months: ["2026-08", september])
+        XCTAssertEqual(spending[september]?["food"], Decimal(string: "0.02"))
+        for category in state.categories {
+            XCTAssertEqual(spending[september]?[category.id] ?? 0,
+                           FinanceEngine.categorySpending(state, categoryID: category.id, month: september))
+        }
+        let overview = FinanceEngine.overview(state, asOf: "2026-09-25")
+        XCTAssertEqual(overview.spending, Decimal(string: "0.04"))
+        XCTAssertEqual(overview.income, 60)
+        XCTAssertFalse(overview.incomeKnown)
+        XCTAssertTrue(overview.warnings.contains { $0.contains("dated currency conversions") })
+        let proposal = FinanceEngine.budgetProposal(state, asOf: day)
+        XCTAssertEqual(proposal.lines.first { $0.categoryID == "home" }?.sampleMonths, 2)
+        XCTAssertNil(proposal.income, "Missing dated FX makes the observed income incomplete")
+    }
     func testPendingItemsDoNotAffectPostedBalances() {
         var state=basicState()
         state.transactions=[.init(accountID:"checking",date:day,merchant:"Pending",amount:100,status:.pending)]
@@ -245,6 +277,26 @@ final class FinanceEngineTests: XCTestCase {
         let history=FinanceEngine.netWorthHistory(state,months:12,asOf:day)
         XCTAssertEqual(history.count,1);XCTAssertEqual(history[0].value,1000)
         XCTAssertTrue(FinanceEngine.overview(state,asOf:"2026-09-30").warnings.contains{$0.contains("coverage")})
+    }
+    func testHistoryMatchesPointInTimeBalancesAcrossValuationModes() {
+        var state = basicState()
+        state.accounts[1].currency = "EUR"
+        state.accounts[1].openingBalance = 100
+        state.accounts.append(.init(id: "house", name: "House", kind: .asset, valuationMode: .manual))
+        state.accounts.append(.init(id: "broker", name: "Brokerage", kind: .brokerage, valuationMode: .holdings))
+        state.valuations = [.init(accountID: "house", date: "2026-09-01", value: 500)]
+        state.exchangeRates = [.init(currency: "EUR", rateToBase: 1.5, date: "2026-09-01")]
+        state.holdings = [.init(accountID: "broker", symbol: "ABC", name: "Fund", quantity: 2, price: 50, priceDate: "2026-09-01")]
+        state.transactions = [
+            .init(accountID: "checking", date: "2026-10-20", merchant: "Payment", amount: 30, kind: .transfer, destinationAccountID: "card"),
+            .init(accountID: "card", date: "2026-09-20", merchant: "Purchase", amount: 50),
+            .init(accountID: "checking", date: "2026-09-15", merchant: "Pending", amount: 40, status: .pending),
+            .init(accountID: "checking", date: "2026-10-30", merchant: "Future", amount: 100, kind: .income)
+        ]
+        let history = FinanceEngine.netWorthHistory(state, months: 3, asOf: day)
+        XCTAssertEqual(history.map(\.date), ["2026-09-30", day])
+        XCTAssertEqual(history.map(\.value), [1700, 1700])
+        XCTAssertEqual(history.map(\.value), history.map { FinanceEngine.overview(state, asOf: $0.date).netWorth })
     }
     func testLaterClosingSnapshotCanAbsorbPreviouslyRecordedActivity() throws {
         var state=FinanceState(accounts:[.init(id:"a",name:"Broker",kind:.brokerage,openingBalance:1000,valuationMode:.holdings)],investmentActivities:[.init(id:"buy",accountID:"a",symbol:"ABC",date:day,kind:.buy,quantity:5,price:100,amount:500,recordedAt:"2026-10-29T09:00:00Z")])

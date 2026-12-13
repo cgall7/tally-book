@@ -84,7 +84,7 @@ struct BudgetCategoryDetail: View {
             }.padding(.top, 16)
             if let state = model.state {
                 let line = state.budgets.first { $0.month == month && $0.categoryID == category.id }
-                let spent = FinanceEngine.categorySpending(state, categoryID: category.id, month: month)
+                let spent = FinanceEngine.monthlyActivity(state, months: [month], through: FinanceDate.today)[month]?.spendingByCategory[category.id] ?? 0
                 Divider().padding(.vertical, 16)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -100,9 +100,9 @@ struct BudgetCategoryDetail: View {
                             }
                         }
                         Button { drafts.append(BudgetItemDraft(id: UUID().uuidString, name: "", amount: "")) } label: { Label("Add line item", systemImage: "plus") }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(TallyBookTheme.forest)
-                        HStack { Text("Planned total").font(.system(size:12,weight:.medium)); Spacer(); AmountText(amount: draftTotal, size: 13).frame(width: 105, alignment: .trailing) }
-                        let actual = FinanceEngine.categorySpending(state, categoryID: category.id, month: month)
-                        HStack { Text("Spent").font(.system(size:12,weight:.medium)); Spacer(); AmountText(amount: actual, size: 13).frame(width: 105, alignment: .trailing) }
+                        HStack { Text("Planned total").font(.system(size:12,weight:.medium)); Spacer(); AmountText(amount: draftTotal, size: 13, currency: state.currency).frame(width: 105, alignment: .trailing) }
+                        let actual = spent
+                        HStack { Text("Spent").font(.system(size:12,weight:.medium)); Spacer(); AmountText(amount: actual, size: 13, currency: state.currency).frame(width: 105, alignment: .trailing) }
                         if line?.planned != nil && line?.planned != draftTotal { Text("Saving moves this category from \(tallyMoney(line?.planned ?? 0, currency: state.currency, decimals: 2)) to \(tallyMoney(draftTotal, currency: state.currency, decimals: 2)).").font(.system(size:10)).foregroundStyle(TallyBookTheme.coral) }
                     }
                 }.frame(maxHeight: 240)
@@ -129,7 +129,7 @@ struct BudgetCategoryDetail: View {
         }
     }
     @ViewBuilder private func transactions(state: FinanceState, spent: Decimal) -> some View {
-        let posted = state.transactions.filter { $0.kind == .expense && $0.status == .posted && String($0.date.prefix(7)) == month && portion($0) != 0 }.sorted { $0.date > $1.date }
+        let posted = state.transactions.filter { $0.kind == .expense && $0.status == .posted && $0.date <= FinanceDate.today && String($0.date.prefix(7)) == month && portion($0) != 0 }.sorted { $0.date > $1.date }
         let pending = state.transactions.filter { $0.kind == .expense && $0.status != .posted && String($0.date.prefix(7)) == month && portion($0) != 0 }.sorted { $0.date > $1.date }
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -173,7 +173,7 @@ struct BudgetCategoryDetail: View {
     private func nearbyMonthWithSpend(state: FinanceState) -> String? {
         for offset in [-1, -2, -3, 1] {
             let candidate = String(FinanceDate.addingMonths(offset, to: month + "-01").prefix(7))
-            let has = state.transactions.contains { $0.kind == .expense && $0.status == .posted && String($0.date.prefix(7)) == candidate && portion($0) != 0 }
+            let has = state.transactions.contains { $0.kind == .expense && $0.status == .posted && $0.date <= FinanceDate.today && String($0.date.prefix(7)) == candidate && portion($0) != 0 }
             if has { return candidate }
         }
         return nil

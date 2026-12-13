@@ -19,6 +19,8 @@ struct TransactionsView: View {
     @State private var minimumAmount = ""
     @State private var maximumAmount = ""
     @State private var tagFilter = ""
+    @State private var previousFilter = SavedTransactionFilter(name: "")
+    @State private var previousReview = false
     @State private var moreFilters = false
     @State private var savingFilter = false
     @State private var filterName = ""
@@ -58,7 +60,7 @@ struct TransactionsView: View {
                     HStack { Image(systemName: "magnifyingglass").foregroundStyle(TallyBookTheme.secondary); TextField("Search merchants, notes, amounts…", text: $search).textFieldStyle(.plain).focused($searchFocused) }.font(.system(size: 12)).padding(11).background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 9)).overlay(RoundedRectangle(cornerRadius: 9).stroke(TallyBookTheme.line, lineWidth: 1))
                     Picker("Account", selection: $account) { Text("All accounts").tag(""); ForEach(state.accounts) { Text($0.name).tag($0.id) } }.labelsHidden().frame(width: 165)
                     Picker("Category", selection: $category) { Text("All categories").tag(""); ForEach(state.categories) { Text($0.name).tag($0.id) } }.labelsHidden().frame(width: 155)
-                    Button { moreFilters=true } label: { Image(systemName:"line.3.horizontal.decrease").font(.system(size:13)) }.buttonStyle(TallyBookButtonStyle()).accessibilityLabel("More filters").help("Date, type, status, owner, amount, and tag filters")
+                    Button { previousFilter=currentFilter(name:""); previousReview=reviewOnly; moreFilters=true } label: { Image(systemName:"line.3.horizontal.decrease").font(.system(size:13)) }.buttonStyle(TallyBookButtonStyle()).accessibilityLabel("More filters").help("Date, type, status, owner, amount, and tag filters")
                     Button { searchFocused = true } label: { EmptyView() }.keyboardShortcut("f", modifiers: .command).frame(width: 0).hidden()
                 }
                 if rows.isEmpty {
@@ -75,7 +77,7 @@ struct TransactionsView: View {
                                 VStack(alignment: .leading, spacing: 3) { Text(t.merchant).font(.system(size: 12, weight: .medium)).lineLimit(1); if t.status == .pending { Text("Pending").font(.system(size: 9)).foregroundStyle(TallyBookTheme.ochre) } }
                             }.padding(.vertical, 5)
                         }.width(min: 130, ideal: compactTable ? 170 : 230, max: compactTable ? 230 : 450)
-                        TableColumn("Category") { t in Text(t.kind == .transfer ? "Transfer" : FinanceEngine.categoryName(t.categoryID, in: state)).font(.system(size: 10)).foregroundStyle(t.categoryID == nil && t.kind == .expense ? TallyBookTheme.coral : TallyBookTheme.secondary).padding(.horizontal, 8).padding(.vertical, 4).background(TallyBookTheme.raised.opacity(0.7), in: Capsule()) }.width(min: 90, ideal: compactTable ? 100 : 135, max: compactTable ? 120 : 170)
+                        TableColumn("Category") { t in Text(t.kind == .transfer ? "Transfer" : !t.splits.isEmpty ? "Split" : FinanceEngine.categoryName(t.categoryID, in: state)).font(.system(size: 10)).foregroundStyle(t.categoryID == nil && t.kind == .expense && t.splits.isEmpty ? TallyBookTheme.coral : TallyBookTheme.secondary).padding(.horizontal, 8).padding(.vertical, 4).background(TallyBookTheme.raised.opacity(0.7), in: Capsule()) }.width(min: 90, ideal: compactTable ? 100 : 135, max: compactTable ? 120 : 170)
                         TableColumn("Account") { t in Text(state.accounts.first { $0.id == t.accountID }?.name ?? "Unknown").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineLimit(1) }.width(min: 85, ideal: compactTable ? 100 : 135, max: compactTable ? 120 : 170)
                         TableColumn("Amount", value: \.signedAmount) { t in Text(tallyMoney(t.signedAmount, currency: state.accounts.first { $0.id == t.accountID }?.currency ?? state.currency, decimals: 2)).font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(t.kind == .income ? TallyBookTheme.forest : TallyBookTheme.ink).frame(maxWidth: .infinity, alignment: .trailing) }.width(min: 100, ideal: 110, max: 130)
                     }.id(compactTable).tableStyle(.inset(alternatesRowBackgrounds: false)).scrollContentBackground(.hidden)
@@ -87,6 +89,10 @@ struct TransactionsView: View {
                 }
                 HStack { Text("\(rows.count) transactions"); Spacer(); Label("Changes saved locally", systemImage: "checkmark.circle") }.font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
             }.padding(32)
+            .onChange(of: model.transactionFilter, initial: true) { _, filter in
+                if let filter { loadFilter(filter); reviewOnly = false; model.transactionFilter = nil }
+            }
+            .onChange(of: rows.map(\.id)) { _, ids in selection.formIntersection(ids) }
             .onGeometryChange(for: Bool.self) { $0.size.width < 1000 } action: { compactTable=$0 }
             .sheet(item: $editing) { TransactionEditor(transaction: $0) }
             .sheet(isPresented: $add) { TransactionEditor(transaction: nil) }
@@ -120,7 +126,7 @@ struct TransactionsView: View {
     private func currentFilter(name:String)->SavedTransactionFilter{SavedTransactionFilter(name:name,query:search,accountID:account,categoryID:category,kind:kindFilter,status:statusFilter,startDate:startDate,endDate:endDate,owner:ownerFilter,minimumAmount:minimumAmount,maximumAmount:maximumAmount,tag:tagFilter)}
     private func loadFilter(_ f:SavedTransactionFilter){search=f.query;account=f.accountID;category=f.categoryID;kindFilter=f.kind;statusFilter=f.status;startDate=f.startDate;endDate=f.endDate;ownerFilter=f.owner;minimumAmount=f.minimumAmount;maximumAmount=f.maximumAmount;tagFilter=f.tag;selection=[]}
     private func filterEditor(_ state:FinanceState)->some View{
-        EditorFrame(title:"Filters",subtitle:"Combine filters to focus your transaction history.",saveTitle:"Apply filters",canSave:(startDate.isEmpty || ImportEngine.isISODate(startDate)) && (endDate.isEmpty || ImportEngine.isISODate(endDate)) && (minimumAmount.isEmpty || tallyDecimal(minimumAmount) != nil) && (maximumAmount.isEmpty || tallyDecimal(maximumAmount) != nil),cancel:{moreFilters=false},save:{moreFilters=false}){
+        EditorFrame(title:"Filters",subtitle:"Combine filters to focus your transaction history.",saveTitle:"Apply filters",canSave:(startDate.isEmpty || ImportEngine.isISODate(startDate)) && (endDate.isEmpty || ImportEngine.isISODate(endDate)) && (minimumAmount.isEmpty || tallyDecimal(minimumAmount) != nil) && (maximumAmount.isEmpty || tallyDecimal(maximumAmount) != nil),cancel:{loadFilter(previousFilter);reviewOnly=previousReview;moreFilters=false},save:{moreFilters=false}){
             VStack(alignment:.leading,spacing:18){
                 HStack{Field(title:"From · YYYY-MM-DD"){TextField("Any date",text:$startDate)};Field(title:"Through · YYYY-MM-DD"){TextField("Any date",text:$endDate)}}
                 HStack{Field(title:"Type"){Picker("Type",selection:$kindFilter){Text("All types").tag("");ForEach(TransactionKind.allCases,id:\.self){Text($0.rawValue.capitalized).tag($0.rawValue)}}.labelsHidden()};Field(title:"Status"){Picker("Status",selection:$statusFilter){Text("All statuses").tag("");Text("Posted").tag("posted");Text("Pending").tag("pending")}.labelsHidden()}}
@@ -172,7 +178,7 @@ struct TransactionEditor: View {
             return "Add an account in Accounts before recording a transaction."
         }
         guard let value = tallyDecimal(amount) else {
-            return amount.isEmpty ? "Enter an amount to get started." : "Enter a number for the amount."
+            return amount.isEmpty ? "Enter an amount to get started." : "Use a number like 1,234.56."
         }
         if merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Add a merchant or description." }
         if accountID.isEmpty { return "Choose an account." }

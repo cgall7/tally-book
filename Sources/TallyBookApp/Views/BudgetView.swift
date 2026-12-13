@@ -12,40 +12,41 @@ struct BudgetView: View {
     var body: some View {
         if let state = model.state {
             let overview = FinanceEngine.overview(state, month: month)
+            let activity = FinanceEngine.monthlyActivity(state, months: [month], through: overview.asOf)[month]
             let lines = state.budgets.filter { $0.month == month }
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     HStack {
                         PageHeading(title: "Budget", subtitle: "Plan vs. actual by category")
                         Spacer()
-                        Button { proposal = true } label: { Label("Build from my spending", systemImage: "sparkles") }.buttonStyle(TallyBookButtonStyle(prominent: true))
+                        if latestMonthWithSpending(state) != nil { Button { proposal = true } label: { Label("Build from my spending", systemImage: "sparkles") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
                     }
-                    HStack(spacing: 8) { Button { changeMonth(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).help("Previous month"); Text(tallyMonthLabel(month)).font(.system(size: 16, weight: .medium)).lineLimit(1).fixedSize().frame(minWidth: 135); Button { changeMonth(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).help("Next month"); if month != String(tallyToday().prefix(7)) { Button("This month") { month = String(tallyToday().prefix(7)) }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(TallyBookTheme.forest) }; Spacer(); Button("Edit monthly plan") { editBudget = true }.buttonStyle(TallyBookButtonStyle()) }
-                    if overview.spending == 0, let latest = latestMonthWithSpending(state) {
+                    HStack(spacing: 8) { Button { changeMonth(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).help("Previous month"); Text(tallyMonthLabel(month)).font(.system(size: 16, weight: .medium)).lineLimit(1).fixedSize().frame(minWidth: 135); Button { changeMonth(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).help("Next month"); if month != String(tallyToday().prefix(7)) { Button("This month") { month = String(tallyToday().prefix(7)) }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(TallyBookTheme.forest) }; Spacer(); Button(lines.isEmpty ? "Create monthly plan" : "Edit monthly plan") { editBudget = true }.buttonStyle(TallyBookButtonStyle()) }
+                    if (activity?.expenseCount ?? 0) == 0, let latest = latestMonthWithSpending(state), latest != month {
                         Button { month = latest } label: {
                             HStack(spacing: 7) {
                                 Image(systemName: "info.circle").font(.system(size: 11))
-                                Text(overview.incomeKnown ? "No expenses recorded in \(tallyMonthLabel(month)) yet. Show \(tallyMonthLabel(latest))." : "No transactions recorded in \(tallyMonthLabel(month)) yet. Show \(tallyMonthLabel(latest)).").font(.system(size: 11))
+                                Text(activity != nil ? "No expenses recorded in \(tallyMonthLabel(month)) yet. Show \(tallyMonthLabel(latest))." : "No transactions recorded in \(tallyMonthLabel(month)) yet. Show \(tallyMonthLabel(latest)).").font(.system(size: 11))
                             }.foregroundStyle(TallyBookTheme.secondary)
                         }.buttonStyle(.plain).help("Jump to the most recent month with spending")
                     }
-                    BudgetBreakdownCard(state: state, overview: overview)
+                    BudgetBreakdownCard(state: state, overview: overview, activity: activity)
                     BudgetOverspendCard(month: month, onSelect: { category, cardMonth in detailMonth = cardMonth; detailCategory = category })
                     TallyBookCard {
                         VStack(alignment: .leading, spacing: 23) {
                             HStack { SectionHeading(title: "Monthly plan", subtitle: "Planned and spent by category"); Spacer(); Pill(text: "No rollover", icon: "calendar") }
-                            if lines.isEmpty { EmptyState(icon: "chart.bar", title: "No plan for this month", detail: "Build one from your spending history, then adjust each category.", action: "Create a plan", perform: { proposal = true }).frame(height: 220) }
+                            if lines.isEmpty { Text("Set category amounts with Create monthly plan. You can start before importing any statements.").foregroundStyle(TallyBookTheme.secondary) }
                             else {
                                 HStack { Text("CATEGORY").frame(maxWidth: .infinity, alignment: .leading); Text("SPENT").frame(width: 90, alignment: .trailing); Text("PLANNED").frame(width: 90, alignment: .trailing); Text("REMAINING").frame(width: 100, alignment: .trailing) }.font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(TallyBookTheme.secondary)
-                                ForEach(lines.sorted { $0.planned > $1.planned }) { line in budgetRow(line, state: state) }
+                                ForEach(lines.sorted { $0.planned > $1.planned }) { line in budgetRow(line, state: state, spent: activity?.spendingByCategory[line.categoryID] ?? 0) }
                                 let unplanned = state.categories.filter { category in
-                                    !lines.contains { $0.categoryID == category.id } && FinanceEngine.categorySpending(state, categoryID: category.id, month: month) > 0
+                                    !lines.contains { $0.categoryID == category.id } && (activity?.spendingByCategory[category.id] ?? 0) > 0
                                 }
                                 if !unplanned.isEmpty {
                                     Divider().padding(.vertical, 4)
                                     HStack { Text("SPENT WITHOUT A PLAN").frame(maxWidth: .infinity, alignment: .leading); Text("SPENT").frame(width: 90, alignment: .trailing) }.font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(TallyBookTheme.secondary)
                                     ForEach(unplanned) { category in
-                                        let spent = FinanceEngine.categorySpending(state, categoryID: category.id, month: month)
+                                        let spent = (activity?.spendingByCategory[category.id] ?? 0)
                                         Button {
                                             detailMonth = month
                                             detailCategory = category
@@ -53,7 +54,7 @@ struct BudgetView: View {
                                             HStack(spacing: 15) {
                                                 Image(systemName: category.icon).font(.system(size: 13)).frame(width: 37, height: 37).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 11))
                                                 VStack(alignment: .leading, spacing: 5) { Text(category.name).font(.system(size: 13, weight: .medium)); Text("No plan this month").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }.frame(maxWidth: .infinity, alignment: .leading)
-                                                AmountText(amount: spent, size: 13).frame(width: 90, alignment: .trailing)
+                                                AmountText(amount: spent, size: 13, currency: state.currency).frame(width: 90, alignment: .trailing)
                                             }.padding(.vertical, 2).contentShape(Rectangle())
                                         }.buttonStyle(.plain).help("View the transactions and set a plan for this category")
                                     }
@@ -75,8 +76,8 @@ struct BudgetView: View {
                                 Image(systemName: "leaf").font(.system(size: 24, weight: .light)).foregroundStyle(TallyBookTheme.forest)
                                 SectionHeading(title: "Left after the plan")
                                 let plannedGoals = state.goals.reduce(Decimal(0)) { $0 + $1.monthlyContribution }
-                                Text("\(tallyMoney(plannedGoals)) planned toward your goals each month.").font(.system(size: 13)).lineSpacing(4)
-                                if overview.incomeKnown { let headroom = overview.income - overview.budgetTotal - plannedGoals; Text(headroom >= 0 ? "\(tallyMoney(headroom)) remains after your spending plan and goal contributions." : "Your plan needs \(tallyMoney(-headroom)) more income or lower commitments.").font(.system(size: 12)).foregroundStyle(headroom >= 0 ? TallyBookTheme.secondary : TallyBookTheme.coral).lineSpacing(4) }
+                                Text("\(tallyMoney(plannedGoals, currency: state.currency)) planned toward your goals each month.").font(.system(size: 13)).lineSpacing(4)
+                                if overview.incomeKnown { let headroom = overview.income - overview.budgetTotal - plannedGoals; Text(headroom >= 0 ? "\(tallyMoney(headroom, currency: state.currency)) remains after your spending plan and goal contributions." : "Your plan needs \(tallyMoney(-headroom, currency: state.currency)) more income or lower commitments.").font(.system(size: 12)).foregroundStyle(headroom >= 0 ? TallyBookTheme.secondary : TallyBookTheme.coral).lineSpacing(4) }
                                 else { Text("Income is incomplete, so available savings can't yet be estimated.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
                                 Button("View goals →") { model.selectedPage = "Goals" }.buttonStyle(.plain).font(.system(size: 12, weight: .semibold))
                             }
@@ -89,11 +90,10 @@ struct BudgetView: View {
     private func changeMonth(_ offset: Int) { month = String(FinanceDate.addingMonths(offset, to: month + "-01").prefix(7)) }
     /// The newest month at or before now that actually has posted spending.
     private func latestMonthWithSpending(_ state: FinanceState) -> String? {
-        let months = Set(state.transactions.filter { $0.kind == .expense && $0.status == .posted }.map { String($0.date.prefix(7)) })
+        let months = Set(state.transactions.filter { $0.kind == .expense && $0.status == .posted && $0.date <= FinanceDate.today }.map { String($0.date.prefix(7)) })
         return months.filter { $0 <= String(tallyToday().prefix(7)) }.max()
     }
-    private func budgetRow(_ line: BudgetLine, state: FinanceState) -> some View {
-        let spent = FinanceEngine.categorySpending(state, categoryID: line.categoryID, month: month)
+    private func budgetRow(_ line: BudgetLine, state: FinanceState, spent: Decimal) -> some View {
         let cat = state.categories.first { $0.id == line.categoryID }
         return Button {
             detailMonth = month
@@ -109,9 +109,9 @@ struct BudgetView: View {
                         }
                         GeometryReader { geo in ZStack(alignment: .leading) { Capsule().fill(TallyBookTheme.raised); Capsule().fill(spent > line.planned ? TallyBookTheme.coral : TallyBookTheme.chart.opacity(0.7)).frame(width: max(0, geo.size.width * min(line.planned > 0 ? tallyNumber(spent / line.planned) : 0, 1))) } }.frame(height: 4, alignment: .leading).frame(maxWidth: 220)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    AmountText(amount: spent, size: 13).frame(width: 90, alignment: .trailing)
-                    AmountText(amount: line.planned, size: 13).foregroundStyle(TallyBookTheme.secondary).frame(width: 90, alignment: .trailing)
-                    AmountText(amount: line.planned - spent, size: 13).foregroundStyle(spent > line.planned ? TallyBookTheme.coral : TallyBookTheme.forest).frame(width: 100, alignment: .trailing)
+                    AmountText(amount: spent, size: 13, currency: state.currency).frame(width: 90, alignment: .trailing)
+                    AmountText(amount: line.planned, size: 13, currency: state.currency).foregroundStyle(TallyBookTheme.secondary).frame(width: 90, alignment: .trailing)
+                    AmountText(amount: line.planned - spent, size: 13, currency: state.currency).foregroundStyle(spent > line.planned ? TallyBookTheme.coral : TallyBookTheme.forest).frame(width: 100, alignment: .trailing)
                 }
                 Divider().overlay(TallyBookTheme.line.opacity(0.5))
             }.contentShape(Rectangle())
@@ -129,7 +129,7 @@ struct BudgetOverspendCard: View {
             let lines = state.budgets.filter { $0.month == previousMonth }
             let rows = lines.compactMap { line -> (category: FinanceCore.Category, planned: Decimal, spent: Decimal)? in
                 guard let category = state.categories.first(where: { $0.id == line.categoryID }) else { return nil }
-                let spent = FinanceEngine.categorySpending(state, categoryID: line.categoryID, month: previousMonth)
+                let spent = FinanceEngine.monthlyActivity(state, months: [previousMonth], through: FinanceDate.today)[previousMonth]?.spendingByCategory[line.categoryID] ?? 0
                 guard spent > line.planned else { return nil }
                 return (category, line.planned, spent)
             }.sorted { ($0.spent - $0.planned) > ($1.spent - $1.planned) }
@@ -157,7 +157,7 @@ struct BudgetOverspendCard: View {
                                             ZStack(alignment: .leading) {
                                                 Capsule().fill(TallyBookTheme.raised)
                                                 if ratio > 1 {
-                                                    Capsule().fill(TallyBookTheme.coral.opacity(0.85)).frame(width: max(2, geo.size.width * (1 - plannedWidth)))
+                                                    Capsule().fill(TallyBookTheme.coral.opacity(0.85)).frame(width: max(2, geo.size.width - plannedWidth))
                                                     Capsule().fill(TallyBookTheme.chart.opacity(0.8)).frame(width: plannedWidth)
                                                 } else {
                                                     Capsule().fill(TallyBookTheme.chart.opacity(0.8)).frame(width: max(2, geo.size.width * ratio))

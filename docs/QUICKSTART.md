@@ -12,7 +12,7 @@ Open **Settings** in the sidebar or press **⌘,**. The Appearance section offer
 
 ## Establish accurate balances
 
-In Accounts, enter each account’s opening balance and date. The opening balance means the balance **before transactions on that date**. Transactions from that date onward affect the balance; earlier imports remain in history but are already represented by the opening balance. Use a negative opening balance for money owed on a card or loan.
+In Accounts, enter each account’s opening balance and date. The opening balance means the balance **before transactions on that date**. Transactions from that date onward affect the balance; earlier imports remain in history but are already represented by the opening balance. For money owed, select **Amount owed** and enter a positive figure. Choose **Overpaid credit** for a credit balance. Use a decimal point and optional comma grouping, such as 1,234.56.
 
 For brokerage accounts, choose **Investment cash + holdings** and enter only the uninvested cash as the opening balance. Import holdings separately. For a house or other manually valued asset, record dated valuations. Do not enter the same asset in two different accounts.
 
@@ -36,9 +36,15 @@ If you would rather not download files at all, SimpleFIN is a small paid service
 
 The bridge is off until you turn it on. Its credential lives in a protected local file rather than in your vault, so backups and exports never carry it, and turning it off deletes it. Imported transactions stay. See [SIMPLEFIN.md](SIMPLEFIN.md).
 
+## Check the last six months
+
+Reports uses posted activity through today. Choose a month to open its posted transactions. A dash marks missing information, including missing dated rates. A fully refunded expense can show a real zero. Difference appears only when each month has recorded income and expenses with usable exchange rates. These totals do not establish that all statements were imported.
+
+To update a position, open it in Portfolio and record a dated value. Its account and symbol stay fixed. Add a different position separately.
+
 ## Shape your plan
 
-In Budget, choose **Build from my spending**. The proposal explains its observed history and uses completed months. Adjust the category amounts and accept the plan. Missing income is displayed as unknown; it is never inferred from credit-card spending. Add or confirm recurring items in Settings to support the cash forecast.
+In Budget, start with **Create monthly plan** or choose **Build from my spending** after recording expenses. The proposal explains its observed history and uses completed months. Adjust the category amounts and accept the plan. Missing income is displayed as unknown; it is never inferred from credit-card spending. Add or confirm recurring items in Settings to support the cash forecast.
 
 The month control above the plan moves one month at a time and defaults to the current month; **This month** returns to it. When a month has no imported activity yet, the page offers the most recent month that does. Select any category row to open it: the sheet opens on the month you were viewing, lets you step through months, and lists every posted transaction behind the amount, newest first, with the count and total. Spending in categories that have no plan line appears under **Spent without a plan** and opens the same sheet.
 
@@ -65,7 +71,7 @@ Create an encrypted backup in Settings and keep its password separately. Restore
 | ⌘N | Add a transaction |
 | ⇧⌘N | Create an environment |
 | ⌘I | Import statements |
-| ⌘K | Search commands and navigate |
+| ⌘K | Go to a page or search Transactions |
 | ⌘F | Focus search on Transactions |
 | ⌘, | Open Settings |
 | ⌘Z | Undo the last eligible financial change |

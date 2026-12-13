@@ -9,12 +9,12 @@ Requires macOS 15+ and Xcode with Swift 6.1 or newer. The initial dependency res
 ```sh
 ./scripts/build.sh
 open dist/Tally Book.app
-./scripts/test.sh
+TALLYBOOK_TEST_MCP_EXECUTABLE="$PWD/dist/tallybook-mcp" ./scripts/test.sh -c release
 ```
 
 The supplied bundle targets Apple Silicon and is locally signed, not notarized for public distribution. Run `./scripts/signing-setup.sh` once before building: it creates a stable self-signed identity (and trusts that one certificate locally) so macOS stops asking for your login password to unlock the vault after each rebuild. Without a usable stable local signing identity, `build.sh` exits without replacing the existing app. The source can be rebuilt with the available Mac toolchain. No Apple developer membership, bank account integration, Python runtime, Node runtime, or Homebrew installation is required to use the packaged app. The native bundle includes its helper at `Tally Book.app/Contents/MacOS/tallybook-mcp`.
 
-The default store is `~/Library/Application Support/Tally Book`. `TALLYBOOK_DATA_DIR` can select a separate directory for development/tests. Do not point tests at a real store.
+The default store is `~/Library/Application Support/TallyBook`. `TALLYBOOK_DATA_DIR` can select a separate directory for development/tests. Do not point tests at a real store.
 
 Start with [the quick-start walkthrough](docs/QUICKSTART.md), [import format notes](docs/IMPORTS.md), [agent setup](docs/MCP.md), and [the optional SimpleFIN bridge](docs/SIMPLEFIN.md).
 

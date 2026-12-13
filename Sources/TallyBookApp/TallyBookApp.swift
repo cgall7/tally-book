@@ -24,7 +24,7 @@ import AppKit
                 Button("Settings…") { model.selectedPage = "Settings" }
                     .keyboardShortcut(",", modifiers: .command)
             }
-            CommandGroup(replacing:.newItem){Button("New environment…"){model.showingNewEnvironment=true}.keyboardShortcut("n",modifiers:[.command,.shift]);Button("Import statements…"){model.showingImport=true}.keyboardShortcut("i").disabled(model.state==nil)}
+            CommandGroup(replacing:.newItem){Button("New environment…"){model.showingNewEnvironment=true}.keyboardShortcut("n",modifiers:[.command,.shift]);Button("Import statements…"){model.showingImport=true}.keyboardShortcut("i").disabled(!model.hasActiveAccounts)}
             CommandGroup(after:.undoRedo){Button("Undo last financial change"){model.undoLastChange()}.keyboardShortcut("z").disabled(model.state==nil)}
             CommandMenu("Vault"){Button("Lock environment"){model.lockCurrent()}.keyboardShortcut("l",modifiers:[.command,.shift]);Button("Lock all environments"){model.lockAll()};Button("Back up environment…"){model.backup()}.disabled(model.state==nil);Button("Restore backup…"){model.restore()}}
         }

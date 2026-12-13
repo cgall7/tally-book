@@ -14,6 +14,9 @@ struct AccountsView: View {
                     HStack { PageHeading(title: "Accounts", subtitle: "Balances as of \(tallyToday())"); Spacer(); Button { add = true } label: { Label("Add account", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
                     if !state.accounts.isEmpty {
                         let summary = FinanceEngine.overview(state)
+                        if let issue = summary.warnings.first(where: { $0.hasPrefix("Missing ") }) {
+                            Text(issue + " See Settings → Currency & valuation.").foregroundStyle(TallyBookTheme.coral)
+                        }
                         TallyBookCard {
                             HStack(alignment: .center, spacing: 24) {
                                 VStack(alignment: .leading, spacing: 8) {
@@ -114,7 +117,7 @@ struct AccountEditor: View {
         return proposed==account.valuationMode || (account.valuationMode == .ledger && proposed == .holdings)
     }
     var body: some View {
-        EditorFrame(title: account == nil ? "New account" : "Edit account", subtitle: model.activeEnvironment?.name ?? "", saveTitle: account == nil ? "Add account" : "Save account", canSave: !name.isEmpty && tallyDecimal(balance) != nil && currency.count == 3, cancel: { dismiss() }, save: save) {
+        EditorFrame(title: account == nil ? "New account" : "Edit account", subtitle: model.activeEnvironment?.name ?? "", saveTitle: account == nil ? "Add account" : "Save account", canSave: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && tallyDecimal(balance) != nil && currency.range(of: #"^[A-Za-z]{3}$"#, options: .regularExpression) != nil, guidance: tallyDecimal(balance) == nil ? amountExample : nil, cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 20) {
                 Field(title: "Account name") { TextField("Everyday checking", text: $name) }
                 HStack(spacing: 16) { Field(title: "Institution") { TextField("Bank or provider", text: $institution) }; Field(title: "Owner") { TextField("Shared", text: $owner) } }
@@ -131,7 +134,7 @@ struct AccountEditor: View {
                 }
                 HStack(spacing: 16) { Field(title: kind.isLiability ? (isCreditBalance ? "Credit balance (overpaid)" : "Amount owed") : mode == .manual ? "Current valuation" : mode == .holdings ? "Opening investment cash" : "Opening balance") { TextField("0.00", text: $balance) }; Field(title: mode == .manual ? "Valuation date" : "Opening date") { DatePicker("", selection: $date, displayedComponents: .date).labelsHidden() } }
                 if mode == .manual { Field(title: "Where this value came from · optional") { TextField("Zillow Zestimate, appraisal, county record", text: $valueSource) } }
-                Text(kind.isLiability ? (isCreditBalance ? "Enter the credit your lender owes you as a positive amount." : "Enter what you owe as a positive amount. Tally Book subtracts it from net worth.") : mode == .holdings ? "Enter cash only. Your holdings are valued separately and added once." : "The opening balance is the starting point before later transactions. Choose the date carefully when importing history.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
+                Text(mode == .manual ? "Use the value on the selected date." : kind.isLiability ? (isCreditBalance ? "Enter the credit your lender owes you as a positive amount." : "Enter what you owe as a positive amount. Tally Book subtracts it from net worth.") : mode == .holdings ? "Enter cash only. Your holdings are valued separately and added once." : "Enter the balance before any transactions on the opening date. Earlier transactions appear in history but do not change this balance.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
                 Toggle("Include in net worth", isOn: $included).toggleStyle(.switch).controlSize(.small).font(.system(size: 12))
             }
         }.onAppear {

@@ -1,8 +1,10 @@
-# Tally Book — current readiness pending QA
+# Tally Book for Mac 1.1.0 (4) · December 12, 2026
 
-The sections below preserve historical release evidence from 2026-10-29/30. They do not certify the current source or packaged artifacts.
+The local release suite executed 327 tests with 325 passing, two optional live Maple checks skipped and no failures. It used the signed MCP helper for the Unix broker integration test. ReleaseSafetyTests covers amount syntax, position identity, lock cleanup and posted evidence. The fixture with 100,000 rows and the import fixture with another 100,000 existing rows both passed.
 
-Current source includes optional SimpleFIN bank access and local AI workflows beyond that acceptance scope. Fresh automated, network-boundary, and native workflow checks are required before a current local-use verdict. Public distribution also requires Developer ID signing, notarization/stapling, and clean-Mac Gatekeeper verification; the supplied build remains locally signed.
+Native synthetic checks covered creating the first account, rejecting an ambiguous amount and saving the correction, updating a holding without creating another position, clearing search on lock, inspecting merchant evidence and drilling into a report month. The last changes after that UI pass use today's date for newly created demos and suppress an irrelevant Plan hint when no allocations exist.
+
+This evidence applies to local Mac use. It does not certify a live bank connection, live model responses, personal-vault authentication, the iPhone companion or public distribution. Distribution still requires Developer ID signing, notarization, stapling and clean-Mac testing.
 
 ## Historical local release record
 

@@ -12,8 +12,9 @@ struct GoalsView: View {
                     HStack(alignment: .top) {
                         PageHeading(title: "Savings goals", subtitle: "Progress at your current monthly contributions.")
                         Spacer()
-                        Button { add = true } label: { Label("New goal", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true))
+                        if !state.goals.isEmpty { Button { add = true } label: { Label("New goal", systemImage: "plus") }.buttonStyle(TallyBookButtonStyle(prominent: true)) }
                     }
+                    if !state.goals.isEmpty {
                     HStack(spacing: 30) {
                         goalMetric("SET ASIDE", value: state.goals.reduce(Decimal(0)) { $0 + FinanceEngine.goalProjection($1, in: state).funded }, currency: state.currency)
                         Divider().frame(height: 45)
@@ -21,7 +22,7 @@ struct GoalsView: View {
                         Divider().frame(height: 45)
                         goalMetric("AVAILABLE FOR GOALS", value: FinanceEngine.availableForGoals(state), currency: state.currency)
                     }.padding(.vertical, 17)
-                    if state.goals.isEmpty { EmptyState(icon: "flag", title: "No goals yet", detail: "Set a target amount and date. Tally Book works out the monthly contribution.", action: "Create your first goal", perform: { add = true }).frame(height: 330) }
+                    } else { EmptyState(icon: "flag", title: "No goals yet", detail: "Choose a target and date to see how much to set aside each month. You can link savings later.", action: "Create your first goal", perform: { add = true }).frame(height: 330) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 22)], spacing: 22) {
                         ForEach(state.goals.sorted { $0.priority < $1.priority }) { goal in
                             let projection=FinanceEngine.goalProjection(goal,in:state)
@@ -89,7 +90,7 @@ struct GoalEditor: View {
     private var draft: Goal {
         Goal(id: goal?.id ?? draftID, name: name, kind: kind, targetAmount: kind == .house ? house.cashTarget : tallyDecimal(target) ?? 0, targetDate: tallyISODate(date), monthlyContribution: tallyDecimal(contribution) ?? 0, beneficiary: beneficiary, priority: goal?.priority ?? 1, annualGrowthRate: tallyDecimal(growth) ?? 0, inflationRate: tallyDecimal(inflation) ?? 0, allocations: allocations.compactMap { id, value in guard let amount = tallyDecimal(value), amount > 0 else { return nil }; return GoalAllocation(accountID: id, amount: amount) }, eligibleAccountIDs: showOtherAccounts ? allocations.filter { (tallyDecimal($0.value) ?? 0) > 0 }.map(\.key) : [], housePlan: kind == .house ? house : nil, revision: (goal?.revision ?? 0) + 1)
     }
-    private var valid: Bool { (kind != .house || [purchase, down, closing, moving, reserves, rate, tax, insurance, hoa].allSatisfy { tallyDecimal($0) != nil }) && !name.isEmpty && draft.targetAmount > 0 && tallyDecimal(contribution) != nil && tallyDecimal(growth) != nil && tallyDecimal(inflation) != nil && allocations.values.allSatisfy { $0.isEmpty || tallyDecimal($0) != nil } }
+    private var valid: Bool { (kind != .house || [purchase, down, closing, moving, reserves, rate, tax, insurance, hoa].allSatisfy { tallyDecimal($0) != nil }) && !name.isEmpty && draft.targetAmount > 0 && tallyDecimal(contribution) != nil && tallyDecimal(growth) != nil && tallyDecimal(inflation) != nil && allocations.values.allSatisfy { $0.isEmpty || (tallyDecimal($0) ?? -1) >= 0 } }
     private var currency: String { model.state?.currency ?? "USD" }
 
     var body: some View {
@@ -215,6 +216,9 @@ struct GoalEditor: View {
                         .textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 105)
                         .accessibilityLabel("Amount set aside from " + account.name)
                 }
+                if let input = allocations[account.id], !input.isEmpty, (tallyDecimal(input) ?? -1) < 0 {
+                    Text("Set aside zero or more. " + amountExample).font(.caption).foregroundStyle(TallyBookTheme.coral)
+                }
             }
             Toggle("Include other asset accounts", isOn: $showOtherAccounts)
             if showOtherAccounts {
@@ -264,6 +268,7 @@ struct GoalEditor: View {
     }
     private func save() {
         guard environmentID == model.activeEnvironment?.id else { model.error = "Reopen this goal in its original environment."; return }
+        guard valid else { return }
         let value = draft
         model.mutate(label: goal == nil ? "Created goal" : "Updated goal") { state in
             if let original = goal {

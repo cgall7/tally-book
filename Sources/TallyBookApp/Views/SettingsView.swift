@@ -48,11 +48,13 @@ struct SettingsView: View {
                     PageHeading(title: "Settings", subtitle: "Manage this Mac and your financial environments.")
                     Spacer()
                     Menu("Go to section") {
-                        ForEach(["About Tally Book", "Appearance", "Environments", "Statements", "Bank connection", "Private AI", "Agent access", "Backup & export"], id: \.self) { name in
+                        ForEach(["About Tally Book", "Appearance", "Environments", "Private AI", "Backup & export"], id: \.self) { name in
                             Button(name) { scroll.scrollTo(name, anchor: .top) }
                         }
                         if model.state != nil {
-                            Button("Categorization rules") { scroll.scrollTo("Categorization rules", anchor: .top) }
+                            ForEach(["Statements", "Bank connection", "Request history", "Agent access", "Categorization rules", "Payees", "Recurring items", "Currency & valuation", "Change history"], id: \.self) { name in
+                                Button(name) { scroll.scrollTo(name, anchor: .top) }
+                            }
                         }
                     }.fixedSize()
                 }
@@ -83,6 +85,7 @@ struct SettingsView: View {
                         Text("Off by default. Existing agent profiles always remain bound to their original environment.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
                     }
                 }.id("Environments")
+                if model.state != nil {
                 TallyBookCard {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack { SectionHeading(title: "Statement inbox", subtitle: "Imports statements from a folder you choose"); Spacer(); if model.inboxPath != nil { Button("Check now") { model.checkInbox() }.buttonStyle(TallyBookButtonStyle(prominent: true)) } }
@@ -103,8 +106,7 @@ struct SettingsView: View {
                 }.id("Statements")
                 StatementsCard()
                 BankBridgeCard().id("Bank connection")
-                PrivateAICard(ask: model.ask).id("Private AI")
-                EgressLedgerCard()
+                EgressLedgerCard().id("Request history")
                 TallyBookCard {
                     VStack(alignment: .leading, spacing: 20) {
                         HStack { SectionHeading(title: "Agent access", subtitle: "Connections belong only to \(model.activeEnvironment?.name ?? "this environment")."); Spacer(); Pill(text: model.agentEnabled ? "Access enabled" : "Access disabled", color: model.agentEnabled ? TallyBookTheme.forest : TallyBookTheme.secondary, icon: "link") }
@@ -131,6 +133,10 @@ struct SettingsView: View {
 
                     }
                 }.id("Agent access")
+                } else if let env = model.activeEnvironment {
+                    Button("Unlock to manage statements, connections and rules") { model.unlockEnvironment(id: env.id) }.buttonStyle(TallyBookButtonStyle())
+                }
+                PrivateAICard(ask: model.ask).id("Private AI")
                 TallyBookCard {
                     VStack(alignment: .leading, spacing: 20) {
                         SectionHeading(title: "Backup & export", subtitle: "Encrypted local backups, plaintext exports")
@@ -182,24 +188,24 @@ struct SettingsView: View {
                             Spacer()
                             Button("Review payees") { payees = true }.buttonStyle(TallyBookButtonStyle())
                         }
-                    }
+                    }.id("Payees")
                     TallyBookCard {
                         VStack(alignment: .leading, spacing: 17) {
                             HStack { SectionHeading(title: "Recurring items", subtitle: "Confirmed items feed the cash forecast."); Spacer(); Button("Find patterns") { recurringSuggestions=true }.buttonStyle(TallyBookButtonStyle()); Button("Add") { recurring=true }.buttonStyle(TallyBookButtonStyle()) }
                             ForEach(state.recurring) { item in HStack { Image(systemName: item.kind == .income ? "arrow.down.left" : "arrow.up.right").frame(width: 25); VStack(alignment: .leading, spacing: 4) { Text(item.name).font(.system(size: 12)); Text("Day \(item.dayOfMonth) each month · \(item.isConfirmed ? "Confirmed" : "Suggested")").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); Text(tallyMoney(item.amount,currency:state.accounts.first{$0.id==item.accountID}?.currency ?? state.currency,decimals:2)).font(.system(size:13,weight:.medium)).monospacedDigit(); Button(item.isConfirmed ? "Edit" : "Review") { editingRecurring=item }.buttonStyle(.plain).font(.system(size:11)); Button { model.mutate(label: "Removed recurring item") { $0.recurring.removeAll { $0.id == item.id } } } label: { Image(systemName: "xmark").font(.system(size: 10)) }.buttonStyle(.plain).foregroundStyle(TallyBookTheme.secondary) } }
                             if state.recurring.isEmpty { Text("Add expected income and bills to see what is coming.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
                         }
-                    }
+                    }.id("Recurring items")
                     TallyBookCard {
                         HStack { SectionHeading(title: "Currency & valuation", subtitle: "Reporting currency: \(state.currency). Foreign accounts need a dated rate."); Spacer(); Button("Record exchange rate") { exchange=true }.buttonStyle(TallyBookButtonStyle()) }
-                    }
-                }
+                    }.id("Currency & valuation")
                 TallyBookCard {
                     VStack(alignment: .leading, spacing: 17) {
                         HStack { SectionHeading(title: "Change history", subtitle: "Edits from you and your agents"); Spacer(); Button("Undo last eligible change") { model.undoLastChange() }.buttonStyle(TallyBookButtonStyle()).disabled(model.recentChanges.isEmpty) }
                         ForEach(Array(model.recentChanges.prefix(12))) { entry in HStack(alignment: .top, spacing: 12) { Image(systemName: entry.undone ? "arrow.uturn.backward.circle" : "checkmark.circle").foregroundStyle(TallyBookTheme.forest); VStack(alignment: .leading, spacing: 4) { Text(entry.label).font(.system(size: 12)); Text("\(entry.actor) · \(entry.date)").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }; Spacer(); if entry.undone { Pill(text: "Undone") } } }
                         if model.recentChanges.isEmpty { Text("No changes yet.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary) }
                     }
+                }.id("Change history")
                 }
             }.padding(32)
         }

@@ -51,20 +51,23 @@ public enum Advisor {
     /// or a plan instead of an empty one.
     public static func focusMonth(_ state: FinanceState, asOf: String = FinanceDate.today) -> String {
         let current = FinanceDate.month(asOf)
-        let hasActivity = state.transactions.contains { $0.status == .posted && FinanceDate.month($0.date) == current }
+        let hasActivity = state.transactions.contains { $0.status == .posted && $0.date <= asOf && FinanceDate.month($0.date) == current }
         let hasPlan = state.budgets.contains { $0.month == current }
         if hasActivity || hasPlan { return current }
-        let months = state.transactions
+        let mostRecentMonth = state.transactions.lazy
             .filter { $0.status == .posted && $0.date <= asOf }
             .map { FinanceDate.month($0.date) }
-        return months.max() ?? current
+            .max()
+        return mostRecentMonth ?? current
     }
 
     /// Builds the brief. `recentTransactions` caps the transaction listing and
     /// `characterLimit` is a hard ceiling: sections are dropped from the bottom
     /// before the ceiling is exceeded, so a long ledger can never overflow a
     /// small model's window.
-    public static func brief(_ state: FinanceState, focus: AskFocus = .overview, asOf: String = FinanceDate.today, recentTransactions: Int = Advisor.recentTransactionLimit, characterLimit: Int = 16_000) -> AdvisorBrief {
+    public static func brief(_ ledger: FinanceState, focus: AskFocus = .overview, asOf: String = FinanceDate.today, recentTransactions: Int = Advisor.recentTransactionLimit, characterLimit: Int = 16_000) -> AdvisorBrief {
+        var state = ledger
+        state.transactions = ledger.transactions.filter { $0.date <= asOf }
         let scope = scope(state, asOf: asOf)
         let month = scope.month
         let overview = FinanceEngine.overview(state, month: month, asOf: asOf)
@@ -108,11 +111,10 @@ public enum Advisor {
 
         // Trailing months, so the model can talk about a trend without guessing.
         var history = ["RECENT MONTHS (spending excluding transfers):"]
+        let monthly = FinanceEngine.monthlyActivity(state, months: Set(scope.months), includeCategories: false)
         for past in scope.months.sorted() {
-            let spending = FinanceEngine.monthlySpending(state, month: past)
-            let income = FinanceEngine.monthlyIncome(state, month: past)
             let planned = state.budgets.filter { $0.month == past }.reduce(Decimal(0)) { $0 + $1.planned }
-            history.append("- \(past): spent \(money(spending)), income \(money(income)), planned \(money(planned))")
+            history.append("- \(past): \(flowDescription(monthly[past])), planned \(money(planned))")
         }
         sections.append(history.joined(separator: "\n"))
 
@@ -318,14 +320,16 @@ public enum Advisor {
             }
         }
         lines.append("SPENDING BY MONTH (last 12):")
+        let monthly = FinanceEngine.monthlyActivity(state, months: Set(months), includeCategories: false)
         for month in months {
-            lines.append("- \(month): spent \(money(FinanceEngine.monthlySpending(state, month: month))), income \(money(FinanceEngine.monthlyIncome(state, month: month)))")
+            lines.append("- \(month): \(flowDescription(monthly[month]))")
         }
         return lines.joined(separator: "\n")
     }
 
     static func budgetFocus(_ state: FinanceState, asOf: String) -> String {
         let months = trailingMonths(4, asOf: asOf)
+        let spending = FinanceEngine.categorySpendingByMonth(state, months: Set(months))
         let focus = scope(state, asOf: asOf).month
         var lines = ["BUDGET IN FOCUS (\(focus) and the three months before it, planned/spent):"]
         var rows: [(name: String, total: Decimal, cells: [String])] = []
@@ -334,7 +338,7 @@ public enum Advisor {
             var total = Decimal(0)
             for month in months {
                 let planned = state.budgets.first { $0.month == month && $0.categoryID == category.id }?.planned
-                let spent = FinanceEngine.categorySpending(state, categoryID: category.id, month: month)
+                let spent = spending[month]?[category.id] ?? 0
                 if planned == nil && spent == 0 { continue }
                 total += spent
                 cells.append("\(month) \(planned.map { money($0) } ?? "no plan")/\(money(spent))")
@@ -348,7 +352,7 @@ public enum Advisor {
         var overruns: [(month: String, name: String, over: Decimal)] = []
         for month in months {
             for line in state.budgets where line.month == month {
-                let spent = FinanceEngine.categorySpending(state, categoryID: line.categoryID, month: month)
+                let spent = spending[month]?[line.categoryID] ?? 0
                 if spent > line.planned {
                     overruns.append((month, FinanceEngine.categoryName(line.categoryID, in: state), spent - line.planned))
                 }
@@ -451,19 +455,28 @@ public enum Advisor {
         return lines.joined(separator: "\n")
     }
 
+    static func flowDescription(_ activity: FinanceEngine.MonthlyActivity?, includeNet: Bool = false) -> String {
+        guard let activity else { return "no posted records" }
+        let spending = activity.recordedSpending
+        let income = activity.recordedIncome
+        var text = "spent \(spending.map(money) ?? "unknown"), income \(income.map(money) ?? "unknown")"
+        if includeNet, let income, let spending { text += ", net \(money(income - spending))" }
+        if activity.missingConversion { text += " (missing exchange rate)" }
+        return text
+    }
+
     static func reportsFocus(_ state: FinanceState, asOf: String) -> String {
         let months = trailingMonths(12, asOf: asOf)
+        let monthly = FinanceEngine.monthlyActivity(state, months: Set(months), through: asOf)
         var lines = ["MONTHLY TOTALS (last 12 months):"]
         for month in months {
-            let spending = FinanceEngine.monthlySpending(state, month: month)
-            let income = FinanceEngine.monthlyIncome(state, month: month)
             let planned = state.budgets.filter { $0.month == month }.reduce(Decimal(0)) { $0 + $1.planned }
-            lines.append("- \(month): income \(money(income)), spent \(money(spending)), planned \(money(planned)), net \(money(income - spending))")
+            lines.append("- \(month): \(flowDescription(monthly[month], includeNet: true)), planned \(money(planned))")
         }
         var categories: [String: (name: String, total: Decimal)] = [:]
         for month in months {
             for category in state.categories {
-                let spent = FinanceEngine.categorySpending(state, categoryID: category.id, month: month)
+                let spent = monthly[month]?.spendingByCategory[category.id] ?? 0
                 guard spent != 0 else { continue }
                 var entry = categories[category.id] ?? (category.name, 0)
                 entry.total += spent
@@ -518,15 +531,18 @@ public enum Advisor {
 
     static func budgetSection(_ state: FinanceState, month: String, overview: FinancialOverview) -> String {
         let lines = state.budgets.filter { $0.month == month }
-        var out = ["\(month) BUDGET VS ACTUAL:",
-                   "Planned \(money(overview.budgetTotal)), spent \(money(overview.spending)), remaining \(money(overview.budgetRemaining))",
-                   "Income recorded \(money(overview.income))\(overview.incomeKnown ? "" : " (incomplete)")"]
+        let activity = FinanceEngine.monthlyActivity(state, months: [month], through: overview.asOf)[month]
+        var out = ["\(month) BUDGET VS ACTUAL:", "Planned \(money(overview.budgetTotal)), \(flowDescription(activity))"]
+        if !lines.isEmpty, activity?.recordedSpending != nil {
+            out.append("Remaining \(money(overview.budgetRemaining))")
+        }
         if lines.isEmpty {
             out.append("No budget is set for this month.")
         } else {
+            let spending = activity?.spendingByCategory ?? [:]
             for line in lines.sorted(by: { $0.categoryID < $1.categoryID }) {
                 let name = FinanceEngine.categoryName(line.categoryID, in: state)
-                let spent = FinanceEngine.categorySpending(state, categoryID: line.categoryID, month: month)
+                let spent = spending[line.categoryID] ?? 0
                 let delta = spent - line.planned
                 out.append("- \(name): planned \(money(line.planned)), spent \(money(spent)), \(delta > 0 ? "over by \(money(delta))" : "under by \(money(-delta))")")
             }
@@ -541,11 +557,8 @@ public enum Advisor {
     }
 
     static func categoryActivity(_ state: FinanceState, month: String) -> [CategoryRow] {
-        var spent: [String: Decimal] = [:]
-        for category in state.categories {
-            let value = FinanceEngine.categorySpending(state, categoryID: category.id, month: month)
-            if value != 0 { spent[category.id] = value }
-        }
+        let spent = (FinanceEngine.categorySpendingByMonth(state, months: [month])[month] ?? [:])
+            .filter { $0.value != 0 }
         let planned = Dictionary(state.budgets.filter { $0.month == month }.map { ($0.categoryID, $0.planned) }, uniquingKeysWith: { first, _ in first })
         let names = Dictionary(state.categories.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         return (Set(spent.keys).union(planned.keys)).compactMap { id in

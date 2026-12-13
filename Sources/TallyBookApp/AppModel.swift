@@ -35,8 +35,7 @@ struct InboxException: Identifiable {
     @Published var activeEnvironment:EnvironmentInfo? {
         didSet {
             if oldValue?.id != activeEnvironment?.id {
-                inboxExceptions = []
-                inboxSummary = nil
+                clearTransientDetails()
                 invalidateBridgeSession()
                 ask.clearAll()
             }
@@ -84,6 +83,26 @@ struct InboxException: Identifiable {
     @Published var selectedPage="Overview"
     @Published var error:String?
     @Published var showingImport=false
+    @Published var showingTransaction = false
+    @Published var transactionFilter: SavedTransactionFilter?
+    var hasActiveAccounts: Bool { state?.accounts.contains { !$0.isArchived } == true }
+
+    func openTransactions(_ filter: SavedTransactionFilter) {
+        guard state != nil else { return }
+        transactionFilter = filter
+        selectedPage = "Transactions"
+    }
+
+    private func clearTransientDetails() {
+        inboxExceptions = []
+        inboxSummary = nil
+        agentConfiguration = nil
+        transactionFilter = nil
+        showingTransaction = false
+        showingImport = false
+        notice = nil
+        error = nil
+    }
     @Published var showingNewEnvironment=false
     @Published var isBusy=false
     @Published var notice:String?
@@ -121,19 +140,17 @@ struct InboxException: Identifiable {
     var isLocked:Bool{state==nil}
     var storagePath:String{root.path}
     var socketPath:String{root.appendingPathComponent("broker.sock").path}
-    init(){
-        root=Self.resolvedRoot()
-        Self.adoptLegacyPreferences()
+    init(temporaryRoot: URL? = nil) {
+        root = temporaryRoot ?? Self.resolvedRoot()
+        if temporaryRoot == nil { Self.adoptLegacyPreferences() }
         ask.recordEgress = { [weak self] record in self?.appendEgress(record) }
         do {
             registry=try EnvironmentRegistry.read(at:root);environments=registry.environments.filter{!$0.archived};archivedEnvironments=registry.environments.filter{$0.archived}
             activeEnvironment=environments.first{$0.id==registry.selectedID} ?? environments.first
-            try startBroker()
-            if ProcessInfo.processInfo.arguments.contains("--demo") && environments.isEmpty {createEnvironment(name:"The Morgan family · Demo",demo:true)}
+            if temporaryRoot == nil { try startBroker() }
+            if temporaryRoot == nil && ProcessInfo.processInfo.arguments.contains("--demo") && environments.isEmpty {createEnvironment(name:"The Morgan family · Demo",demo:true)}
         }catch{self.error=error.localizedDescription}
-        // Published state starts empty until something calls `refresh`. Settings (the bridge card, the egress
-        // ledger, the statement inbox path) renders even while the vault is locked and reads that state, so a
-        // launch with an existing environment showed the bridge as Off even when its credential file was there.
+        // Publish environment details only after its vault has been unlocked.
         refresh()
     }
     /// Where the vaults live. `TALLYBOOK_DATA_DIR` (or the name it had while this app was
@@ -207,20 +224,40 @@ struct InboxException: Identifiable {
     }
     private func cancelUnlock(_ id:String){unlockRequests.removeValue(forKey:id);unlockContexts.removeValue(forKey:id)?.invalidate();isBusy = !unlockRequests.isEmpty}
     private func cancelAllUnlocks(){for context in unlockContexts.values{context.invalidate()};unlockContexts.removeAll();unlockRequests.removeAll();isBusy=false}
-    func lockCurrent(){guard let id=activeEnvironment?.id else{return};invalidateBridgeSession();cancelUnlock(id);stores.removeValue(forKey:id);router.previews=router.previews.filter{$0.value.environmentID != id};state=nil;savedFilters=[];recentChanges=[];agentEnabled=false;agentGrants=[];agentConfiguration=nil;notice=nil;ask.clearAll()}
-    func lockAll(){invalidateBridgeSession();cancelAllUnlocks();stores.removeAll();router.previews.removeAll();state=nil;savedFilters=[];recentChanges=[];agentEnabled=false;agentGrants=[];agentConfiguration=nil;notice=nil;ask.clearAll()}
+    func lockCurrent() {
+        guard let id = activeEnvironment?.id else { return }
+        cancelUnlock(id)
+        stores.removeValue(forKey: id)
+        router.previews = router.previews.filter { $0.value.environmentID != id }
+        finishLock()
+    }
+
+    func lockAll() {
+        cancelAllUnlocks()
+        stores.removeAll()
+        router.previews.removeAll()
+        finishLock()
+    }
+
+    private func finishLock() {
+        invalidateBridgeSession()
+        clearTransientDetails()
+        ask.clearAll()
+        refresh()
+    }
+
     func createEnvironment(name:String,demo:Bool){
         error=nil;let name=name.trimmingCharacters(in:.whitespacesAndNewlines);guard !name.isEmpty else{error="Give this environment a name.";return}
         cancelAllUnlocks()
         do{
             let info=EnvironmentInfo(name:name,isDemo:demo),key=try KeychainKeys.random()
-            var initial=demo ? DemoData.makeState() : FinanceState();initial.householdName=name
+            var initial=demo ? DemoData.makeState(asOf: FinanceDate.today) : FinanceState();initial.householdName=name
             if !demo {initial.categories=DemoData.makeState().categories}
             try KeychainKeys.store(key,for:info.id)
             let store=try VaultStore(url:vaultURL(info.id),environmentID:info.id,key:key,initial:initial)
             if !keepUnlocked{stores.removeAll()}
             stores[info.id]=store;registry.environments.append(info);registry.selectedID=info.id;try registry.save(at:root)
-            environments=registry.environments.filter{!$0.archived};archivedEnvironments=registry.environments.filter{$0.archived};activeEnvironment=info;refresh();notice=demo ? "Fictional demo ready. Explore freely.":"Your local environment is ready."
+            environments=registry.environments.filter{!$0.archived};archivedEnvironments=registry.environments.filter{$0.archived};activeEnvironment=info;selectedPage="Overview";refresh();notice=demo ? "Fictional demo ready. Explore freely.":"Your local environment is ready."
         }catch{self.error=error.localizedDescription}
     }
     func renameEnvironment(id:String,name:String){
@@ -279,7 +316,19 @@ struct InboxException: Identifiable {
         guard let store=currentStore else{return}
         do{egress=try store.appendEgress(record)}catch{self.error=error.localizedDescription}
     }
-    func refresh(){egress=currentStore?.document.egress ?? [];connectionSeen=currentStore?.document.connectionSeen ?? [:];bridge=activeEnvironment.flatMap{bridgeStore.read($0.id)};state=currentStore?.document.state;savedFilters=currentStore?.document.savedFilters ?? [];recentChanges=currentStore?.document.history.reversed().map{$0} ?? [];agentEnabled=currentStore?.document.grants.contains{!$0.isRevoked} ?? false;agentGrants=currentStore?.document.grants ?? [];inboxPath=activeEnvironment.flatMap{UserDefaults.standard.string(forKey:inboxKey($0.id))}}
+    func refresh() {
+        let document = currentStore?.document
+        state = document?.state
+        egress = document?.egress ?? []
+        connectionSeen = document?.connectionSeen ?? [:]
+        savedFilters = document?.savedFilters ?? []
+        recentChanges = document?.history.reversed().map { $0 } ?? []
+        agentGrants = document?.grants ?? []
+        agentEnabled = agentGrants.contains { !$0.isRevoked }
+        let unlocked = document == nil ? nil : activeEnvironment
+        bridge = unlocked.flatMap { bridgeStore.read($0.id) }
+        inboxPath = unlocked.flatMap { UserDefaults.standard.string(forKey: inboxKey($0.id)) }
+    }
     private func vaultURL(_ id:String)->URL{root.appendingPathComponent("Environments",isDirectory:true).appendingPathComponent(id,isDirectory:true).appendingPathComponent("vault.db")}
     func handleAgent(_ request:BrokerRequest) async -> BrokerResponse{
         guard let env=registry.environments.first(where:{$0.id==request.environmentID && !$0.archived})else{return BrokerResponse(success:false,error:"ACCESS_DENIED")}

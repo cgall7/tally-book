@@ -170,7 +170,7 @@ struct AmountText: View {
     var size: CGFloat = 14
     var weight: Font.Weight = .medium
     var currency: String = "USD"
-    var body: some View { Text(tallyMoney(amount, currency: currency)).font(.system(size: size, weight: weight)).monospacedDigit() }
+    var body: some View { Text(tallyMoney(amount, currency: currency, decimals: amount == amount.rounded(scale: 0) ? 0 : 2)).font(.system(size: size, weight: weight)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65).help(tallyMoney(amount, currency: currency, decimals: 2)) }
 }
 
 func tallyMoney(_ amount: Decimal, currency: String = "USD", decimals: Int = 0) -> String {
@@ -183,12 +183,20 @@ func tallyUnitPrice(_ amount: Decimal, currency: String = "USD") -> String {
     formatter.minimumFractionDigits=2;formatter.maximumFractionDigits=18
     return formatter.string(from:amount as NSDecimalNumber) ?? "—"
 }
+let amountExample = "Use a decimal point and optional thousands separators, like 1,234.56."
+
 func tallyDecimal(_ value: String) -> Decimal? {
-    let text = value.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: "").replacingOccurrences(of: "$", with: "")
-    guard text.count <= 40, text.range(of: #"^-?\d+(\.\d{0,18})?$"#, options: .regularExpression) != nil,
-          let result = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), !result.isNaN else { return nil }
+    let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Check the original grouping before removing any separators. A misplaced comma
+    // must never turn the fractional part of a payment into hundreds of dollars.
+    let pattern = #"^(?:[+-]?\$?|\$[+-])(?:[0-9]+|[1-9][0-9]{0,2}(?:,[0-9]{3})+)(?:\.[0-9]{1,18})?$"#
+    guard text.count <= 56, text.range(of: pattern, options: .regularExpression) != nil else { return nil }
+    let number = text.filter { $0 != "," && $0 != "$" && $0 != "+" }
+    guard number.filter(\.isNumber).count <= 38,
+          let result = Decimal(string: number, locale: Locale(identifier: "en_US_POSIX")), !result.isNaN else { return nil }
     return result
 }
+
 func tallyNumber(_ amount: Decimal) -> Double { NSDecimalNumber(decimal: amount).doubleValue }
 func tallyShortDate(_ value: String) -> String {
     let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
