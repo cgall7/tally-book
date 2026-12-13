@@ -57,7 +57,7 @@ struct BudgetBreakdownCard: View {
     }
 
     private var summary: String {
-        if activity?.missingExpenseConversion == true { return "Add dated rates in Settings → Currency & valuation to compare spending." }
+        if activity?.missingExpenseConversion == true { return "Spending and remaining amounts need a dated exchange rate." }
         if activity?.recordedSpending == nil { return "No posted expenses this month." }
         if overview.spending == 0 { return "Posted expenses and refunds net to zero." }
         let spending = overview.spending >= 0 ? "You spent \(money(overview.spending))" : "You recorded a net credit of \(money(-overview.spending))"
@@ -78,10 +78,10 @@ struct BudgetBreakdownCard: View {
                             .font(.system(size: 25, weight: .semibold, design: .serif))
                     }
                     Spacer()
-                    Picker("Budget breakdown", selection: $mode) {
+                    if !lines.isEmpty { Picker("Budget breakdown", selection: $mode) {
                         Text("Spending").tag(Mode.spending)
                         Text("Plan").tag(Mode.plan)
-                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                    }.labelsHidden().pickerStyle(.segmented).fixedSize() }
                 }
                 if !rows.isEmpty {
                     if rows.allSatisfy({ $0.amount > 0 }) {
@@ -107,10 +107,10 @@ struct BudgetBreakdownCard: View {
                     Text(summary).font(.system(size: 14, weight: .medium)).foregroundStyle(TallyBookTheme.ink)
                     Text(overview.incomeKnown ? "Recorded take-home income · \(money(overview.income))" : "Take-home income is incomplete for this month.")
                     Text("Spending excludes transfers and card payments.")
-                    if let warning = overview.warnings.first(where: { $0.contains("dated currency conversions") }) { Text(warning) }
+                    if activity?.missingIncomeConversion == true { Text("Income needs a dated exchange rate.").foregroundStyle(TallyBookTheme.ochre) }
                 }.font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
             }.foregroundStyle(TallyBookTheme.ink)
-        }
+        }.onChange(of: lines.isEmpty) { _, empty in if empty { mode = .spending } }
     }
 
     private func allocationBar(_ rows: [Slice]) -> some View {

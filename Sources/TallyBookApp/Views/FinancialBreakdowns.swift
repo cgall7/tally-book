@@ -47,6 +47,7 @@ struct BudgetCategoryDetail: View {
     @State private var environmentID = ""
     @State private var queuedMonth: String?
     @State private var confirmSwitch = false
+    @State private var leavingForTransactions = false
     /// What this category owes on the transaction, honouring splits.
     private func portion(_ transaction: Transaction) -> Decimal {
         if !transaction.splits.isEmpty { return transaction.splits.filter{$0.categoryID==category.id}.reduce(Decimal(0)){$0+$1.amount} }
@@ -60,7 +61,7 @@ struct BudgetCategoryDetail: View {
         drafts.allSatisfy { draft in
             let amount = tallyDecimal(draft.amount) ?? -1
             if draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return draft.amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || amount == 0 }
-            return amount >= 0
+            return amount >= 0 && amount <= 1_000_000_000_000_000_000 && amount == amount.rounded(scale: 2)
         }
     }
     var body: some View {
@@ -84,7 +85,8 @@ struct BudgetCategoryDetail: View {
             }.padding(.top, 16)
             if let state = model.state {
                 let line = state.budgets.first { $0.month == month && $0.categoryID == category.id }
-                let spent = FinanceEngine.monthlyActivity(state, months: [month], through: FinanceDate.today)[month]?.spendingByCategory[category.id] ?? 0
+                let activity = FinanceEngine.monthlyActivity(state, months: [month], through: FinanceDate.today)[month]
+                let spent = activity?.budgetSpent(category.id)
                 Divider().padding(.vertical, 16)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -101,8 +103,18 @@ struct BudgetCategoryDetail: View {
                         }
                         Button { drafts.append(BudgetItemDraft(id: UUID().uuidString, name: "", amount: "")) } label: { Label("Add line item", systemImage: "plus") }.buttonStyle(.plain).font(.system(size: 11, weight: .semibold)).foregroundStyle(TallyBookTheme.forest)
                         HStack { Text("Planned total").font(.system(size:12,weight:.medium)); Spacer(); AmountText(amount: draftTotal, size: 13, currency: state.currency).frame(width: 105, alignment: .trailing) }
-                        let actual = spent
-                        HStack { Text("Spent").font(.system(size:12,weight:.medium)); Spacer(); AmountText(amount: actual, size: 13, currency: state.currency).frame(width: 105, alignment: .trailing) }
+                        HStack {
+                            Text("Posted spending")
+                            Spacer()
+                            if let spent { AmountText(amount: spent, size: 13, currency: state.currency) }
+                            else if activity?.missingExpenseConversion == true {
+                                Text("Missing exchange rate this month").foregroundStyle(TallyBookTheme.ochre)
+                            } else { Text("No posted expenses").foregroundStyle(TallyBookTheme.secondary) }
+                        }.font(.callout)
+                        if !canSave {
+                            Text("Give each item a name and a nonnegative amount with up to two decimal places.")
+                                .font(.callout).foregroundStyle(TallyBookTheme.coral)
+                        }
                         if line?.planned != nil && line?.planned != draftTotal { Text("Saving moves this category from \(tallyMoney(line?.planned ?? 0, currency: state.currency, decimals: 2)) to \(tallyMoney(draftTotal, currency: state.currency, decimals: 2)).").font(.system(size:10)).foregroundStyle(TallyBookTheme.coral) }
                     }
                 }.frame(maxHeight: 240)
@@ -111,10 +123,13 @@ struct BudgetCategoryDetail: View {
             }
             Spacer(minLength: 12)
             HStack {
-                Button("Open transactions") { model.selectedPage = "Transactions"; dismiss() }.buttonStyle(TallyBookButtonStyle())
+                Button("Open posted expenses") {
+                    if dirty { leavingForTransactions = true; confirmSwitch = true }
+                    else { openPostedExpenses() }
+                }.buttonStyle(TallyBookButtonStyle()).disabled(month > FinanceDate.currentMonth)
                 Spacer()
                 Button("Cancel") { dismiss() }.buttonStyle(TallyBookButtonStyle())
-                Button("Save breakdown") { save() }.buttonStyle(TallyBookButtonStyle(prominent: true)).disabled(!canSave || loadedMonth != month).keyboardShortcut(.defaultAction)
+                Button("Save breakdown") { save() }.buttonStyle(TallyBookButtonStyle(prominent: true)).disabled(!dirty || !canSave || loadedMonth != month).keyboardShortcut(.defaultAction)
             }
         }
         .padding(28)
@@ -122,20 +137,38 @@ struct BudgetCategoryDetail: View {
         .background(TallyBookTheme.canvas)
         .task(id: month) { load() }
         .alert("Discard unsaved line items?", isPresented: $confirmSwitch) {
-            Button("Discard changes", role: .destructive) { if let target = queuedMonth { applyMonth(target) }; queuedMonth = nil }
-            Button("Keep editing", role: .cancel) { queuedMonth = nil }
+            Button("Discard changes", role: .destructive) {
+                if leavingForTransactions { openPostedExpenses() }
+                else if let target = queuedMonth { applyMonth(target) }
+                queuedMonth = nil
+                leavingForTransactions = false
+            }
+            Button("Keep editing", role: .cancel) { queuedMonth = nil; leavingForTransactions = false }
         } message: {
-            Text("Switching months reloads the line items for that month.")
+            Text("Your changes to this month’s plan have not been saved.")
         }
     }
-    @ViewBuilder private func transactions(state: FinanceState, spent: Decimal) -> some View {
-        let posted = state.transactions.filter { $0.kind == .expense && $0.status == .posted && $0.date <= FinanceDate.today && String($0.date.prefix(7)) == month && portion($0) != 0 }.sorted { $0.date > $1.date }
-        let pending = state.transactions.filter { $0.kind == .expense && $0.status != .posted && String($0.date.prefix(7)) == month && portion($0) != 0 }.sorted { $0.date > $1.date }
+    private func openPostedExpenses() {
+        guard month <= FinanceDate.currentMonth else { return }
+        model.openTransactions(.init(name: "", categoryID: category.id, kind: "expense", status: "posted",
+                                     startDate: month + "-01", endDate: min(FinanceDate.today, FinanceDate.endOfMonth(month))))
+        dismiss()
+    }
+
+    @ViewBuilder private func transactions(state: FinanceState, spent: Decimal?) -> some View {
+        let matches = state.transactions.filter { transaction in
+            transaction.kind == .expense && FinanceDate.month(transaction.date) == month &&
+            (transaction.splits.isEmpty ? transaction.categoryID == category.id : transaction.splits.contains { $0.categoryID == category.id })
+        }.sorted { $0.date > $1.date }
+        let today = FinanceDate.today
+        let posted = matches.filter { $0.status == .posted && $0.date <= today }
+        let pending = matches.filter { $0.status != .posted || $0.date > today }
+        let total = spent.map { tallyMoney($0, currency: state.currency, decimals: 2) } ?? "—"
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("TRANSACTIONS").font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(TallyBookTheme.secondary)
                 Spacer()
-                Text(posted.isEmpty ? "None" : "\(posted.count) · \(tallyMoney(spent, currency: state.currency, decimals: 2))").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
+                Text(posted.isEmpty ? "No posted expenses" : "\(posted.count) posted · \(total)").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
             }
             if posted.isEmpty && pending.isEmpty {
                 Text("No transactions in this category for \(tallyMonthLabel(month)).").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
@@ -149,7 +182,7 @@ struct BudgetCategoryDetail: View {
                         ForEach(pending) { transaction in row(transaction, state: state, pending: true) }
                     }
                 }.frame(maxHeight: 200)
-                if !pending.isEmpty { Text("Pending transactions are not counted in spending until they post.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }
+                if !pending.isEmpty { Text("Pending and future transactions are excluded from spending through today.").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary) }
             }
         }
     }
@@ -160,7 +193,7 @@ struct BudgetCategoryDetail: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(transaction.merchant).font(.system(size: 12, weight: .medium))
-                        if pending { Text("Pending").font(.system(size: 9, weight: .semibold)).foregroundStyle(TallyBookTheme.secondary).padding(.horizontal, 5).padding(.vertical, 1).background(TallyBookTheme.raised, in: Capsule()) }
+                        if pending { Text(transaction.status == .posted ? "Future" : "Pending").font(.system(size: 9, weight: .semibold)).foregroundStyle(TallyBookTheme.secondary).padding(.horizontal, 5).padding(.vertical, 1).background(TallyBookTheme.raised, in: Capsule()) }
                     }
                     Text(tallyShortDate(transaction.date) + (transaction.splits.isEmpty ? "" : " · Split purchase") + " · " + (state.accounts.first { $0.id == transaction.accountID }?.name ?? "")).font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
                 }
@@ -171,9 +204,10 @@ struct BudgetCategoryDetail: View {
         }
     }
     private func nearbyMonthWithSpend(state: FinanceState) -> String? {
+        let today = FinanceDate.today
         for offset in [-1, -2, -3, 1] {
             let candidate = String(FinanceDate.addingMonths(offset, to: month + "-01").prefix(7))
-            let has = state.transactions.contains { $0.kind == .expense && $0.status == .posted && $0.date <= FinanceDate.today && String($0.date.prefix(7)) == candidate && portion($0) != 0 }
+            let has = state.transactions.contains { $0.kind == .expense && $0.status == .posted && $0.date <= today && String($0.date.prefix(7)) == candidate && portion($0) != 0 }
             if has { return candidate }
         }
         return nil
@@ -200,6 +234,7 @@ struct BudgetCategoryDetail: View {
         loadedMonth = month
     }
     private func save() {
+        guard dirty && canSave && loadedMonth == month else { return }
         guard environmentID == model.activeEnvironment?.id else { model.error = "Reopen this category in its original environment."; return }
         var items: [BudgetItem] = []
         for draft in namedDrafts {

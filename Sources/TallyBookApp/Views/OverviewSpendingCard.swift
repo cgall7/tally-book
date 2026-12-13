@@ -10,14 +10,6 @@ struct OverviewSpendingCard: View {
         tallyMoney(value, currency: state.currency, decimals: value == value.rounded(scale: 0) ? 0 : 2)
     }
 
-    private var postedExpenses: FinanceState {
-        var observed = state
-        observed.transactions = state.transactions.filter {
-            $0.kind == .expense && $0.status == .posted && $0.date <= overview.asOf && FinanceDate.month($0.date) == overview.month
-        }
-        return observed
-    }
-
     private var plannedLines: [BudgetLine] {
         let monthly = state.budgets.filter { $0.month == overview.month }
         return monthly.sorted { lhs, rhs in
@@ -28,8 +20,8 @@ struct OverviewSpendingCard: View {
 
     var body: some View {
         let lines = plannedLines
-        let observed = postedExpenses
-        let hasActivity = !observed.transactions.isEmpty
+        let activity = FinanceEngine.monthlyActivity(state, months: [overview.month], through: overview.asOf)[overview.month]
+        let hasActivity = activity?.recordedSpending != nil
         TallyBookCard {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
@@ -73,19 +65,21 @@ struct OverviewSpendingCard: View {
                             }
                             Spacer()
                             if hasActivity {
-                                Text(money(FinanceEngine.categorySpending(observed, categoryID: line.categoryID, month: overview.month)))
+                                Text(activity?.budgetSpent(line.categoryID).map(money) ?? "—")
                                 Text("/").foregroundStyle(TallyBookTheme.secondary)
                             }
                             Text(money(line.planned)).fontWeight(.medium)
                         }.font(.callout).monospacedDigit().accessibilityElement(children: .combine)
                     }
                 }
-                if !hasActivity {
+                if activity?.missingExpenseConversion == true {
+                    Label("Spending needs a dated exchange rate.", systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(TallyBookTheme.ochre)
+                    Button("Open exchange rates →") { model.openSettings(.currency) }.buttonStyle(.link)
+                } else if !hasActivity {
                     Label("No expenses posted this month.", systemImage: "tray")
                         .font(.callout).foregroundStyle(TallyBookTheme.secondary)
-                    Button("Import statement") { model.showingImport = true }.buttonStyle(TallyBookButtonStyle())
-                } else if let warning = overview.warnings.first(where: { $0.contains("dated currency conversions") }) {
-                    Text(warning).font(.callout).foregroundStyle(TallyBookTheme.ochre)
+                    if model.hasActiveAccounts { Button("Import statement") { model.showingImport = true }.buttonStyle(TallyBookButtonStyle()) }
                 } else if !lines.isEmpty {
                     let over = overview.budgetRemaining < 0
                     Label("\(money(abs(overview.budgetRemaining))) \(over ? "over plan" : "left in the plan")", systemImage: over ? "exclamationmark.circle" : "chart.bar")
