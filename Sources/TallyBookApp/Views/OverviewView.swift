@@ -163,17 +163,45 @@ struct OverviewView: View {
         VStack(alignment: .leading, spacing: 7) { HStack(spacing: 5) { Image(systemName: icon).font(.system(size: 9)); Eyebrow(text: name) }.foregroundStyle(TallyBookTheme.secondary); AmountText(amount: amount, size: 21, weight: .medium, currency: model.state?.currency ?? "USD").tracking(-0.5) }.frame(maxWidth: .infinity, alignment: .leading)
     }
     private func goalsCard(_ state: FinanceState) -> some View {
-        VStack(alignment: .leading, spacing: 17) {
-            HStack { Image(systemName: "sun.horizon").font(.system(size: 24, weight: .light)); Spacer(); Eyebrow(text: "Primary goal") }.foregroundStyle(TallyBookTheme.forest)
-            Text(state.goals.first?.name ?? "No goals yet").font(.system(size: 25, weight: .medium, design: .serif)).lineSpacing(2)
-            if let goal = state.goals.first {
-                let p = FinanceEngine.goalProjection(goal, in: state)
-                HStack(alignment: .firstTextBaseline, spacing: 4) { AmountText(amount: p.funded, size: 24, currency: state.currency); Text("saved").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) }
-                ProgressView(value: max(0, min(p.progress, 1))).tint(TallyBookTheme.forest)
-                Text("\(Int(max(0, p.progress) * 100))% of \(tallyMoney(goal.targetAmount, currency: state.currency))").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
-            } else { Text("Set a target and Tally Book works out the monthly amount.").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(4) }
-            Button { model.selectedPage = "Goals" } label: { HStack { Text("View goals"); Spacer(); Image(systemName: "arrow.right") }.font(.system(size: 11, weight: .semibold)).padding(.top, 4) }.buttonStyle(.plain)
-        }.padding(24).frame(maxWidth: .infinity, minHeight: 300, alignment: .topLeading).background(TallyBookTheme.mint.opacity(0.6), in: RoundedRectangle(cornerRadius: 20)).overlay(RoundedRectangle(cornerRadius: 20).stroke(TallyBookTheme.line.opacity(0.5), lineWidth: 1))
+        let goal = state.goals.min { $0.priority < $1.priority }
+        return VStack(alignment: .leading, spacing: 17) {
+            HStack {
+                Image(systemName: "sun.horizon").font(.system(size: 24, weight: .light))
+                Spacer()
+                Eyebrow(text: "Primary goal")
+            }.foregroundStyle(TallyBookTheme.forest)
+            Text(goal?.name ?? "No goals yet").font(.system(size: 25, weight: .medium, design: .serif)).lineSpacing(2)
+            if let goal {
+                let funding = Set(goal.allocations.filter { $0.amount > 0 }.map(\.accountID))
+                let missing = state.accounts.filter {
+                    funding.contains($0.id) && FinanceEngine.converted(1, from: $0.currency, in: state, asOf: FinanceDate.today) == nil
+                }
+                if missing.isEmpty {
+                    let projection = FinanceEngine.goalProjection(goal, in: state)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        AmountText(amount: projection.funded, size: 24, currency: state.currency)
+                        Text("saved").font(.callout).foregroundStyle(TallyBookTheme.secondary)
+                    }
+                    ProgressView(value: projection.progress).tint(TallyBookTheme.forest)
+                        .accessibilityLabel("Goal progress")
+                    let digits = goal.targetAmount == goal.targetAmount.rounded(scale: 0) ? 0 : 2
+                    Text("\(Int(projection.progress * 100))% of \(tallyMoney(goal.targetAmount, currency: state.currency, decimals: digits))")
+                        .font(.callout).foregroundStyle(TallyBookTheme.secondary)
+                } else {
+                    let currencies = Set(missing.map(\.currency)).sorted().joined(separator: ", ")
+                    Text("Add a rate for \(currencies) to see how much you’ve saved.")
+                        .font(.callout).foregroundStyle(TallyBookTheme.secondary)
+                }
+            } else {
+                Text("Set a target and Tally Book works out the monthly amount.")
+                    .font(.callout).foregroundStyle(TallyBookTheme.secondary).lineSpacing(4)
+            }
+            Button { model.selectedPage = "Goals" } label: {
+                HStack { Text("View goals"); Spacer(); Image(systemName: "arrow.right") }
+                    .font(.callout.weight(.semibold)).padding(.top, 4).contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(TallyBookTheme.forest)
+        }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
+            .background(TallyBookTheme.mint, in: RoundedRectangle(cornerRadius: 16))
     }
     private func recentTransactions(_ state: FinanceState) -> some View {
         TallyBookCard {
