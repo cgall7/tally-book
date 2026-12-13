@@ -1,151 +1,387 @@
 import SwiftUI
 import FinanceCore
 
+extension SavedTransactionFilter {
+    var needsCategory: Bool {
+        get { reviewOnly == true }
+        set { reviewOnly = newValue }
+    }
+
+    var filterIssue: String? {
+        if !startDate.isEmpty && !ImportEngine.isISODate(startDate) { return "Use a valid start date, such as 2026-01-31." }
+        if !endDate.isEmpty && !ImportEngine.isISODate(endDate) { return "Use a valid end date, such as 2026-01-31." }
+        if !endDate.isEmpty && endDate < startDate { return "End date must be on or after the start date." }
+        let low = tallyDecimal(minimumAmount), high = tallyDecimal(maximumAmount)
+        if (!minimumAmount.isEmpty && low == nil) || (!maximumAmount.isEmpty && high == nil) {
+            return amountExample
+        }
+        if (low ?? 0) < 0 || (high ?? 0) < 0 { return "Enter positive amounts or zero. Refunds match by size." }
+        if let low, let high, low > high { return "Maximum amount must be at least the minimum." }
+        return nil
+    }
+
+    var additionalCriteria: String {
+        var criteria = [kind.capitalized, status.capitalized].filter { !$0.isEmpty }
+        if !startDate.isEmpty && !endDate.isEmpty {
+            criteria.append("\(startDate) – \(endDate)")
+        } else if !startDate.isEmpty {
+            criteria.append("From \(startDate)")
+        } else if !endDate.isEmpty {
+            criteria.append("Through \(endDate)")
+        }
+        if !minimumAmount.isEmpty { criteria.append("Min \(minimumAmount)") }
+        if !maximumAmount.isEmpty { criteria.append("Max \(maximumAmount)") }
+        if !owner.isEmpty { criteria.append(owner) }
+        if !tag.isEmpty { criteria.append("Tag “\(tag)”") }
+        return criteria.joined(separator: " · ")
+    }
+
+    var isFiltering: Bool {
+        needsCategory || !query.isEmpty || !accountID.isEmpty || !categoryID.isEmpty || !additionalCriteria.isEmpty
+    }
+
+    func amountShown(for transaction: Transaction) -> Decimal {
+        if transaction.kind == .transfer && transaction.destinationAccountID == accountID {
+            return transaction.amount
+        }
+        return transaction.signedAmount
+    }
+
+    func rows(in state: FinanceState, sortedBy sort: [KeyPathComparator<Transaction>] = []) -> [Transaction] {
+        let owners = Dictionary(uniqueKeysWithValues: state.accounts.map { ($0.id, $0.owner) })
+        let low = tallyDecimal(minimumAmount), high = tallyDecimal(maximumAmount)
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let number = tallyDecimal(search)
+        let matches = state.transactions.filter { t in
+            if !accountID.isEmpty && t.accountID != accountID && t.destinationAccountID != accountID { return false }
+            if !categoryID.isEmpty {
+                if t.kind == .transfer { return false }
+                if t.splits.isEmpty ? t.categoryID != categoryID : !t.splits.contains(where: { $0.categoryID == categoryID }) { return false }
+            }
+            if needsCategory && !(t.kind == .expense && t.categoryID == nil && t.splits.isEmpty) { return false }
+            if !kind.isEmpty && t.kind.rawValue != kind { return false }
+            if !status.isEmpty && t.status.rawValue != status { return false }
+            if !startDate.isEmpty && t.date < startDate || !endDate.isEmpty && t.date > endDate { return false }
+            let displayedAccount = accountID.isEmpty ? t.accountID : accountID
+            if !owner.isEmpty && owners[displayedAccount] != owner { return false }
+            if let low, abs(t.amount) < low { return false }
+            if let high, abs(t.amount) > high { return false }
+            if !tag.isEmpty && !t.tags.contains(where: { $0.localizedCaseInsensitiveContains(tag) }) { return false }
+            return search.isEmpty || t.merchant.localizedCaseInsensitiveContains(search) ||
+                t.notes.localizedCaseInsensitiveContains(search) || t.date.contains(search) ||
+                number == abs(t.amount) || number == amountShown(for: t) ||
+                (number != nil && Money.exactString(t.amount).contains(search)) ||
+                t.tags.contains { $0.localizedCaseInsensitiveContains(search) }
+        }
+        guard !sort.isEmpty else { return matches }
+        guard !accountID.isEmpty, sort.contains(where: { $0.keyPath == \Transaction.signedAmount }) else {
+            return matches.sorted(using: sort)
+        }
+        // Destination-account transfers have the opposite sign from their source ledger entry.
+        return matches.sorted { lhs, rhs in
+            for comparator in sort {
+                if comparator.keyPath == \Transaction.signedAmount {
+                    let a = amountShown(for: lhs), b = amountShown(for: rhs)
+                    if a != b { return comparator.order == .forward ? a < b : a > b }
+                } else {
+                    let order = comparator.compare(lhs, rhs)
+                    if order != .orderedSame { return order == .orderedAscending }
+                }
+            }
+            return false
+        }
+    }
+}
+
+/// The preview freezes the exact rows and category the person chose, including their revisions.
+struct TransactionCategoryChange {
+    let selected: [Transaction]
+    let category: Category
+    let environmentID: String
+
+    static func eligibleKind(_ rows: [Transaction]) -> TransactionKind? {
+        guard let kind = rows.first?.kind, kind == .expense || kind == .income,
+              rows.allSatisfy({ $0.kind == kind && $0.splits.isEmpty }) else { return nil }
+        return kind
+    }
+
+    func apply(to state: inout FinanceState, environment: String?) throws {
+        let byID = Dictionary(selected.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let indices = state.transactions.indices.filter { byID[state.transactions[$0].id] != nil }
+        guard environment == environmentID, state.categories.contains(category),
+              let kind = Self.eligibleKind(selected), category.isIncome == (kind == .income),
+              indices.count == selected.count, indices.allSatisfy({ byID[state.transactions[$0].id] == state.transactions[$0] }) else {
+            throw FinanceError.invalid("The selection changed. Review these transactions and their category before trying again.")
+        }
+        for index in indices { state.transactions[index].categoryID = category.id }
+    }
+}
+
 struct TransactionsView: View {
     @EnvironmentObject var model: AppModel
-    @State private var search = ""
+    @State private var filter = SavedTransactionFilter(name: "")
+    @State private var draft: SavedTransactionFilter?
     @State private var compactTable = false
-    @State private var account = ""
-    @State private var category = ""
-    @State private var reviewOnly = false
     @State private var selection = Set<String>()
     @State private var editing: Transaction?
     @State private var add = false
-    @State private var kindFilter = ""
-    @State private var statusFilter = ""
-    @State private var startDate = ""
-    @State private var endDate = ""
-    @State private var ownerFilter = ""
-    @State private var minimumAmount = ""
-    @State private var maximumAmount = ""
-    @State private var tagFilter = ""
-    @State private var previousFilter = SavedTransactionFilter(name: "")
-    @State private var previousReview = false
-    @State private var moreFilters = false
+    @State private var pendingChange: TransactionCategoryChange?
     @State private var savingFilter = false
     @State private var filterName = ""
     @State private var sortOrder = [KeyPathComparator(\Transaction.date, order: .reverse)]
     @FocusState private var searchFocused: Bool
+
     var body: some View {
         if let state = model.state {
-            let rows = filtered(state)
-            VStack(alignment: .leading, spacing: 23) {
+            let rows = filter.rows(in: state, sortedBy: sortOrder)
+            VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    PageHeading(title: "Transactions", subtitle: "\(rows.count) transactions")
+                    PageHeading(title: "Transactions", subtitle: subtitle(rows.count, total: state.transactions.count))
                     Spacer()
-                    Button { model.undoLastChange() } label: { Label("Undo last change", systemImage: "arrow.uturn.backward") }.buttonStyle(TallyBookButtonStyle())
-                }
-                HStack(spacing: 8) {
-                    Picker("Transaction view", selection: $reviewOnly) {
-                        Text("All transactions").tag(false)
-                        Text("Needs a category · \(state.transactions.filter { $0.categoryID == nil && $0.kind == .expense && $0.splits.isEmpty }.count)").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                    Menu("Saved views") {
-                        ForEach(model.savedFilters) { saved in Button(saved.name) { loadFilter(saved) } }
-                        if !model.savedFilters.isEmpty { Menu("Remove saved view") {ForEach(model.savedFilters) {saved in Button(saved.name){model.removeTransactionFilter(id:saved.id)}}} }
-                        if !model.savedFilters.isEmpty { Divider() }
-                        Button("Save current view…") { savingFilter=true }
-                        Button("Reset filters") { loadFilter(SavedTransactionFilter(name:""));reviewOnly=false }
-                    }.font(.system(size:11)).frame(width:110)
-                    Spacer()
-                    if !selection.isEmpty {
-                        Text("\(selection.count) selected").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
-                        Menu("Categorize") {
-                            ForEach(state.categories.filter { !$0.isIncome }) { c in Button(c.name) { categorize(c.id) } }
-                        }.font(.system(size: 11)).frame(width: 110)
-                        if selection.count == 1 { Button("Edit") { editing = rows.first { selection.contains($0.id) } }.buttonStyle(TallyBookButtonStyle()) }
+                    if selection.isEmpty {
+                        Button { model.undoLastChange() } label: { Label("Undo last change", systemImage: "arrow.uturn.backward") }
+                            .buttonStyle(TallyBookButtonStyle()).disabled(!model.canUndoFinancialChange)
+                    } else {
+                        let selected = rows.filter { selection.contains($0.id) }
+                        Text("\(selected.count) selected").font(.callout).foregroundStyle(TallyBookTheme.secondary)
+                        categoryMenu(selected, state: state)
+                        if selected.count == 1 {
+                            Button("Edit") { editing = selected.first }.buttonStyle(TallyBookButtonStyle())
+                        }
                     }
                 }
-                HStack(spacing: 12) {
-                    HStack { Image(systemName: "magnifyingglass").foregroundStyle(TallyBookTheme.secondary); TextField("Search merchants, notes, amounts…", text: $search).textFieldStyle(.plain).focused($searchFocused) }.font(.system(size: 12)).padding(11).background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 9)).overlay(RoundedRectangle(cornerRadius: 9).stroke(TallyBookTheme.line, lineWidth: 1))
-                    Picker("Account", selection: $account) { Text("All accounts").tag(""); ForEach(state.accounts) { Text($0.name).tag($0.id) } }.labelsHidden().frame(width: 165)
-                    Picker("Category", selection: $category) { Text("All categories").tag(""); ForEach(state.categories) { Text($0.name).tag($0.id) } }.labelsHidden().frame(width: 155)
-                    Button { previousFilter=currentFilter(name:""); previousReview=reviewOnly; moreFilters=true } label: { Image(systemName:"line.3.horizontal.decrease").font(.system(size:13)) }.buttonStyle(TallyBookButtonStyle()).accessibilityLabel("More filters").help("Date, type, status, owner, amount, and tag filters")
-                    Button { searchFocused = true } label: { EmptyView() }.keyboardShortcut("f", modifiers: .command).frame(width: 0).hidden()
-                }
+                controls(state)
                 if rows.isEmpty {
-                    EmptyState(icon: "tray", title: hasActiveFilters ? "No matching transactions" : "No transactions yet", detail: hasActiveFilters ? "Clear your search and filters to see all transactions." : "Import a statement or add your first transaction.", action: hasActiveFilters ? "Clear filters" : "Add a transaction", perform: {
-                        if hasActiveFilters { loadFilter(SavedTransactionFilter(name: "")); reviewOnly = false; selection.removeAll() }
-                        else { add = true }
-                    })
+                    emptyResults
                 } else {
-                    Table(rows, selection: $selection, sortOrder: $sortOrder) {
-                        TableColumn("Date", value: \.date) { t in Text(tallyShortDate(t.date)).font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) }.width(min: 60, ideal: compactTable ? 65 : 75, max: 90)
-                        TableColumn("Merchant", value: \.merchant) { t in
-                            HStack(spacing: 9) {
-                                Image(systemName: state.categories.first { $0.id == t.categoryID }?.icon ?? "arrow.left.arrow.right").font(.system(size: 12)).foregroundStyle(TallyBookTheme.forest).frame(width: 29, height: 29).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 8))
-                                VStack(alignment: .leading, spacing: 3) { Text(t.merchant).font(.system(size: 12, weight: .medium)).lineLimit(1); if t.status == .pending { Text("Pending").font(.system(size: 9)).foregroundStyle(TallyBookTheme.ochre) } }
-                            }.padding(.vertical, 5)
-                        }.width(min: 130, ideal: compactTable ? 170 : 230, max: compactTable ? 230 : 450)
-                        TableColumn("Category") { t in Text(t.kind == .transfer ? "Transfer" : !t.splits.isEmpty ? "Split" : FinanceEngine.categoryName(t.categoryID, in: state)).font(.system(size: 10)).foregroundStyle(t.categoryID == nil && t.kind == .expense && t.splits.isEmpty ? TallyBookTheme.coral : TallyBookTheme.secondary).padding(.horizontal, 8).padding(.vertical, 4).background(TallyBookTheme.raised.opacity(0.7), in: Capsule()) }.width(min: 90, ideal: compactTable ? 100 : 135, max: compactTable ? 120 : 170)
-                        TableColumn("Account") { t in Text(state.accounts.first { $0.id == t.accountID }?.name ?? "Unknown").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineLimit(1) }.width(min: 85, ideal: compactTable ? 100 : 135, max: compactTable ? 120 : 170)
-                        TableColumn("Amount", value: \.signedAmount) { t in Text(tallyMoney(t.signedAmount, currency: state.accounts.first { $0.id == t.accountID }?.currency ?? state.currency, decimals: 2)).font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(t.kind == .income ? TallyBookTheme.forest : TallyBookTheme.ink).frame(maxWidth: .infinity, alignment: .trailing) }.width(min: 100, ideal: 110, max: 130)
-                    }.id(compactTable).tableStyle(.inset(alternatesRowBackgrounds: false)).scrollContentBackground(.hidden)
-                    .background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 14))
-                    .contextMenu(forSelectionType: String.self) { ids in
-                        if ids.count == 1 { Button("Edit transaction") { editing = rows.first { ids.contains($0.id) } } }
-                        Menu("Categorize") { ForEach(state.categories) { c in Button(c.name) { selection = ids; categorize(c.id) } } }
-                    } primaryAction: { ids in editing = rows.first { ids.contains($0.id) } }
+                    transactionTable(rows, state: state)
                 }
-                HStack { Text("\(rows.count) transactions"); Spacer(); Label("Changes saved locally", systemImage: "checkmark.circle") }.font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
-            }.padding(32)
-            .onChange(of: model.transactionFilter, initial: true) { _, filter in
-                if let filter { loadFilter(filter); reviewOnly = false; model.transactionFilter = nil }
+            }.padding(28)
+            .onChange(of: model.transactionFilter, initial: true) { _, incoming in
+                if let incoming {
+                    draft = nil
+                    loadFilter(incoming)
+                    model.transactionFilter = nil
+                }
             }
             .onChange(of: rows.map(\.id)) { _, ids in selection.formIntersection(ids) }
-            .onGeometryChange(for: Bool.self) { $0.size.width < 1000 } action: { compactTable=$0 }
+            .onGeometryChange(for: Bool.self) { $0.size.width < 1000 } action: { compactTable = $0 }
             .sheet(item: $editing) { TransactionEditor(transaction: $0) }
             .sheet(isPresented: $add) { TransactionEditor(transaction: nil) }
-            .sheet(isPresented: $moreFilters) { filterEditor(state) }
-            .sheet(isPresented: $savingFilter) {
-                EditorFrame(title:"Save filter view",subtitle:"Saved only in this environment.",saveTitle:"Save view",canSave:!filterName.trimmingCharacters(in:.whitespaces).isEmpty,cancel:{savingFilter=false},save:{model.saveTransactionFilter(currentFilter(name:filterName));savingFilter=false;filterName=""}) {
-                    Field(title:"View name") {TextField("For example, family spending",text:$filterName)}
+            .sheet(item: $draft) { initial in TransactionFilterEditor(filter: initial, accounts: state.accounts, apply: loadFilter) }
+            .sheet(isPresented: $savingFilter) { saveView }
+            .confirmationDialog("Update category?", isPresented: Binding(get: { pendingChange != nil }, set: { if !$0 { pendingChange = nil } }), presenting: pendingChange) { change in
+                Button("Categorize \(change.selected.count) transactions") { applyChange(change) }
+                Button("Cancel", role: .cancel) {}
+            } message: { change in
+                Text("Assign “\(change.category.name)” to all \(change.selected.count) selected transactions? This replaces any existing categories.")
+            }
+        }
+    }
+
+    private func subtitle(_ count: Int, total: Int) -> String {
+        if filter.isFiltering { return "Showing \(count) of \(total) transactions" }
+        return count == 1 ? "1 transaction" : "\(count) transactions"
+    }
+
+    @ViewBuilder private func controls(_ state: FinanceState) -> some View {
+        HStack(spacing: 12) {
+            Picker("Transaction view", selection: $filter.needsCategory) {
+                Text("All transactions").tag(false)
+                Text("Needs a category · \(state.transactions.filter { $0.categoryID == nil && $0.kind == .expense && $0.splits.isEmpty }.count)").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            Spacer()
+            if filter.isFiltering {
+                Button("Clear filters") { loadFilter(.init(name: "")) }.buttonStyle(.link)
+            }
+            Menu("Saved views") {
+                ForEach(model.savedFilters) { saved in Button(saved.name) { loadFilter(saved) } }
+                if !model.savedFilters.isEmpty {
+                    Menu("Remove saved view") {
+                        ForEach(model.savedFilters) { saved in Button(saved.name) { model.removeTransactionFilter(id: saved.id) } }
+                    }
+                    Divider()
                 }
-            }
+                Button("Save current view…") { filterName = ""; savingFilter = true }
+            }.frame(width: 120)
+        }
+        HStack(spacing: 10) {
+            HStack {
+                Button { searchFocused = true } label: { Image(systemName: "magnifyingglass") }
+                    .buttonStyle(.plain).keyboardShortcut("f").accessibilityLabel("Find transactions")
+                TextField("Merchant, date, amount…", text: $filter.query).textFieldStyle(.plain).focused($searchFocused)
+                    .accessibilityLabel("Search merchants, notes, dates, tags and amounts")
+                if !filter.query.isEmpty {
+                    Button { filter.query = ""; searchFocused = true } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).accessibilityLabel("Clear search")
+                }
+            }.font(.system(size: 12)).padding(10)
+                .background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(TallyBookTheme.line, lineWidth: 1))
+            Picker("Account", selection: $filter.accountID) {
+                Text("All accounts").tag("")
+                ForEach(state.accounts) { Text($0.name).tag($0.id) }
+            }.labelsHidden().frame(width: compactTable ? 135 : 165)
+            Picker("Category", selection: $filter.categoryID) {
+                Text("All categories").tag("")
+                ForEach(state.categories) { Text($0.name).tag($0.id) }
+            }.labelsHidden().frame(width: compactTable ? 130 : 155)
+            Button { draft = filter } label: { Label("Filters", systemImage: "line.3.horizontal.decrease") }
+                .buttonStyle(TallyBookButtonStyle()).help("Date, type, status, owner, amount and tag filters")
+        }
+        let criteria = filter.additionalCriteria
+        if !criteria.isEmpty {
+            Button { draft = filter } label: {
+                HStack {
+                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                    Text(criteria).lineLimit(1).truncationMode(.tail)
+                    Image(systemName: "chevron.right")
+                }.font(.callout).foregroundStyle(TallyBookTheme.forest)
+            }.buttonStyle(.plain).help(criteria).accessibilityHint("Edit filters")
         }
     }
-    private var hasActiveFilters: Bool {
-        reviewOnly || [search, account, category, kindFilter, statusFilter, startDate, endDate, ownerFilter, minimumAmount, maximumAmount, tagFilter].contains { !$0.isEmpty }
+
+    private var emptyResults: some View {
+        ScrollView {
+            EmptyState(icon: "tray", title: filter.isFiltering ? "No matching transactions" : "No transactions yet",
+                       detail: filter.isFiltering ? "Clear your search and filters to see all transactions." :
+                        model.hasActiveAccounts ? "Import a statement or add your first transaction." : "Add or restore an account to record transactions.",
+                       action: filter.isFiltering ? "Show all transactions" : model.hasActiveAccounts ? "Add a transaction" : "Open Accounts", perform: {
+                if filter.isFiltering { loadFilter(.init(name: "")) }
+                else if model.hasActiveAccounts { add = true }
+                else { model.selectedPage = "Accounts" }
+            })
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    private func filtered(_ state: FinanceState) -> [Transaction] {
-        let owners=Dictionary(uniqueKeysWithValues:state.accounts.map{($0.id,$0.owner)})
-        let minimum=tallyDecimal(minimumAmount),maximum=tallyDecimal(maximumAmount)
-        return state.transactions.filter { t in
-            let magnitude=t.amount<0 ? -t.amount:t.amount
-            return (account.isEmpty || t.accountID == account || t.destinationAccountID == account) &&
-            (category.isEmpty || t.categoryID == category || t.splits.contains{$0.categoryID==category}) &&
-            (!reviewOnly || (t.kind == .expense && t.categoryID == nil && t.splits.isEmpty)) &&
-            (search.isEmpty || t.merchant.localizedCaseInsensitiveContains(search) || t.notes.localizedCaseInsensitiveContains(search) || Money.exactString(t.amount).contains(search) || t.tags.contains{$0.localizedCaseInsensitiveContains(search)}) &&
-            (kindFilter.isEmpty || t.kind.rawValue==kindFilter) && (statusFilter.isEmpty || t.status.rawValue==statusFilter) &&
-            (startDate.isEmpty || t.date>=startDate) && (endDate.isEmpty || t.date<=endDate) &&
-            (ownerFilter.isEmpty || owners[t.accountID]==ownerFilter) &&
-            (minimum.map{magnitude >= $0} ?? true) && (maximum.map{magnitude <= $0} ?? true) &&
-            (tagFilter.isEmpty || t.tags.contains{$0.localizedCaseInsensitiveContains(tagFilter)})
-        }.sorted(using:sortOrder)
-    }
-    private func currentFilter(name:String)->SavedTransactionFilter{SavedTransactionFilter(name:name,query:search,accountID:account,categoryID:category,kind:kindFilter,status:statusFilter,startDate:startDate,endDate:endDate,owner:ownerFilter,minimumAmount:minimumAmount,maximumAmount:maximumAmount,tag:tagFilter)}
-    private func loadFilter(_ f:SavedTransactionFilter){search=f.query;account=f.accountID;category=f.categoryID;kindFilter=f.kind;statusFilter=f.status;startDate=f.startDate;endDate=f.endDate;ownerFilter=f.owner;minimumAmount=f.minimumAmount;maximumAmount=f.maximumAmount;tagFilter=f.tag;selection=[]}
-    private func filterEditor(_ state:FinanceState)->some View{
-        EditorFrame(title:"Filters",subtitle:"Combine filters to focus your transaction history.",saveTitle:"Apply filters",canSave:(startDate.isEmpty || ImportEngine.isISODate(startDate)) && (endDate.isEmpty || ImportEngine.isISODate(endDate)) && (minimumAmount.isEmpty || tallyDecimal(minimumAmount) != nil) && (maximumAmount.isEmpty || tallyDecimal(maximumAmount) != nil),cancel:{loadFilter(previousFilter);reviewOnly=previousReview;moreFilters=false},save:{moreFilters=false}){
-            VStack(alignment:.leading,spacing:18){
-                HStack{Field(title:"From · YYYY-MM-DD"){TextField("Any date",text:$startDate)};Field(title:"Through · YYYY-MM-DD"){TextField("Any date",text:$endDate)}}
-                HStack{Field(title:"Type"){Picker("Type",selection:$kindFilter){Text("All types").tag("");ForEach(TransactionKind.allCases,id:\.self){Text($0.rawValue.capitalized).tag($0.rawValue)}}.labelsHidden()};Field(title:"Status"){Picker("Status",selection:$statusFilter){Text("All statuses").tag("");Text("Posted").tag("posted");Text("Pending").tag("pending")}.labelsHidden()}}
-                HStack{Field(title:"Minimum amount"){TextField("No minimum",text:$minimumAmount)};Field(title:"Maximum amount"){TextField("No maximum",text:$maximumAmount)}}
-                Field(title:"Account owner"){Picker("Owner",selection:$ownerFilter){Text("All owners").tag("");ForEach(Array(Set(state.accounts.map(\.owner))).sorted(),id:\.self){Text($0).tag($0)}}.labelsHidden()}
-                Field(title:"Tag contains"){TextField("For example, family",text:$tagFilter)}
-                Button("Clear all filters"){loadFilter(SavedTransactionFilter(name:""));reviewOnly=false}.buttonStyle(.plain).foregroundStyle(TallyBookTheme.forest)
-                Text("Amount filters compare magnitude. Table headings sort by date, merchant, and signed amount.").font(.system(size:11)).foregroundStyle(TallyBookTheme.secondary)
+
+    private func transactionTable(_ rows: [Transaction], state: FinanceState) -> some View {
+        let accounts = Dictionary(uniqueKeysWithValues: state.accounts.map { ($0.id, $0) })
+        let today = FinanceDate.today
+        return Table(rows, selection: $selection, sortOrder: $sortOrder) {
+            TableColumn("Date", value: \.date) { t in Text(t.date).font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary) }.width(min: 78, ideal: 85, max: 100)
+            TableColumn("Merchant", value: \.merchant) { t in
+                HStack(spacing: 9) {
+                    Image(systemName: state.categories.first { $0.id == t.categoryID }?.icon ?? (t.kind == .transfer ? "arrow.left.arrow.right" : "tag")).font(.system(size: 12)).foregroundStyle(TallyBookTheme.forest).frame(width: 29, height: 29).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 8))
+                    VStack(alignment: .leading, spacing: 3) { Text(t.merchant).font(.system(size: 12, weight: .medium)).lineLimit(1); if t.status == .pending || t.date > today { Text(t.status == .pending ? "Pending" : "Upcoming").font(.system(size: 9)).foregroundStyle(TallyBookTheme.ochre) } }
+                }.padding(.vertical, 5)
+            }.width(min: 130, ideal: compactTable ? 170 : 230, max: compactTable ? 230 : 450)
+            TableColumn("Category") { t in Text(t.kind == .transfer ? "Transfer" : !t.splits.isEmpty ? "Split" : FinanceEngine.categoryName(t.categoryID, in: state)).font(.system(size: 10)).foregroundStyle(t.categoryID == nil && t.kind == .expense && t.splits.isEmpty ? TallyBookTheme.coral : TallyBookTheme.secondary).padding(.horizontal, 8).padding(.vertical, 4).background(TallyBookTheme.raised.opacity(0.7), in: Capsule()) }.width(min: 90, ideal: compactTable ? 100 : 135, max: compactTable ? 120 : 170)
+            TableColumn("Account") { t in
+                let source = accounts[t.accountID]?.name ?? "Unknown"
+                let destination = t.destinationAccountID.flatMap { accounts[$0]?.name }
+                let description = destination.map { "\(source) → \($0)" } ?? source
+                Text(description).font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
+                    .lineLimit(2).help(description)
+            }.width(min: 85, ideal: compactTable ? 100 : 135, max: compactTable ? 120 : 170)
+            TableColumn("Amount", value: \.signedAmount) { t in
+                let amount = filter.amountShown(for: t)
+                let value = tallyMoney(amount, currency: accounts[t.accountID]?.currency ?? state.currency, decimals: 2)
+                Text(value).font(.system(size: 12, weight: .medium)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.7).help(value)
+                    .foregroundStyle(amount > 0 ? TallyBookTheme.forest : TallyBookTheme.ink)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }.width(min: 100, ideal: 110, max: 165)
+        }.id(compactTable).tableStyle(.inset(alternatesRowBackgrounds: false)).scrollContentBackground(.hidden)
+        .background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+            .contextMenu(forSelectionType: String.self) { ids in
+                let selected = rows.filter { ids.contains($0.id) }
+                if selected.count == 1 { Button("Edit transaction") { editing = selected.first } }
+                categoryMenu(selected, state: state)
+            } primaryAction: { ids in
+                if ids.count == 1 { editing = rows.first { ids.contains($0.id) } }
             }
+    }
+
+    @ViewBuilder private func categoryMenu(_ selected: [Transaction], state: FinanceState) -> some View {
+        if let kind = TransactionCategoryChange.eligibleKind(selected) {
+            let options = state.categories.filter { $0.isIncome == (kind == .income) }
+            Menu("Categorize") {
+                ForEach(options) { category in
+                    Button(category.name) {
+                        guard let environmentID = model.activeEnvironment?.id else { return }
+                        let change = TransactionCategoryChange(selected: selected, category: category, environmentID: environmentID)
+                        if selected.count > 1 { pendingChange = change } else { applyChange(change) }
+                    }.disabled(selected.allSatisfy { $0.categoryID == category.id })
+                }
+            }.frame(width: 115).disabled(options.isEmpty)
+        } else if selected.count > 1 {
+            Text("Edit individually").font(.callout).foregroundStyle(TallyBookTheme.secondary)
+                .help("Select only unsplit expenses or only unsplit income to categorize together.")
         }
     }
-    private func categorize(_ categoryID: String) {
-        let ids=selection
-        let revisions=Dictionary(uniqueKeysWithValues:(model.state?.transactions.filter{ids.contains($0.id)} ?? []).map{($0.id,$0.revision)})
-        model.mutate(label: "Categorized \(ids.count) transactions") { state in
-            for index in state.transactions.indices where ids.contains(state.transactions[index].id) {
-                guard state.transactions[index].splits.isEmpty else{throw FinanceError.invalid("Edit split categories within the transaction; bulk categorization would hide its allocation.")}
-                guard revisions[state.transactions[index].id]==state.transactions[index].revision else{throw FinanceError.invalid("A selected transaction changed. Review the selection and try again.")}
-                state.transactions[index].categoryID=categoryID
+
+    private func applyChange(_ change: TransactionCategoryChange) {
+        model.mutate(label: "Categorized \(change.selected.count) as \(change.category.name)") {
+            try change.apply(to: &$0, environment: model.activeEnvironment?.id)
+        }
+        if model.error == nil { selection = [] }
+    }
+
+    private func loadFilter(_ next: SavedTransactionFilter) {
+        filter = next
+        selection = []
+        pendingChange = nil
+    }
+
+    private var saveView: some View {
+        let name = filterName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let duplicate = model.savedFilters.contains { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+        return EditorFrame(title: "Save filter view", subtitle: "Saved only in this environment.", saveTitle: "Save view",
+                           canSave: !name.isEmpty && !duplicate,
+                           guidance: duplicate ? "Choose a different name for this view." : nil, cancel: { savingFilter = false }, save: {
+            var saved = filter
+            saved.id = UUID().uuidString
+            saved.name = name
+            model.saveTransactionFilter(saved)
+            if model.error == nil { savingFilter = false }
+        }) {
+            Field(title: "View name") { TextField("For example, family spending", text: $filterName) }
+        }
+    }
+}
+
+private struct TransactionFilterEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var filter: SavedTransactionFilter
+    let accounts: [Account]
+    let apply: (SavedTransactionFilter) -> Void
+
+    var body: some View {
+        EditorFrame(title: "Filters", subtitle: "Dates include both endpoints. Amounts match purchases and refunds by size.",
+                    saveTitle: "Apply filters", canSave: filter.filterIssue == nil, guidance: filter.filterIssue,
+                    cancel: { dismiss() }, save: { apply(filter); dismiss() }) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Field(title: "From · YYYY-MM-DD") { TextField("Any date", text: $filter.startDate) }
+                    Field(title: "Through · YYYY-MM-DD") { TextField("Any date", text: $filter.endDate) }
+                }
+                HStack {
+                    Field(title: "Type") {
+                        Picker("Type", selection: $filter.kind) {
+                            Text("All types").tag("")
+                            ForEach(TransactionKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0.rawValue) }
+                        }.labelsHidden()
+                    }
+                    Field(title: "Status") {
+                        Picker("Status", selection: $filter.status) {
+                            Text("All statuses").tag("")
+                            Text("Posted").tag("posted")
+                            Text("Pending").tag("pending")
+                        }.labelsHidden()
+                    }
+                }
+                HStack {
+                    Field(title: "Minimum amount") { TextField("No minimum", text: $filter.minimumAmount) }
+                    Field(title: "Maximum amount") { TextField("No maximum", text: $filter.maximumAmount) }
+                }
+                Field(title: "Account owner") {
+                    Picker("Owner", selection: $filter.owner) {
+                        Text("All owners").tag("")
+                        ForEach(Set(accounts.map(\.owner)).subtracting([""]).sorted(), id: \.self) { Text($0).tag($0) }
+                    }.labelsHidden()
+                }
+                Field(title: "Tag contains") { TextField("For example, family", text: $filter.tag) }
+                Button("Clear all filters") { filter = .init(name: "") }.buttonStyle(.link).disabled(!filter.isFiltering)
             }
         }
     }
@@ -174,18 +410,33 @@ struct TransactionEditor: View {
     }
     private var usesSplits: Bool { kind == .expense || kind == .income }
     private var guidance: String? {
+        if let transaction, model.state?.transactions.first(where: { $0.id == transaction.id }) != transaction {
+            return "This transaction changed. Reopen it to review the latest version."
+        }
         if accountID.isEmpty && model.state?.accounts.contains(where: { !$0.isArchived }) != true {
             return "Add an account in Accounts before recording a transaction."
         }
         guard let value = tallyDecimal(amount) else {
             return amount.isEmpty ? "Enter an amount to get started." : "Use a number like 1,234.56."
         }
+        if value != transaction?.amount, value.rounded() != value {
+            return "Use at most two decimal places for a transaction."
+        }
+        if abs(value) > 1_000_000_000_000_000_000 { return "Enter a smaller amount." }
         if merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Add a merchant or description." }
-        if accountID.isEmpty { return "Choose an account." }
+        guard let source = model.state?.accounts.first(where: { $0.id == accountID }),
+              !source.isArchived || accountID == transaction?.accountID else { return "Choose an active account." }
+        if !usesSplits && !splitDrafts.isEmpty {
+            return "Return to Spending or Income and remove the splits before changing the transaction type."
+        }
         if kind == .transfer {
-            if value < 0 { return "Enter the transfer as a positive amount." }
+            if value <= 0 { return "Enter a transfer amount greater than zero." }
             if destination.isEmpty || destination == accountID { return "Choose a different destination account." }
-            if model.state?.accounts.first(where: { $0.id == destination })?.currency != currency {
+            guard let target = model.state?.accounts.first(where: { $0.id == destination }),
+                  !target.isArchived || destination == transaction?.destinationAccountID else {
+                return "Choose an active destination account."
+            }
+            if target.currency != currency {
                 return "Choose a destination in \(currency)."
             }
         }
@@ -194,6 +445,11 @@ struct TransactionEditor: View {
             if amounts.count != splitDrafts.count || splitDrafts.contains(where: { $0.category.isEmpty }) {
                 return "Choose a category and amount for each split."
             }
+            for (draft, amount) in zip(splitDrafts, amounts) {
+                if amount.rounded() != amount && transaction?.splits.first(where: { $0.id == draft.id })?.amount != amount {
+                    return "Use at most two decimal places for each split."
+                }
+            }
             let allocated = amounts.reduce(Decimal.zero, +)
             if allocated != value {
                 return "Splits total \(Money.exactString(allocated)) of \(Money.exactString(value)) \(currency)."
@@ -201,7 +457,7 @@ struct TransactionEditor: View {
         }
         return nil
     }
-    private struct SplitDraft: Identifiable { let id = UUID().uuidString; var category = ""; var amount = "" }
+    private struct SplitDraft: Identifiable { var id = UUID().uuidString; var category = ""; var amount = "" }
     var body: some View {
         EditorFrame(title: transaction == nil ? "New transaction" : "Edit transaction", subtitle: model.activeEnvironment?.name ?? "", saveTitle: transaction == nil ? "Add transaction" : "Save changes", canSave: guidance == nil, guidance: guidance, cancel: { dismiss() }, save: save) {
             VStack(alignment: .leading, spacing: 20) {
@@ -249,7 +505,7 @@ struct TransactionEditor: View {
                                 }
                             }.labelsHidden()
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
+                    } else if splitDrafts.isEmpty {
                         Field(title: "Category") {
                             Picker("Category", selection: $categoryID) {
                                 Text("Uncategorized").tag("")
@@ -257,6 +513,11 @@ struct TransactionEditor: View {
                             }.labelsHidden()
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
+                }
+                if let source = model.state?.accounts.first(where: { $0.id == accountID }),
+                   source.valuationMode == .ledger && tallyISODate(date) < source.openingDate {
+                    Label("This entry predates the opening balance on \(source.openingDate). It will appear in history without changing that balance.", systemImage: "info.circle")
+                        .font(.callout).foregroundStyle(TallyBookTheme.ochre)
                 }
                 HStack { Text("Status").font(.system(size: 12)); Spacer(); Picker("Status", selection: $status) { Text("Posted").tag(TransactionStatus.posted); Text("Pending").tag(TransactionStatus.pending) }.labelsHidden().frame(width: 155) }
                 if usesSplits {
@@ -288,19 +549,30 @@ struct TransactionEditor: View {
             accountID = transaction?.accountID ?? model.state?.accounts.first(where: { !$0.isArchived })?.id ?? ""
             showNotes = transaction.map { !$0.notes.isEmpty || !$0.tags.isEmpty } ?? false
             if transaction == nil { amountFocused = true }
-            if let t = transaction { merchant=t.merchant; amount=Money.exactString(t.amount); destination=t.destinationAccountID ?? ""; categoryID=t.categoryID ?? ""; date=tallyDate(t.date); kind=t.kind; status=t.status; notes=t.notes; tags=t.tags.joined(separator:", "); splitDrafts=t.splits.map { SplitDraft(category: $0.categoryID, amount: Money.exactString($0.amount)) } }
+            if let t = transaction { merchant=t.merchant; amount=Money.exactString(t.amount); destination=t.destinationAccountID ?? ""; categoryID=t.categoryID ?? ""; date=tallyDate(t.date); kind=t.kind; status=t.status; notes=t.notes; tags=t.tags.joined(separator:", "); splitDrafts=t.splits.map { SplitDraft(id: $0.id, category: $0.categoryID, amount: Money.exactString($0.amount)) } }
         }
     }
     private func save() {
         guard environmentID == model.activeEnvironment?.id else { model.error = "The environment changed. Reopen this draft in its original environment."; return }
         guard guidance == nil, let value = tallyDecimal(amount) else { return }
-        let splits = splitDrafts.map { TransactionSplit(categoryID: $0.category, amount: tallyDecimal($0.amount) ?? 0) }
+        let splits = splitDrafts.map { TransactionSplit(id: $0.id, categoryID: $0.category, amount: tallyDecimal($0.amount) ?? 0) }
         model.mutate(label: transaction == nil ? "Added transaction" : "Edited transaction") { state in
             if let original = transaction {
-                guard let current = state.transactions.first(where: { $0.id == original.id }), current.revision == original.revision else { throw FinanceError.invalid("This transaction changed while you were editing. Reopen it to review the latest version.") }
+                guard let current = state.transactions.first(where: { $0.id == original.id }), current == original else { throw FinanceError.invalid("This transaction changed while you were editing. Reopen it to review the latest version.") }
             }
             var t = transaction ?? Transaction(accountID: accountID, date: tallyISODate(date), merchant: merchant, amount: value)
-            t.accountID=accountID; t.date=tallyISODate(date); t.merchant=merchant; t.amount=value; t.kind=kind; t.categoryID=categoryID.isEmpty ? nil : categoryID; t.destinationAccountID=kind == .transfer ? destination : nil; t.notes=notes; t.tags=Array(Set(tags.split(separator:",").map{String($0).trimmingCharacters(in:.whitespaces)}.filter{!$0.isEmpty})).sorted(); t.status=status; t.splits=usesSplits ? splits : []; t.revision += 1
+            t.accountID = accountID
+            t.date = tallyISODate(date)
+            t.merchant = merchant
+            t.amount = value
+            t.kind = kind
+            t.categoryID = kind == .transfer || !splits.isEmpty || categoryID.isEmpty ? nil : categoryID
+            t.destinationAccountID = kind == .transfer ? destination : nil
+            t.notes = notes
+            t.tags = Array(Set(tags.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })).sorted()
+            t.status = status
+            t.splits = splits
+            t.revision += 1
             if let index = state.transactions.firstIndex(where: { $0.id == t.id }) { state.transactions[index] = t } else { state.transactions.append(t) }
         }
         if model.error == nil { dismiss() }

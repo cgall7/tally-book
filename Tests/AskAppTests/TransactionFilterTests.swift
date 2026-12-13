@@ -1,0 +1,100 @@
+import XCTest
+import FinanceCore
+@testable import TallyBookApp
+
+final class TransactionFilterTests: XCTestCase {
+    private let category = FinanceCore.Category(id: "food", name: "Food")
+    private let first = FinanceCore.Transaction(id: "1", accountID: "card", date: "2026-12-01", merchant: "Market", amount: Money.decimal("1234.56"))
+    private let second = FinanceCore.Transaction(id: "2", accountID: "card", date: "2026-12-10", merchant: "Refund", amount: -30)
+    private var state: FinanceState {
+        FinanceState(accounts: [.init(id: "card", name: "Credit", kind: .creditCard)], categories: [category], transactions: [first, second])
+    }
+
+    func testDrillDownAndRangeValidation() {
+        var filter = SavedTransactionFilter(name: "", status: "posted", startDate: "2026-12-01", endDate: "2026-12-10")
+        var ledger = state
+        ledger.transactions.append(.init(accountID: "card", date: "2026-12-01", merchant: "Pending", amount: 90, status: .pending))
+        ledger.transactions.append(.init(accountID: "card", date: "2026-12-11", merchant: "Later", amount: 100))
+        XCTAssertTrue(filter.isFiltering)
+        XCTAssertTrue(filter.additionalCriteria.contains("Posted"))
+        XCTAssertTrue(filter.additionalCriteria.contains("2026-12-10"))
+        XCTAssertNil(filter.filterIssue)
+        XCTAssertEqual(filter.rows(in: ledger), [first, second])
+        filter.endDate = "2026-11-30"
+        XCTAssertNotNil(filter.filterIssue)
+        filter.endDate = "2026-12-32"
+        XCTAssertNotNil(filter.filterIssue)
+        filter = .init(name: "")
+        XCTAssertFalse(filter.isFiltering)
+        XCTAssertEqual(filter.rows(in: ledger).count, 4)
+    }
+
+    func testAmountBoundsAndSearchRespectRefundsAndGrouping() {
+        var filter = SavedTransactionFilter(name: "", minimumAmount: "30", maximumAmount: "30")
+        XCTAssertEqual(filter.rows(in: state), [second])
+        filter.maximumAmount = "29.99"
+        XCTAssertNotNil(filter.filterIssue)
+        filter.maximumAmount = "47,83"
+        XCTAssertNotNil(filter.filterIssue)
+        filter.minimumAmount = "-2"
+        filter.maximumAmount = ""
+        XCTAssertNotNil(filter.filterIssue)
+        XCTAssertEqual(SavedTransactionFilter(name: "", query: "$1,234.56").rows(in: state), [first])
+        XCTAssertEqual(SavedTransactionFilter(name: "", query: "2026-12-10").rows(in: state), [second])
+    }
+
+    func testTransferSignAndSortFollowSelectedAccount() {
+        var ledger = state
+        ledger.accounts.append(.init(id: "checking", name: "Checking"))
+        let payment = FinanceCore.Transaction(id: "3", accountID: "checking", date: "2026-12-10", merchant: "Payment",
+                                              amount: 100, kind: .transfer, destinationAccountID: "card")
+        ledger.transactions.append(payment)
+        var filter = SavedTransactionFilter(name: "", accountID: "card")
+        let order = [KeyPathComparator(\FinanceCore.Transaction.signedAmount)]
+        XCTAssertEqual(filter.amountShown(for: payment), 100)
+        XCTAssertEqual(filter.rows(in: ledger, sortedBy: order).map(\.id), ["1", "2", "3"])
+        filter.accountID = "checking"
+        XCTAssertEqual(filter.amountShown(for: payment), -100)
+        XCTAssertEqual(filter.rows(in: ledger, sortedBy: order), [payment])
+    }
+
+    func testReviewSegmentSurvivesSaveAndOldViewsDefaultToAll() throws {
+        var filter = SavedTransactionFilter(name: "Family")
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        let legacy = try encoder.encode(filter)
+        XCTAssertFalse(try decoder.decode(SavedTransactionFilter.self, from: legacy).needsCategory)
+        filter.needsCategory = true
+        let saved = try decoder.decode(SavedTransactionFilter.self, from: encoder.encode(filter))
+        XCTAssertTrue(saved.needsCategory)
+        var ledger = state
+        ledger.transactions[0].splits = [.init(categoryID: category.id, amount: first.amount)]
+        XCTAssertEqual(saved.rows(in: ledger), [second])
+    }
+
+    func testBulkChangeIsAtomicAndBoundToOriginalRowsAndBook() throws {
+        let change = TransactionCategoryChange(selected: [first, second], category: category, environmentID: "a")
+        var ledger = state
+        XCTAssertThrowsError(try change.apply(to: &ledger, environment: "b"))
+        ledger.transactions[1].revision += 1
+        XCTAssertThrowsError(try change.apply(to: &ledger, environment: "a"))
+        XCTAssertNil(ledger.transactions[0].categoryID)
+        ledger.transactions.removeLast()
+        XCTAssertThrowsError(try change.apply(to: &ledger, environment: "a"))
+        XCTAssertNil(ledger.transactions[0].categoryID)
+        ledger = state
+        try change.apply(to: &ledger, environment: "a")
+        XCTAssertEqual(ledger.transactions.map(\.categoryID), [category.id, category.id])
+    }
+
+    func testBulkCategoryRequiresUnsplitRowsOfOneKind() {
+        for kind in [TransactionKind.transfer, .income, .adjustment] {
+            var other = second
+            other.kind = kind
+            XCTAssertNil(TransactionCategoryChange.eligibleKind([first, other]))
+        }
+        var split = second
+        split.splits = [.init(categoryID: category.id, amount: split.amount)]
+        XCTAssertNil(TransactionCategoryChange.eligibleKind([first, split]))
+    }
+}
