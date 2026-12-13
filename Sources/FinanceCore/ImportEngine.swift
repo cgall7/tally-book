@@ -55,7 +55,20 @@ public struct ImportRow: Codable, Identifiable, Equatable, Sendable {
         self.payeeID = payeeID; self.payeeName = payeeName
     }
 
+    public static let paymentIssue = "Choose Transfer, Refund, or Adjustment for this payment; it must not inflate income or spending."
+    public static let transferIssue = "Choose another active account in the same currency for this transfer."
+    public var requiresClassification: Bool { issues.contains(Self.paymentIssue) }
+
+    /// A payee decision cannot confirm an individual amount, OCR result or suspected duplicate.
+    public mutating func classify(_ kind: TransactionKind, categoryName: String?, destination: String?) {
+        kindOverride = kind
+        destinationAccountID = kind == .transfer ? destination : nil
+        categoryHint = (kind == .transfer || kind == .adjustment) ? nil : categoryName
+        if issues.allSatisfy({ $0 == Self.paymentIssue || $0 == Self.transferIssue }) { reviewed = true }
+    }
+
     public var isReady: Bool {
+        (!requiresClassification || kindOverride != nil) && (kindOverride != .transfer || destinationAccountID != nil) &&
         signedAmount != nil && ImportEngine.isISODate(date) && !merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (issues.isEmpty || reviewed)
     }
 }
@@ -411,6 +424,11 @@ public enum ImportEngine {
         return "\(accountID)|\(date)|\(merchant.lowercased().trimmingCharacters(in: .whitespacesAndNewlines))|\(value)"
     }
 
+    public static func transferAccounts(_ accounts: [Account], for sourceID: String) -> [Account] {
+        guard let source = accounts.first(where: { $0.id == sourceID && !$0.isArchived }) else { return [] }
+        return accounts.filter { !$0.isArchived && $0.id != sourceID && $0.currency == source.currency }
+    }
+
     /// Enrich a staging preview with existing-account context. This never changes the ledger.
     public static func review(_ preview: ImportPreview, in state: FinanceState) -> ImportPreview {
         var result = preview
@@ -418,6 +436,15 @@ public enum ImportEngine {
         // asked again, and it suppresses the generic transfer prompts below.
         PayeeMemory.applyMemory(to: &result, in: state)
         let account = state.accounts.first { $0.id == result.accountID }
+        let eligible = Set(transferAccounts(state.accounts, for: result.accountID).map(\.id))
+        for i in result.rows.indices where result.rows[i].kindOverride == .transfer {
+            guard let other = result.rows[i].destinationAccountID, eligible.contains(other) else {
+                result.rows[i].destinationAccountID = nil
+                result.rows[i].reviewed = false
+                if !result.rows[i].issues.contains(ImportRow.transferIssue) { result.rows[i].issues.append(ImportRow.transferIssue) }
+                continue
+            }
+        }
         let existing = importedTransactions(in: state, accountID: result.accountID)
         let (bySource, ambiguousSources) = transactionSourceIndex(existing)
         let groups = Dictionary(grouping: result.rows.indices.filter { result.rows[$0].isSelected }, by: { result.rows[$0].sourceID })
@@ -450,7 +477,7 @@ public enum ImportEngine {
             }
             let normalized = row.merchant.lowercased()
             if (account?.kind.isLiability == true && (row.signedAmount ?? 0) > 0 && !normalized.contains("refund")) || normalized.contains("transfer") || normalized.contains("payment thank") || normalized.contains("autopay") {
-                let issue = "Choose Transfer, Refund, or Adjustment for this payment; it must not inflate income or spending."
+                let issue = ImportRow.paymentIssue
                 if row.kindOverride == nil && !result.rows[index].issues.contains(issue) { result.rows[index].issues.append(issue); result.rows[index].reviewed = false }
             }
             if let sources = overlapSources[possibleDuplicateKey(for: row, accountID: result.accountID)], sources.contains(where: { $0 != row.sourceID }) {
@@ -487,6 +514,7 @@ public enum ImportEngine {
         guard preview.environmentID == environmentID else { throw ImportError.environmentMismatch }
         guard let account = state.accounts.first(where: { $0.id == preview.accountID }), !account.isArchived else { throw ImportError.invalidFile("Select an active account in this environment.") }
         guard preview.unresolvedCount == 0 else { throw ImportError.unresolvedRows(preview.unresolvedCount) }
+        let eligible = Set(transferAccounts(state.accounts, for: preview.accountID).map(\.id))
         var transactions: [Transaction] = []
         let existingRows = importedTransactions(in: state, accountID: preview.accountID)
         let (bySource, ambiguousSources) = transactionSourceIndex(existingRows)
@@ -516,10 +544,10 @@ public enum ImportEngine {
             if row.kindOverride == nil && (merchantLower.contains("transfer") || merchantLower.contains("payment thank") || merchantLower.contains("autopay")) {
                 throw ImportError.invalidFile("Choose an explicit transaction type for the possible transfer on row \(row.sourceRow).")
             }
-            if kind == .transfer && row.destinationAccountID == nil { throw ImportError.invalidFile("Choose the other account for the transfer on row \(row.sourceRow).") }
+            if kind == .transfer && !eligible.contains(row.destinationAccountID ?? "") { throw ImportError.invalidFile("Choose the other account for the transfer on row \(row.sourceRow).") }
             let amount: Decimal
             switch kind { case .expense: amount = -signed; case .transfer: amount = absDecimal(signed); case .income, .adjustment: amount = signed }
-            var transaction = Transaction(accountID: preview.accountID, date: row.date, merchant: row.merchant, amount: amount, kind: kind, categoryID: category?.id ?? ruleCategoryID, destinationAccountID: row.destinationAccountID, status: row.isPending ? .pending : .posted, sourceID: row.sourceID, importBatchID: preview.id, sourceRow: row.sourceRow, sourcePage: row.sourcePage, originalDescription: row.originalText)
+            var transaction = Transaction(accountID: preview.accountID, date: row.date, merchant: row.merchant, amount: amount, kind: kind, categoryID: kind == .transfer || kind == .adjustment ? nil : (category?.id ?? ruleCategoryID), destinationAccountID: kind == .transfer ? row.destinationAccountID : nil, status: row.isPending ? .pending : .posted, sourceID: row.sourceID, importBatchID: preview.id, sourceRow: row.sourceRow, sourcePage: row.sourcePage, originalDescription: row.originalText)
             // The source leg of a transfer must be its outflow account.
             if kind == .transfer && signed > 0, let other = row.destinationAccountID { transaction.accountID = other; transaction.destinationAccountID = preview.accountID }
             if let existing {

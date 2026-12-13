@@ -33,7 +33,7 @@ struct ImportWizard:View {
                 Text("Import into").font(.system(size:12,weight:.medium))
                 Picker("Account",selection:$accountID){Text("Choose an account").tag("");ForEach(model.state?.accounts.filter{!$0.isArchived} ?? []){Text($0.name).tag($0.id)}}.labelsHidden().frame(width:260)
                 Spacer()
-                if source != nil{if inboxException == nil { Button("Choose another file"){chooseFile()}.buttonStyle(TallyBookButtonStyle()) };if preview?.format=="CSV" || preview?.mapping != nil{Button("Column mapping"){showMapping=true}.buttonStyle(TallyBookButtonStyle())}}
+                if source != nil{if inboxException == nil { Button("Choose another file"){chooseFile()}.buttonStyle(TallyBookButtonStyle()) };if preview?.format=="CSV" || preview?.mapping != nil{Button("Column mapping"){mapping = preview?.mapping ?? CSVMapping(); showMapping=true}.buttonStyle(TallyBookButtonStyle())}}
             }.padding(.horizontal,28).padding(.vertical,18)
             if let localError{Label(localError,systemImage:"exclamationmark.triangle").font(.system(size:12)).foregroundStyle(TallyBookTheme.coral).padding(.horizontal,28).padding(.bottom,12)}
             if loading{VStack(spacing:16){ProgressView();Text("Reading file…").foregroundStyle(TallyBookTheme.secondary);Button("Cancel extraction"){parseTask?.cancel();loading=false}}.frame(maxWidth:.infinity,maxHeight:.infinity)}
@@ -50,7 +50,28 @@ struct ImportWizard:View {
                     .onDrop(of:[UTType.fileURL.identifier],isTargeted:nil){providers in guard !accountID.isEmpty,let p=providers.first else{return false};_ = p.loadObject(ofClass:URL.self){url,_ in guard let url else{return};Task{@MainActor in source=url;parse()}};return true}
             }
             Divider()
-            HStack{VStack(alignment:.leading,spacing:3){Text(preview.map{"\($0.selectedRecordCount) selected · \($0.unresolvedCount) need review"} ?? "CSV, OFX, QFX or PDF").font(.system(size:11,weight:.medium));Text("Import destination stays bound to \(environmentName).").font(.system(size:10)).foregroundStyle(TallyBookTheme.secondary)};Spacer();Button("Cancel"){parseTask?.cancel();dismiss()}.buttonStyle(TallyBookButtonStyle()).keyboardShortcut(.cancelAction);Button("Import \(preview?.selectedRecordCount ?? 0) records"){commitPreview()}.buttonStyle(TallyBookButtonStyle(prominent:true)).disabled(!canCommit)}.padding(20)
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    if let preview {
+                        let excluded = preview.rows.count + preview.holdingRows.count + preview.activityRows.count - preview.selectedRecordCount
+                        Text("\(preview.selectedRecordCount) selected · \(excluded) excluded · \(preview.unresolvedCount) to review")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("Only selected records will be saved in \(environmentName).")
+                            .font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
+                    } else { Text("CSV, OFX, QFX or PDF").font(.caption).foregroundStyle(TallyBookTheme.secondary) }
+                }
+                Spacer()
+                Button("Cancel") { parseTask?.cancel(); dismiss() }.buttonStyle(TallyBookButtonStyle()).keyboardShortcut(.cancelAction)
+                if let data = preview {
+                    if data.unresolvedCount > 0 {
+                        Button("Review next") { reviewNext(data) }.buttonStyle(TallyBookButtonStyle(prominent: true)).keyboardShortcut(.defaultAction)
+                    } else {
+                        let n = data.selectedRecordCount
+                        Button(n == 0 ? "Import selected" : "Import \(n) \(n == 1 ? "record" : "records")") { commitPreview() }
+                            .buttonStyle(TallyBookButtonStyle(prominent: true)).disabled(!canCommit)
+                    }
+                }
+            }.padding(20)
         }.frame(width:900,height:640).background(TallyBookTheme.canvas).foregroundStyle(TallyBookTheme.ink)
         .onAppear {
             environmentID = model.activeEnvironment?.id ?? ""
@@ -73,12 +94,21 @@ struct ImportWizard:View {
             if !accountID.isEmpty && source != nil { parse() }
         }
         .onDisappear{parseTask?.cancel()}
-        .sheet(item:$editingRow){row in ImportRowEditor(row:row,accounts:model.state?.accounts ?? [],categories:model.state?.categories ?? []){updated in if let i=preview?.rows.firstIndex(where:{$0.id==updated.id}){preview?.rows[i]=updated}}}
-        .sheet(item:$editingGroup){group in PayeeGroupEditor(group:group,accounts:model.state?.accounts ?? [],categories:model.state?.categories ?? [],currency:currency){kind,categoryName,destination in applyGroup(group,kind:kind,categoryName:categoryName,destination:destination)}}
+        .sheet(item:$editingRow){row in ImportRowEditor(row:row,accounts:transferAccounts,categories:model.state?.categories ?? []){updated in if let i=preview?.rows.firstIndex(where:{$0.id==updated.id}){preview?.rows[i]=updated}}}
+        .sheet(item:$editingGroup){group in PayeeGroupEditor(group:group,accounts:transferAccounts,categories:model.state?.categories ?? [],currency:currency){kind,categoryName,destination in applyGroup(group,kind:kind,categoryName:categoryName,destination:destination)}}
         .sheet(item:$editingHolding){row in ImportHoldingEditor(row:row){updated in if let i=preview?.holdingRows.firstIndex(where:{$0.id==updated.id}){preview?.holdingRows[i]=updated}}}
         .sheet(item:$editingActivity){row in ImportActivityEditor(row:row,accountID:accountID,state:model.state ?? FinanceState()){updated in if let i=preview?.activityRows.firstIndex(where:{$0.id==updated.id}){preview?.activityRows[i]=updated}}}
         .sheet(isPresented:$showMapping){mappingSheet}
     }
+    private var transferAccounts: [Account] {
+        ImportEngine.transferAccounts(model.state?.accounts ?? [], for: accountID)
+    }
+    private func reviewNext(_ data: ImportPreview) {
+        if let row = data.rows.first(where: { $0.isSelected && !$0.isReady }) { editingRow = row }
+        else if let row = data.holdingRows.first(where: { $0.isSelected && !$0.isReady }) { editingHolding = row }
+        else if let row = data.activityRows.first(where: { $0.isSelected && !$0.isReady }) { editingActivity = row }
+    }
+
     private var isInvestment: Bool { !(preview?.holdingRows.isEmpty ?? true) || !(preview?.activityRows.isEmpty ?? true) }
     private var accountIsInvestment: Bool { model.state?.accounts.contains { $0.id == accountID && $0.kind.isInvestment && $0.valuationMode == .holdings } == true }
     private var canCommit: Bool {
@@ -119,6 +149,7 @@ struct ImportWizard:View {
     }
     private func bankTable(_ data: ImportPreview) -> some View {
         let state = model.state ?? FinanceState()
+        let rowsByID = Dictionary(data.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let groups = PayeeMemory.groups(of: data.rows, in: state, includeExcluded: true)
         return VStack(spacing: 8) {
             HStack { Text("INCLUDE").frame(width: 50); Text("DATE").frame(width: 90, alignment: .leading); Text("DESCRIPTION").frame(maxWidth: .infinity, alignment: .leading); Text("AMOUNT").frame(width: 110, alignment: .trailing); Text("REVIEW").frame(width: 85, alignment: .trailing) }.font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(TallyBookTheme.secondary).padding(.horizontal, 8)
@@ -131,11 +162,12 @@ struct ImportWizard:View {
                         }.frame(maxWidth: .infinity).padding(.vertical, 40)
                     }
                     ForEach(groups) { group in
-                        payeeGroupHeader(group, rows: data.rows)
+                        let rows = group.rowIDs.compactMap { rowsByID[$0] }
+                        payeeGroupHeader(group, rows: rows)
                         Divider().overlay(TallyBookTheme.line)
-                        if isExpanded(group, rows: data.rows) {
+                        if isExpanded(group, rows: rows) {
                             ForEach(group.rowIDs, id: \.self) { id in
-                                if let row = preview?.rows.first(where: { $0.id == id }) {
+                                if let row = rowsByID[id] {
                                     bankRow(row, showSelection: group.count > 1)
                                     Divider().overlay(TallyBookTheme.line)
                                 }
@@ -150,7 +182,7 @@ struct ImportWizard:View {
     /// One counterparty, one decision. The header carries the shared classification; the
     /// rows beneath it are the individual charges that decision applies to.
     private func payeeGroupHeader(_ group: PayeeGroup, rows: [ImportRow]) -> some View {
-        let staged = rows.filter { group.rowIDs.contains($0.id) }
+        let staged = rows
         let selections = staged.map(rowSelection)
         let needsDecision = group.kind == nil && group.categoryID == nil && group.destinationAccountID == nil
         return HStack(spacing: 10) {
@@ -208,14 +240,14 @@ struct ImportWizard:View {
     private func isExpanded(_ group: PayeeGroup, rows: [ImportRow]) -> Bool {
         if group.count == 1 { return true }
         if let expanded = groupExpansion[group.key] { return expanded }
-        return rows.contains { group.rowIDs.contains($0.id) && !$0.isReady }
+        return rows.contains { $0.isSelected && !$0.isReady }
     }
 
     private func groupDescription(_ group: PayeeGroup, needsDecision: Bool) -> String {
         if needsDecision { return "Needs a classification" }
         if group.kind == .transfer {
             let name = model.state?.accounts.first { $0.id == group.destinationAccountID }?.name ?? "another account"
-            return group.isRemembered ? "Transfer to \(name) · applied automatically" : "Transfer to \(name)"
+            return group.isRemembered ? "Transfer · \(name) · applied automatically" : "Transfer · \(name)"
         }
         let category = group.categoryID.flatMap { id in model.state?.categories.first { $0.id == id }?.name }
         switch group.kind {
@@ -275,12 +307,9 @@ struct ImportWizard:View {
     private func optionalMappingPicker(_ title:String,selection:Binding<String?>)->some View{Field(title:title){Picker(title,selection:selection){Text("Not used").tag(String?.none);ForEach(preview?.headers ?? [],id:\.self){Text($0).tag(Optional($0))}}.labelsHidden()}}
     private func applyGroup(_ group: PayeeGroup, kind: TransactionKind, categoryName: String?, destination: String?) {
         guard var staged = preview else { return }
-        for id in group.rowIDs {
-            guard let i = staged.rows.firstIndex(where: { $0.id == id }) else { continue }
-            staged.rows[i].kindOverride = kind
-            staged.rows[i].destinationAccountID = kind == .transfer ? destination : nil
-            staged.rows[i].categoryHint = (kind == .transfer || kind == .adjustment) ? nil : categoryName
-            staged.rows[i].reviewed = true
+        let members = Set(group.rowIDs)
+        for i in staged.rows.indices where members.contains(staged.rows[i].id) {
+            staged.rows[i].classify(kind, categoryName: categoryName, destination: destination)
         }
         preview = staged
     }
@@ -288,7 +317,7 @@ struct ImportWizard:View {
         guard let current=preview,let state=model.state,model.activeEnvironment?.id==environmentID else{return}
         let updated=ImportEngine.review(current,in:state)
         preview=updated
-        guard canCommit else{localError="Your records changed during review. Check the updated rows before importing.";return}
+        guard current.selectedRecordCount == updated.selectedRecordCount, canCommit else{localError="Your records changed during review. Check the updated rows before importing.";return}
         model.commitImport(updated,source:source)
         if model.error==nil{dismiss()}
     }
@@ -314,8 +343,13 @@ private struct ImportRowEditor: View {
     let save: (ImportRow) -> Void
     @State private var amount = ""
     @State private var kind = "automatic"
+    private var canSave: Bool {
+        guard ImportEngine.isISODate(row.date), !row.merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              tallyDecimal(amount) != nil, !row.requiresClassification || kind != "automatic" else { return false }
+        return kind != "transfer" || accounts.contains { $0.id == row.destinationAccountID }
+    }
     var body: some View {
-        EditorFrame(title: "Review imported transaction", subtitle: "Source row \(row.sourceRow)" + (row.sourcePage.map { " · Page \($0)" } ?? ""), canSave: ImportEngine.isISODate(row.date) && !row.merchant.isEmpty && tallyDecimal(amount) != nil, cancel: { dismiss() }, save: saveRow) {
+        EditorFrame(title: "Review imported transaction", subtitle: "Source row \(row.sourceRow)" + (row.sourcePage.map { " · Page \($0)" } ?? ""), canSave: canSave, cancel: { dismiss() }, save: saveRow) {
             VStack(alignment: .leading, spacing: 16) {
                 ForEach(row.issues, id: \.self) { issue in
                     Label(issue, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(TallyBookTheme.coral)
@@ -339,12 +373,17 @@ private struct ImportRowEditor: View {
                             ForEach(accounts) { Text($0.name).tag(Optional($0.id)) }
                         }.labelsHidden()
                     }
-                }
+                    if accounts.isEmpty { Text(ImportRow.transferIssue).foregroundStyle(TallyBookTheme.coral).font(.caption) }
+                } else if kind != "adjustment" {
                 Field(title: "Category") {
                     Picker("Category", selection: $row.categoryHint) {
                         Text("Uncategorized").tag(String?.none)
                         ForEach(categories) { Text($0.name).tag(Optional($0.name)) }
                     }.labelsHidden()
+                }
+                }
+                if !amount.isEmpty && tallyDecimal(amount) == nil {
+                    Text("Use a decimal point, for example -42.50.").font(.caption).foregroundStyle(TallyBookTheme.coral)
                 }
                 Text("Original: " + row.originalText).font(.system(size: 10, design: .monospaced)).foregroundStyle(TallyBookTheme.secondary).textSelection(.enabled)
                 Text("Saving confirms the amount, date, and classification, and remembers this payee for future imports.").font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
@@ -352,11 +391,15 @@ private struct ImportRowEditor: View {
         }.onAppear {
             amount = row.signedAmount.map { NSDecimalNumber(decimal: $0).stringValue } ?? ""
             kind = row.kindOverride?.rawValue ?? "automatic"
+            if !accounts.contains(where: { $0.id == row.destinationAccountID }) { row.destinationAccountID = nil }
         }
     }
     private func saveRow() {
         row.signedAmount = tallyDecimal(amount)
+        guard canSave else { return }
         row.kindOverride = TransactionKind(rawValue: kind)
+        if row.kindOverride != .transfer { row.destinationAccountID = nil }
+        if row.kindOverride == .transfer || row.kindOverride == .adjustment { row.categoryHint = nil }
         // A category chosen here is a decision, so it needs a kind to be learnable. The
         // sign of the amount is the honest default when the reviewer left kind untouched.
         if row.kindOverride == nil, row.categoryHint != nil, let amount = row.signedAmount {
@@ -386,7 +429,7 @@ private struct PayeeGroupEditor: View {
             title: group.displayName,
             subtitle: "\(group.count) \(group.count == 1 ? "charge" : "charges") · \(total)",
             saveTitle: "Apply to \(group.count) \(group.count == 1 ? "row" : "rows")",
-            canSave: kind != .transfer || !destination.isEmpty,
+            canSave: kind != .transfer || accounts.contains { $0.id == destination },
             cancel: { dismiss() },
             save: {
                 let name = categories.first { $0.id == categoryID }?.name
@@ -402,12 +445,13 @@ private struct PayeeGroupEditor: View {
                     Text("Adjustment").tag(TransactionKind.adjustment)
                 }.pickerStyle(.segmented)
                 if kind == .transfer {
-                    Field(title: "Money moves to") {
-                        Picker("Destination", selection: $destination) {
+                    Field(title: "Other account") {
+                        Picker("Other account", selection: $destination) {
                             Text("Choose account").tag("")
                             ForEach(accounts.filter { !$0.isArchived }) { Text($0.name).tag($0.id) }
                         }.labelsHidden()
                     }
+                    if accounts.isEmpty { Text(ImportRow.transferIssue).foregroundStyle(TallyBookTheme.coral).font(.caption) }
                 } else if kind != .adjustment {
                     Field(title: "Category") {
                         Picker("Category", selection: $categoryID) {
@@ -416,15 +460,16 @@ private struct PayeeGroupEditor: View {
                         }.labelsHidden()
                     }
                 }
+                Text("Check individual warnings separately, including possible duplicates.").font(.caption)
                 Text(group.isRemembered
                      ? "Changes this remembered payee and applies it to these rows. Future imports follow the new classification."
-                     : "Applies to all \(group.count) \(group.count == 1 ? "row" : "rows") and remembers \(group.displayName) for future imports. Delete it later in Settings → Payees.")
+                     : "Applies to all \(group.count) \(group.count == 1 ? "row" : "rows") and remembers \(group.displayName) for future imports. Delete it later in Settings → Imports → Payees.")
                     .font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
             }
         }.onAppear {
             kind = group.kind ?? (group.total < 0 ? .expense : .income)
             categoryID = group.categoryID ?? ""
-            destination = group.destinationAccountID ?? ""
+            destination = accounts.first { $0.id == group.destinationAccountID }?.id ?? ""
         }
     }
 }

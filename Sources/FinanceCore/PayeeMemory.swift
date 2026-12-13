@@ -111,14 +111,14 @@ public enum PayeeMemory {
             preview.rows[index].payeeID = payee.id
             preview.rows[index].payeeName = payee.displayName
             if preview.rows[index].kindOverride == nil, let kind = payee.kind { preview.rows[index].kindOverride = kind }
-            if preview.rows[index].destinationAccountID == nil, let destination = payee.destinationAccountID, accountIDs.contains(destination) {
+            if (preview.rows[index].kindOverride == nil || preview.rows[index].kindOverride == .transfer), preview.rows[index].destinationAccountID == nil, let destination = payee.destinationAccountID, accountIDs.contains(destination) {
                 preview.rows[index].destinationAccountID = destination
                 if preview.rows[index].kindOverride == nil { preview.rows[index].kindOverride = .transfer }
             }
             if preview.rows[index].kindOverride == nil, payee.kind == nil, preview.rows[index].destinationAccountID != nil {
                 preview.rows[index].kindOverride = .transfer
             }
-            if preview.rows[index].categoryHint == nil, let categoryID = payee.categoryID, let category = categories[categoryID] {
+            if !row.reviewed, preview.rows[index].kindOverride != .transfer, preview.rows[index].kindOverride != .adjustment, preview.rows[index].categoryHint == nil, let categoryID = payee.categoryID, let category = categories[categoryID] {
                 preview.rows[index].categoryHint = category.name
             }
         }
@@ -189,12 +189,13 @@ public enum PayeeMemory {
             guard let source = transaction.sourceID, let row = rowsBySource[source] else { continue }
             let key = normalize(row.merchant)
             guard !key.isEmpty else { continue }
+            let otherAccount = transaction.destinationAccountID == preview.accountID ? transaction.accountID : transaction.destinationAccountID
             if let payeeID = row.payeeID, let index = state.payees.firstIndex(where: { $0.id == payeeID }) {
                 // An explicit decision during review outranks what the profile remembered.
                 if row.kindOverride != nil || row.destinationAccountID != nil {
                     state.payees[index].kind = transaction.kind
                     state.payees[index].categoryID = transaction.categoryID
-                    state.payees[index].destinationAccountID = transaction.destinationAccountID
+                    state.payees[index].destinationAccountID = otherAccount
                     state.payees[index].source = .learned
                 }
                 state.payees[index].timesSeen += 1
@@ -206,7 +207,7 @@ public enum PayeeMemory {
             if let index = state.payees.firstIndex(where: { $0.key == key && $0.accountID == nil }) {
                 state.payees[index].kind = transaction.kind
                 state.payees[index].categoryID = transaction.categoryID
-                state.payees[index].destinationAccountID = transaction.destinationAccountID
+                state.payees[index].destinationAccountID = otherAccount
                 state.payees[index].timesSeen += 1
                 state.payees[index].lastSeen = transaction.date
                 state.payees[index].source = .learned
@@ -215,7 +216,7 @@ public enum PayeeMemory {
             var payee = Payee(key: key, displayName: displayName(row.merchant), source: .learned)
             payee.kind = transaction.kind
             payee.categoryID = transaction.categoryID
-            payee.destinationAccountID = transaction.destinationAccountID
+            payee.destinationAccountID = otherAccount
             payee.timesSeen = 1
             payee.lastSeen = transaction.date
             state.payees.append(payee)

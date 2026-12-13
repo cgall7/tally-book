@@ -355,4 +355,54 @@ final class PayeeMemoryTests: XCTestCase {
         XCTAssertTrue(store.document.state.payees.isEmpty)
         try FileManager.default.removeItem(at: directory)
     }
+
+    func testClassifyingGroupDoesNotResolveRowWarnings() {
+        var payment = row("Transfer", -31)
+        payment.issues = [ImportRow.paymentIssue]
+        payment.reviewed = true
+        XCTAssertFalse(payment.isReady)
+        payment.classify(.transfer, categoryName: nil, destination: "auto")
+        XCTAssertTrue(payment.isReady)
+        for issue in ["Check OCR amount", "Possible overlapping-statement duplicate"] {
+            var suspect = row("Utilities", -21)
+            suspect.issues = [ImportRow.paymentIssue, issue]
+            suspect.classify(.expense, categoryName: "Utilities", destination: nil)
+            XCTAssertFalse(suspect.isReady)
+            suspect.reviewed = true
+            XCTAssertTrue(suspect.isReady)
+        }
+    }
+
+    func testIncomingTransferLearnsOtherAccountAndRespectsCorrection() throws {
+        var s = state()
+        var item = row("Franklin Mint", 20)
+        item.classify(.transfer, categoryName: "Utilities", destination: "auto")
+        var p = ImportPreview(environmentID: "a", accountID: "checking", fileName: "sample.csv", fileHash: "h", format: "CSV", rows: [item])
+        let tx = try ImportEngine.transactions(from: p, in: s, environmentID: "a")
+        XCTAssertEqual(tx.first?.accountID, "auto")
+        XCTAssertEqual(tx.first?.destinationAccountID, "checking")
+        XCTAssertNil(tx.first?.categoryID)
+        PayeeMemory.record(imported: tx, from: p, into: &s)
+        XCTAssertEqual(s.payees.first?.destinationAccountID, "auto")
+        p.rows = [row("Franklin Mint", 34)]
+        p = ImportEngine.review(p, in: s)
+        XCTAssertEqual(p.rows.first?.destinationAccountID, "auto")
+        p.rows[0].classify(.adjustment, categoryName: nil, destination: nil)
+        p = ImportEngine.review(p, in: s)
+        XCTAssertNil(p.rows[0].destinationAccountID)
+        XCTAssertNil(try ImportEngine.transactions(from: p, in: s, environmentID: "a").first?.destinationAccountID)
+    }
+
+    func testInvalidRememberedTransfersAreBlockedInPreviewAndAtCommit() {
+        var s = state()
+        s.accounts[1].isArchived = true
+        s.accounts[2].currency = "EUR"
+        for other in ["checking", "auto", "hvac", "missing"] {
+            var item = row("Franklin Mint", -31)
+            item.classify(.transfer, categoryName: nil, destination: other)
+            let p = ImportPreview(environmentID: "a", accountID: "checking", fileName: "test.csv", fileHash: "x", format: "CSV", rows: [item])
+            XCTAssertEqual(ImportEngine.review(p, in: s).unresolvedCount, 1)
+            XCTAssertThrowsError(try ImportEngine.transactions(from: p, in: s, environmentID: "a"))
+        }
+    }
 }
