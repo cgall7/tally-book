@@ -125,7 +125,8 @@ final class AgentRouterTests: XCTestCase {
         let vault = try store()
         let router = AgentRouter()
         try vault.mutate(label: "Foreign savings") { state in
-            state.accounts[1].currency = "EUR"
+            state.accounts.append(Account(id: "e", name: "Euro account", kind: .savings, currency: "EUR", openingBalance: 300, openingDate: "2026-10-01"))
+            state.transactions.append(Transaction(accountID: "e", date: "2026-10-02", merchant: "Books", amount: 15))
         }
         let overview = router.handle(request("get_overview", arguments: ["month": .string("2026-10")]), store: vault, environmentName: "Sample")
         XCTAssertTrue(overview.success, overview.error ?? "")
@@ -137,8 +138,8 @@ final class AgentRouterTests: XCTestCase {
         let brief = Advisor.brief(vault.document.state, focus: .transactions, asOf: "2026-10-15")
         XCTAssertTrue(brief.text.contains("unknown, missing EUR rates"))
         XCTAssertTrue(brief.text.contains("CURRENCY EUR"))
-        XCTAssertFalse(brief.text.contains("NET WORTH: 990.00"))
-        XCTAssertFalse(brief.text.contains("spent 30.00"))
+        XCTAssertFalse(brief.text.contains("NET WORTH: 2970.00"))
+        XCTAssertFalse(brief.text.contains("spent 45.00"))
     }
 
     func testRestrictedOverviewPreservesTransferBalanceWithoutCounterparty() throws {
