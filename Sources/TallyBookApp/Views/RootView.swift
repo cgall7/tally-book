@@ -189,10 +189,10 @@ struct RootView: View {
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
             }.frame(height: 36).contentShape(Rectangle())
         }
-        .accessibilityLabel("Switch environment. Current environment: " + (model.activeEnvironment?.name ?? "None"))
+        .accessibilityLabel("Switch book. Current book: " + (model.activeEnvironment?.name ?? "None"))
         .popover(isPresented: $environmentPopover, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
-                Eyebrow(text: "Your environments").padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 6)
+                Eyebrow(text: "Your books").padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 6)
                 ForEach(model.environments.filter { !$0.archived }) { environment in
                     Button {
                         environmentPopover = false
@@ -202,7 +202,7 @@ struct RootView: View {
                             Text(String(environment.name.prefix(1))).font(.system(size: 13, weight: .semibold)).frame(width: 31, height: 31).background(TallyBookTheme.mint, in: RoundedRectangle(cornerRadius: 9))
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(environment.name).font(.system(size: 12, weight: .medium)).lineLimit(2)
-                                Text(environment.isDemo ? "Fictional demo" : "Private local vault").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
+                                Text(environment.isDemo ? "Fictional demo" : "Private local book").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary)
                             }
                             Spacer()
                             if environment.id == model.activeEnvironment?.id { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(TallyBookTheme.forest) }
@@ -211,7 +211,7 @@ struct RootView: View {
                     }.buttonStyle(.plain)
                 }
                 Divider().padding(.vertical, 5)
-                Button { environmentPopover = false; model.showingNewEnvironment = true } label: { Label("Create an environment", systemImage: "plus").font(.system(size: 12, weight: .medium)).padding(10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain)
+                Button { environmentPopover = false; model.showingNewEnvironment = true } label: { Label("Create a book", systemImage: "plus").font(.system(size: 12, weight: .medium)).padding(10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain)
                 Button { environmentPopover = false; model.openSettings(.environments) } label: { Label("Manage environments", systemImage: "person.2").font(.system(size: 12)).padding(10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain)
             }.padding(12).frame(width: 285).background(TallyBookTheme.canvas).foregroundStyle(TallyBookTheme.ink)
         }
@@ -318,19 +318,19 @@ struct EnvironmentEditor: View {
     @State private var name = ""
     @State private var demo = false
     var body: some View {
-        EditorFrame(title: "New environment", subtitle: "Choose how to start your private vault.", saveTitle: "Create environment", canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty, cancel: { dismiss() }, save: {
+        EditorFrame(title: "New book", subtitle: "Choose how to start your private book.", saveTitle: "Create book", canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty, cancel: { dismiss() }, save: {
             model.createEnvironment(name: name.trimmingCharacters(in: .whitespaces), demo: demo)
             if model.error == nil { dismiss() }
         }) {
             VStack(alignment: .leading, spacing: 24) {
-                Field(title: "Environment name") { TextField("Personal or Household", text: $name) }
+                Field(title: "Book name") { TextField("Personal or Household", text: $name) }
                 Field(title: "Starting data") {
                     Picker("Starting data", selection: $demo) {
-                        Text("Empty vault").tag(false)
+                        Text("Empty book").tag(false)
                         Text("Fictional demo").tag(true)
                     }.pickerStyle(.segmented).labelsHidden()
                 }
-                Label("Your accounts, transactions, and goals stay separate from every other environment.", systemImage: "lock.shield").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
+                Label("Your accounts, transactions, and goals stay separate from your other books.", systemImage: "lock.shield").font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
             }
         }
     }
