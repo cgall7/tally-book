@@ -4,6 +4,57 @@ import LocalAuthentication
 import Combine
 import CryptoKit
 
+/// USD entry uses the device's separators and at most two fractional digits.
+/// Validate the complete string before Decimal, which accepts numeric prefixes.
+enum PhoneAmount {
+    static func parse(_ input: String, locale: Locale = .current, purchase: Bool = false) -> Decimal? {
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf8.count <= 128 else { return nil }
+        let format = NumberFormatter()
+        format.locale = locale
+        format.numberStyle = .decimal
+        let negative = text.hasPrefix("-") || text.hasPrefix("−")
+        if negative || text.hasPrefix("+") { text.removeFirst() }
+        if purchase && negative { return nil }
+
+        let parts = text.components(separatedBy: format.decimalSeparator ?? ".")
+        guard parts.count <= 2 else { return nil }
+        func digits(_ string: String) -> String? {
+            var result = ""
+            for scalar in string.unicodeScalars {
+                guard scalar.properties.numericType == .decimal, let value = scalar.properties.numericValue else { return nil }
+                result += String(Int(value))
+            }
+            return result
+        }
+
+        var integer = parts[0]
+        let separator = format.groupingSeparator ?? ""
+        if !separator.isEmpty && separator.allSatisfy(\.isWhitespace) {
+            for space in [" ", "\u{00A0}", "\u{202F}"] {
+                integer = integer.replacingOccurrences(of: space, with: separator)
+            }
+        }
+        let groups = separator.isEmpty ? [integer] : integer.components(separatedBy: separator)
+        if groups.count > 1 {
+            let primary = format.groupingSize
+            let secondary = format.secondaryGroupingSize > 0 ? format.secondaryGroupingSize : primary
+            guard primary > 0, secondary > 0, groups.last?.count == primary,
+                  (1...secondary).contains(groups[0].count),
+                  groups.dropFirst().dropLast().allSatisfy({ $0.count == secondary }) else { return nil }
+        }
+        guard let whole = digits(groups.joined()), whole.count <= (purchase ? 12 : 19) else { return nil }
+        var normalized = whole.isEmpty ? "0" : whole
+        if parts.count == 2 {
+            guard let cents = digits(parts[1]), (1...2).contains(cents.count) else { return nil }
+            normalized += "." + cents
+        } else if whole.isEmpty { return nil }
+        guard let value = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")),
+              value <= 1_000_000_000_000_000_000, !purchase || value > 0 else { return nil }
+        return negative ? -value : value
+    }
+}
+
 struct CompanionSnapshot: Codable {
     let document: VaultDocument
     let importedAt: Date
@@ -90,7 +141,7 @@ struct CompanionSnapshot: Codable {
         perform {
             guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VaultError.message("Enter an account name.") }
             guard let store else { throw VaultError.message("Unlock the ledger first.") }
-            guard let amount = Decimal(string: balance), !amount.isNaN, ImportEngine.isISODate(date) else { throw VaultError.message("Enter a valid starting balance and choose a date.") }
+            guard let amount = PhoneAmount.parse(balance), ImportEngine.isISODate(date) else { throw VaultError.message("Enter a valid starting balance and choose a date.") }
             try store.mutate(label: "Add account") { $0.accounts.append(Account(name: name, kind: kind, openingBalance: amount, openingDate: date)) }
             state = store.document.state
         }
@@ -204,6 +255,38 @@ struct CompanionSnapshot: Codable {
                 KeychainKeys.remove(for: environmentID)
             }
             try open()
+            if ProcessInfo.processInfo.arguments.contains("--amount-evidence") {
+                let cases: [(String, String, Decimal?)] = [
+                    ("en_US", "1,250.50", 1250.50), ("en_US", "-1,250.50", -1250.50),
+                    ("en_US", "0", 0), ("en_US", ".50", 0.50), ("en_US", "1,2", nil),
+                    ("en_US", "12,34.50", nil), ("en_US", "1,250.500", nil),
+                    ("en_US", "1.250,50", nil), ("en_US", "12abc", nil), ("en_US", "1e3", nil),
+                    ("en_US", "1.2.3", nil), ("en_US", "1.", nil), ("en_US", "", nil),
+                    ("en_US", "1 2", nil), ("en_US", "1,,250", nil), ("en_US", "--1", nil),
+                    ("de_DE", "1.250,50", 1250.50), ("de_DE", "12,30", 12.30),
+                    ("de_DE", "1,250.50", nil), ("de_DE", "12.30", nil), ("de_DE", "0,001", nil),
+                    ("fr_FR", "1\u{202f}250,50", 1250.50), ("fr_FR", "1 250,50", 1250.50),
+                    ("ar_EG", "١٢٫٣٠", 12.30)
+                ]
+                for (region, input, expected) in cases {
+                    let locale = Locale(identifier: region)
+                    guard PhoneAmount.parse(input, locale: locale) == expected,
+                          PhoneAmount.parse(input, locale: locale, purchase: true) == expected.flatMap({ $0 > 0 ? $0 : nil }) else {
+                        throw VaultError.message("Incorrect amount in \(region) for \(input)")
+                    }
+                }
+                addAccount(name: "Bad balance", kind: .checking, balance: "12xyz", date: FinanceDate.today)
+                guard error != nil, state.accounts.isEmpty else { throw VaultError.message("Saved an invalid balance") }
+                error = nil
+                addAccount(name: "Valid balance", kind: .checking, balance: "1,250.50", date: FinanceDate.today)
+                lock()
+                try open()
+                guard state.accounts.count == 1, state.accounts.first?.openingBalance == 1250.50 else {
+                    throw VaultError.message("Wrong saved balance")
+                }
+                receipt = "Amount checks passed"
+                return
+            }
             if ProcessInfo.processInfo.arguments.contains("--empty-evidence") { return }
             if ProcessInfo.processInfo.arguments.contains("--spending-evidence") {
                 guard let store, state.transactions.isEmpty else { return }
