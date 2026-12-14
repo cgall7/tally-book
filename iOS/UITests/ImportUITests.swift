@@ -75,6 +75,13 @@ final class ImportUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Clear filter"].waitForExistence(timeout: 5))
     }
 
+    func testStrictLocalAmounts() {
+        let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
+        app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--amount-evidence", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.alerts.staticTexts["Amount checks passed"].waitForExistence(timeout: 20), app.debugDescription)
+    }
+
     func testQuickPurchase() {
         let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
         app.launchArguments = ["--mobile-evidence", "--reset-evidence"]
@@ -85,7 +92,7 @@ final class ImportUITests: XCTestCase {
         let amount = app.textFields["Amount (USD)"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5))
         amount.tap()
-        amount.typeText("12.30")
+        amount.typeText("1,250.50")
         let save = app.buttons["Save"]
         XCTAssertFalse(save.isEnabled)
         let merchant = app.textFields["Merchant"]
@@ -97,7 +104,7 @@ final class ImportUITests: XCTestCase {
         let item = app.buttons["home.review"]
         XCTAssertTrue(item.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(item.label.contains("Garden Table"))
-        XCTAssertTrue(item.label.contains("12.30"))
+        XCTAssertTrue(item.label.contains("1,250.50"))
         item.tap()
         app.buttons["review.category"].tap()
         app.buttons["Groceries"].tap()
@@ -162,10 +169,10 @@ final class ImportUITests: XCTestCase {
         name.typeText("Holiday fund")
         let amount = app.textFields["Starting balance (USD)"]
         amount.tap()
-        amount.typeText("135")
+        amount.typeText("1,250.50")
         app.buttons["Add account"].tap()
         let shown = date.formatted(.dateTime.month(.abbreviated).day().year())
-        let balance = app.staticTexts["USD 135 starting · \(shown)"]
+        let balance = app.staticTexts["USD 1250.5 starting · \(shown)"]
         for _ in 0..<3 where !balance.exists { app.swipeDown() }
         XCTAssertTrue(balance.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(picker.value as? String, now.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))

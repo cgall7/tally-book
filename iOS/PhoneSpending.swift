@@ -450,12 +450,7 @@ private struct QuickPurchase: View {
     @State private var failure: String?
     @FocusState private var focused: Bool
 
-    private var value: Decimal? {
-        let normalized = amount.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: ".")
-        guard normalized.range(of: #"^[0-9]{1,12}(\.[0-9]{1,2})?$"#, options: .regularExpression) != nil,
-              let result = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")), result > 0 else { return nil }
-        return result
-    }
+    private var value: Decimal? { PhoneAmount.parse(amount, purchase: true) }
 
     var body: some View {
         NavigationStack {
