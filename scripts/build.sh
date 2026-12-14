@@ -57,7 +57,7 @@ cp "$binary_path/tallybook-mcp" "$app/Contents/MacOS/tallybook-mcp"
 cp Resources/TallyBook.iconset/icon_512x512.png "$app/Contents/Resources/TallyBookBrand.png"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp docs/ThirdPartyNotices.txt "$app/Contents/Resources/ThirdPartyNotices.txt"
-if [[ -f Resources/TallyBook.icns ]]; then cp Resources/TallyBook.icns "$app/Contents/Resources/TallyBook.icns"; fi
+cp Resources/TallyBook.icns "$app/Contents/Resources/TallyBook.icns"
 chmod 755 "$app/Contents/MacOS/TallyBook" "$app/Contents/MacOS/tallybook-mcp"
 
 codesign "${signing[@]}" "$app/Contents/MacOS/tallybook-mcp"

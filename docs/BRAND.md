@@ -5,7 +5,7 @@ Tally Book uses parchment, espresso, saddle leather, and turquoise in light mode
 - Page headings and the wordmark use the native serif family. Financial numbers retain native sans-serif, monospaced digits.
 - The espresso sidebar stays dark in both modes and uses its own high-contrast text and selection colors.
 - The flat TB ranch brand is drawn as a resolution-independent SwiftUI shape. `Resources/Brand/TBRanchBrand.svg` is the equivalent export.
-- `Resources/Brand/BrandedBook.png` is the approved leather-book master. `swift scripts/make-icon.swift Resources/TallyBook.iconset` generates all ten icon representations and the ICNS container. The build copies the 512px representation for the welcome screen and the ICNS for the Dock.
+- `Resources/Brand/BrandedBook.png` is the approved leather-book master. `swift scripts/make-icon.swift Resources/TallyBook.iconset` generates all ten Mac representations, packages them with iconutil and renders the opaque 1024px iPhone tile on parchment in `iOS/Assets.xcassets`. Both the Xcode target and the simulator helper compile this catalog. The build copies the 512px representation for the welcome screen and the ICNS for the Dock.
 - The app explicitly loads `TallyBook.icns` at launch, matching the bundle resource name.
 
 ## Artwork provenance

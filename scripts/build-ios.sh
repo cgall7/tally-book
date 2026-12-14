@@ -14,4 +14,8 @@ xcrun swiftc -sdk "$SDK" -target arm64-apple-ios18.0-simulator -swift-version 5 
 cat > "$OUT/TallyBook.app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>xyz.tallybook.mobile</string><key>CFBundleName</key><string>Tally Book</string><key>CFBundleExecutable</key><string>TallyBook</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string><key>CFBundleShortVersionString</key><string>0.1</string><key>MinimumOSVersion</key><string>18.0</string><key>UIDeviceFamily</key><array><integer>1</integer></array><key>UILaunchScreen</key><dict/><key>NSFaceIDUsageDescription</key><string>Unlock your local financial ledger.</string></dict></plist>
 PLIST
+xcrun actool iOS/Assets.xcassets --compile "$OUT/TallyBook.app" --app-icon AppIcon \
+    --platform iphonesimulator --minimum-deployment-target 18.0 --target-device iphone \
+    --output-partial-info-plist "$OUT/asset-info.plist"
+/usr/libexec/PlistBuddy -c "Merge '$OUT/asset-info.plist'" "$OUT/TallyBook.app/Info.plist"
 codesign --force --sign - "$OUT/TallyBook.app"
