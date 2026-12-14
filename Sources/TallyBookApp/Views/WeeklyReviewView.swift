@@ -3,6 +3,7 @@ import FinanceCore
 
 struct WeeklyReviewView: View {
     @EnvironmentObject private var model: AppModel
+    var embedded = false
     @State private var evidence: Evidence?
     private enum Evidence: Identifiable {
         case transaction(FinanceCore.Transaction), account(Account), recurring(RecurringItem), patterns
@@ -26,15 +27,21 @@ struct WeeklyReviewView: View {
 
     var body: some View {
         if let state = model.state {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack { reviewTitle; Spacer(); CashOutlookView(compact: true) }
-                        VStack(alignment: .leading, spacing: 12) { reviewTitle; CashOutlookView(compact: true) }
-                    }
+            Group {
+                if embedded {
                     inbox(state)
-                }.frame(maxWidth: 680).padding(24)
-            }.frame(maxWidth: .infinity)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 24) {
+                            ViewThatFits(in: .horizontal) {
+                                HStack { reviewTitle; Spacer(); CashOutlookView(compact: true) }
+                                VStack(alignment: .leading, spacing: 12) { reviewTitle; CashOutlookView(compact: true) }
+                            }
+                            inbox(state)
+                        }.frame(maxWidth: 680).padding(24)
+                    }.frame(maxWidth: .infinity)
+                }
+            }
             .sheet(item: $evidence) { item in
                 switch item {
                 case .transaction(let transaction): TransactionEditor(transaction: transaction)

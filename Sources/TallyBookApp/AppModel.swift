@@ -80,7 +80,8 @@ struct InboxException: Identifiable {
         catch{return false}
     }
     @Published var state:FinanceState?
-    @Published var selectedPage = "Overview" {
+    @Published var spendingMonth: String?
+    @Published var selectedPage = "Home" {
         didSet { if selectedPage != "Settings" { settingsDestination = nil } }
     }
     @Published var settingsDestination: SettingsDestination?
@@ -101,6 +102,7 @@ struct InboxException: Identifiable {
     }
 
     private func clearTransientDetails() {
+        spendingMonth = nil
         inboxExceptions = []
         inboxSummary = nil
         agentConfiguration = nil
@@ -260,12 +262,12 @@ struct InboxException: Identifiable {
         do{
             let info=EnvironmentInfo(name:name,isDemo:demo),key=try KeychainKeys.random()
             var initial=demo ? DemoData.makeState(asOf: FinanceDate.today) : FinanceState();initial.householdName=name
-            if !demo {initial.categories=DemoData.makeState().categories}
+            if !demo {initial.categories=Category.defaults}
             try KeychainKeys.store(key,for:info.id)
             let store=try VaultStore(url:vaultURL(info.id),environmentID:info.id,key:key,initial:initial)
             if !keepUnlocked{stores.removeAll()}
             stores[info.id]=store;registry.environments.append(info);registry.selectedID=info.id;try registry.save(at:root)
-            environments=registry.environments.filter{!$0.archived};archivedEnvironments=registry.environments.filter{$0.archived};activeEnvironment=info;selectedPage="Overview";refresh();notice=demo ? "Fictional demo ready. Explore freely.":"Your local environment is ready."
+            environments=registry.environments.filter{!$0.archived};archivedEnvironments=registry.environments.filter{$0.archived};activeEnvironment=info;selectedPage="Home";refresh();notice=demo ? "Fictional demo ready. Explore freely.":"Your local environment is ready."
         }catch{self.error=error.localizedDescription}
     }
     func renameEnvironment(id:String,name:String){

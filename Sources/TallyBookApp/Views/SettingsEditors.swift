@@ -45,12 +45,18 @@ struct RuleEditor: View {
     @State private var priority=0
     @State private var environmentID=""
     var body: some View {
-        EditorFrame(title:"New rule",subtitle:"Rules suggest categories for future imported transactions.",canSave:!match.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !categoryID.isEmpty,cancel:{dismiss()},save:save) {
+        EditorFrame(title:"Edit rule",subtitle:original.exactPurchase == true ? "Matches this entire merchant name on future purchases." : "Rules suggest categories for future imported transactions.",canSave:!match.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !categoryID.isEmpty,cancel:{dismiss()},save:save) {
             VStack(alignment:.leading,spacing:20) {
-                Field(title:"Merchant contains"){TextField("Description to match",text:$match)}
-                Field(title:"Category"){Picker("Category",selection:$categoryID){ForEach(model.state?.categories ?? []){Text($0.name).tag($0.id)}}.labelsHidden()}
-                Field(title:"Priority · higher numbers match first"){Stepper("\(priority)",value:$priority,in:-100...100)}
-                Text("Past transactions keep their reviewed category. A specific rule can use a higher priority than a broad rule.").font(.system(size:11)).foregroundStyle(TallyBookTheme.secondary)
+                Field(title:original.exactPurchase == true ? "Exact merchant name" : "Merchant contains"){TextField("Description to match",text:$match)}
+                Field(title:"Category"){Picker("Category",selection:$categoryID){
+                    ForEach((model.state?.categories ?? []).filter { original.exactPurchase != true || !$0.isIncome }){Text($0.name).tag($0.id)}
+                }.labelsHidden()}
+                if original.exactPurchase == true {
+                    Text("Capitalization and extra spaces are ignored. Past transactions and explicit categories stay as they are.")
+                } else {
+                    Field(title:"Priority · higher numbers match first"){Stepper("\(priority)",value:$priority,in:-100...100)}
+                    Text("Past transactions keep their reviewed category. A specific rule can use a higher priority than a broad rule.").font(.system(size:11)).foregroundStyle(TallyBookTheme.secondary)
+                }
             }
         }.onAppear{match=original.contains;categoryID=original.categoryID;priority=original.priority;environmentID=model.activeEnvironment?.id ?? ""}
     }

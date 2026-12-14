@@ -2,7 +2,9 @@
 
 A native, local macOS personal finance workspace. Independent encrypted environments keep personal and household finances separate. The companion MCP server lets a deliberately authorized agent work with one environment at a time.
 
-Use **Overview → Can I afford this?** to compare a purchase today and after payday with the next 30 days of recorded bills and income. The scenario is read-only. The [quickstart](docs/QUICKSTART.md) explains how to check the balances and fill in missing payments.
+Start on **Home** for recorded spending this month. Choose a category to see its entries, or open **Transactions** to search the whole book. **More** keeps accounts, budgets, goals, investments, reports, rules and settings close at hand. The [iPhone app](iOS/README.md) keeps an independent local book.
+
+Use **More → Financial overview → Can I afford this?** to compare a purchase today and after payday with the next 30 days of recorded bills and income. The scenario is read-only. The [quickstart](docs/QUICKSTART.md) explains how to check the balances and fill in missing payments.
 
 ## Build and run
 

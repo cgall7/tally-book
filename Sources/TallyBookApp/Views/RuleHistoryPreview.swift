@@ -11,14 +11,14 @@ struct RuleHistoryPreview: Identifiable {
     let transactions: [FinanceCore.Transaction]
 
     init?(environmentID: String, phrase: String, categoryID: String, rule: CategorizationRule? = nil, state: FinanceState) {
-        guard let category = state.categories.first(where: { $0.id == categoryID }) else { return nil }
+        guard rule?.exactPurchase != true, let category = state.categories.first(where: { $0.id == categoryID }) else { return nil }
         let transactions = Self.affected(phrase, categoryID: categoryID, state: state)
         guard !transactions.isEmpty else { return nil }
         self.environmentID = environmentID
         self.phrase = phrase
         self.category = category
         self.savesRule = rule == nil
-        self.existingRule = rule ?? state.rules.first { $0.contains.caseInsensitiveCompare(phrase) == .orderedSame }
+        self.existingRule = rule ?? state.rules.first { $0.exactPurchase != true && $0.contains.caseInsensitiveCompare(phrase) == .orderedSame }
         self.transactions = transactions
     }
 
@@ -35,7 +35,7 @@ struct RuleHistoryPreview: Identifiable {
 
     func apply(to state: inout FinanceState) throws {
         let currentRule = savesRule
-            ? state.rules.first { $0.contains.caseInsensitiveCompare(phrase) == .orderedSame }
+            ? state.rules.first { $0.exactPurchase != true && $0.contains.caseInsensitiveCompare(phrase) == .orderedSame }
             : state.rules.first { $0.id == existingRule?.id }
         let currentTransactions = Self.affected(phrase, categoryID: category.id, state: state)
         guard currentRule == existingRule, state.categories.contains(category), currentTransactions == transactions else {

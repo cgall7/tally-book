@@ -247,7 +247,7 @@ struct SettingsView: View {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
                     SectionHeading(title: "Payees", subtitle: "Counterparties Tally Book recognizes on import")
-                    Text(state.payees.isEmpty ? "None remembered yet. Edit a transaction's category or kind and Tally Book learns it." : "\(state.payees.count) remembered · \(state.payees.filter(\.autoApply).count) applied on import")
+                    Text(state.payees.isEmpty ? "Classify a payee during statement review to remember it here." : "\(state.payees.count) remembered · \(state.payees.filter(\.autoApply).count) applied on import")
                         .font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
                 }
                 Spacer()
@@ -264,6 +264,7 @@ struct SettingsView: View {
                 ForEach(state.rules.sorted{$0.priority > $1.priority}) { rule in
                     HStack {
                         Image(systemName: "arrow.turn.down.right")
+                        if rule.exactPurchase == true { Text("Exact purchase").fontWeight(.medium) }
                         Text("\(rule.contains) → \(FinanceEngine.categoryName(rule.categoryID, in: state))")
                         Spacer()
                         if let environmentID = model.activeEnvironment?.id,

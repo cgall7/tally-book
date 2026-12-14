@@ -2,9 +2,17 @@
 
 ## Make your spaces
 
-Open `dist/Tally Book.app`. Choose **Create an environment** for your own records, or **Explore the fictional demo** to try the entire app safely. Create separate environments such as Latrell and Latrell’s wife through the sidebar switcher. Each one has a separate encrypted database and agent access. A Household environment is another independent ledger; it does not automatically combine the other two.
+Open `dist/Tally Book.app`. Choose **Create a book** for your own records, or **Explore the fictional demo** to try the entire app safely. Create separate environments such as Latrell and Latrell’s wife through the book switcher at the top right. Each one has a separate encrypted database and agent access. A Household environment is another independent ledger; it does not automatically combine the other two.
 
 Switching locks the previous environment by default. Returning to a real environment uses macOS device authentication. The optional “keep previous environment unlocked” setting is useful only when you deliberately want an agent to keep working there.
+
+## Read Home
+
+Use ⌘1 for Home, ⌘2 for Transactions and ⌘3 for More. On Home, open the month selector or use the arrows. The amount includes posted purchases less refunds through the selected date. Pending purchases have their own link. Mark payments between your accounts as transfers to avoid counting them twice. Select a category for its transactions, including any purchases split across categories. The transaction list shows the whole purchase.
+
+Open the account history beside the total to see posted entries and statement coverage. A period without expenses or matching statements has no known amount. Missing exchange rates also hide the total. A comparison requires matched statement periods for both date ranges. Select **Weekly review** for statement gaps, recurring charges and folder exceptions. Use **Ask Tally Book** to reveal the question bar.
+
+For a purchase without a category, choose one and save. **Remember for future imports** is optional. It matches the full merchant name on future purchases without an assigned category, ignoring case and extra spaces. It leaves past entries alone. ⌘Z immediately after saving reverses the edit and rule together. Manage rules in More. For automatic file handling, set up **Statement inbox** in Settings → Imports. You still download statements from your bank.
 
 ## Find a setting
 
@@ -12,7 +20,7 @@ Use **General** for appearance and environments, **Planning** for recurring item
 
 ## Choose your appearance
 
-Open **Settings** in the sidebar or press **⌘,**. The Appearance section offers **System**, **Light**, and **Dark**. System follows your Mac’s appearance automatically. Your choice updates the app immediately, is saved on this Mac, and applies to every environment, including before you create or unlock one.
+Open **More → Settings** or press **⌘,**. The Appearance section offers **System**, **Light**, and **Dark**. System follows your Mac’s appearance automatically. Your choice updates the app immediately, is saved on this Mac, and applies to every environment, including before you create or unlock one.
 
 ## Choose dates
 

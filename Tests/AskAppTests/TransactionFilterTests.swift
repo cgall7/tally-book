@@ -99,3 +99,36 @@ final class TransactionFilterTests: XCTestCase {
         XCTAssertNil(TransactionCategoryChange.eligibleKind([first, split]))
     }
 }
+
+extension TransactionFilterTests {
+    func testHomeDrilldownsPartitionPostedAndPendingRows() throws {
+        var book = state
+        book.transactions[0].categoryID = category.id
+        book.transactions.append(.init(id: "pending", accountID: "card", date: "2026-12-09", merchant: "Pending", amount: 1, status: .pending))
+        book.transactions.append(.init(id: "later", accountID: "card", date: "2026-12-11", merchant: "Tomorrow", amount: 9))
+        book.transactions.append(.init(id: "split", accountID: "card", date: "2026-12-08", merchant: "Split", amount: 8, splits: [.init(categoryID: category.id, amount: 8)]))
+        let home = SpendingHome(state: book, today: "2026-12-10")
+        let food = try XCTUnwrap(home.slices.first { $0.category == category })
+        let unassigned = try XCTUnwrap(home.slices.first { $0.category == nil })
+        XCTAssertEqual(home.filter().rows(in: book).map(\.id), ["1", "2", "split"])
+        XCTAssertEqual(home.filter(for: food).rows(in: book).map(\.id), ["1", "split"])
+        XCTAssertEqual(home.filter(for: unassigned).rows(in: book), home.review)
+        XCTAssertEqual(home.filter(pending: true).rows(in: book).map(\.id), ["pending"])
+        XCTAssertEqual(AskFocus.page("Home"), .overview)
+    }
+
+    func testHomeBandsKeepEveryCentAndPinUnassigned() throws {
+        let categories = Category.defaults.filter { !$0.isIncome }
+        var book = state
+        book.categories = categories
+        for (i, category) in categories.enumerated() {
+            book.transactions.append(.init(accountID: "card", date: first.date, merchant: category.name, amount: Decimal(i + 1), categoryID: category.id))
+        }
+        let home = SpendingHome(state: book, today: "2026-12-10")
+        let bands = home.bands()
+        XCTAssertEqual(bands.count, 5)
+        XCTAssertEqual(bands.last?.name, "Uncategorized")
+        XCTAssertEqual(bands.flatMap(\.slices).map(\.id), home.slices.map(\.id))
+        XCTAssertEqual(bands.reduce(Decimal.zero) { $0 + $1.amount }, home.total)
+    }
+}

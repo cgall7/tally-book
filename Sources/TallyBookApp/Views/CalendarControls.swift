@@ -88,13 +88,16 @@ private struct CalendarTrigger: View {
 struct MonthNavigator: View {
     let title: String
     @Binding var month: String
+    var latest: String? = nil
+    var showReset = true
 
     var body: some View {
         HStack(spacing: 6) {
             arrow(-1)
-            TallyDateField(title: title, value: $month, use: .month).frame(width: 180)
+            TallyDateField(title: title, value: $month, use: .month,
+                           bounds: BookDate.supported.lowerBound...(latest.map(FinanceDate.endOfMonth) ?? BookDate.supported.upperBound)).frame(width: 180)
             arrow(1)
-            if month != FinanceDate.currentMonth {
+            if showReset && month != FinanceDate.currentMonth {
                 Button("This month") { month = FinanceDate.currentMonth }.buttonStyle(.link).padding(.leading, 4)
             }
         }
@@ -104,7 +107,7 @@ struct MonthNavigator: View {
         let name = offset < 0 ? "Previous month" : "Next month"
         let next = BookDate.month(month, shiftedBy: offset)
         return CalendarArrow(label: name, forward: offset > 0) { month = next }
-            .disabled(!BookDate.supported.contains(next + "-01"))
+            .disabled(!BookDate.supported.contains(next + "-01") || next > (latest ?? "2200-12"))
     }
 }
 
