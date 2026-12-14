@@ -7,6 +7,61 @@ final class ImportUITests: XCTestCase {
         add(image)
     }
 
+    func testFirstAccountToPurchase() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
+        app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--empty-evidence"]
+        app.launch()
+        let start = app.buttons["Add your first account"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        capture("First account welcome", app)
+        start.tap()
+        let name = app.textFields["Account name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["import.destination"].exists)
+        name.tap()
+        name.typeText("Everyday")
+        let balance = app.textFields["Starting balance (USD)"]
+        balance.tap()
+        balance.typeText("1,250.50")
+        let submit = app.buttons["Add account"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 5))
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            // On SE the suggestions row extends 43 pt above the keyboard's reported frame.
+            XCTAssertLessThanOrEqual(submit.frame.maxY, keyboard.frame.minY - 43)
+            XCTAssertGreaterThanOrEqual(submit.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+        }
+        XCTAssertTrue(submit.isHittable)
+        capture("Account before saving", app)
+        submit.tap()
+        XCTAssertTrue(app.staticTexts["Everyday"].waitForExistence(timeout: 5))
+        let savedBalance = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1,250.50")).firstMatch
+        XCTAssertTrue(savedBalance.waitForExistence(timeout: 5))
+        let purchase = app.buttons["Add purchase"]
+        XCTAssertTrue(purchase.waitForExistence(timeout: 5))
+        capture("First account saved", app)
+        purchase.tap()
+        let amount = app.textFields["Amount (USD)"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        amount.tap()
+        amount.typeText("12.30")
+        let merchant = app.textFields["Merchant"]
+        merchant.tap()
+        merchant.typeText("Garden Table")
+        app.buttons["Save"].tap()
+        let entry = app.buttons["home.review"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        XCTAssertTrue(entry.label.contains("Garden Table"))
+        XCTAssertTrue(entry.label.contains("12.30"))
+        capture("First purchase", app)
+        app.terminate()
+        app.launchArguments = ["--mobile-evidence", "--empty-evidence"]
+        app.launch()
+        XCTAssertTrue(entry.waitForExistence(timeout: 15))
+        XCTAssertTrue(entry.label.contains("Garden Table"))
+    }
+
     func testHomeReviewAndDrillDown() {
         let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
         app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--spending-evidence"]
@@ -117,6 +172,28 @@ final class ImportUITests: XCTestCase {
         XCTAssertFalse(item.exists)
     }
 
+    func testGroupedSpending() {
+        let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
+        app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--spending-evidence", "--grouped-evidence"]
+        app.launch()
+        XCTAssertTrue(app.buttons["home.review"].waitForExistence(timeout: 20))
+        capture("Grouped Home", app)
+        let group = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "3 more")).firstMatch
+        for _ in 0..<4 where !group.isHittable { app.swipeUp() }
+        guard group.isHittable else { return XCTFail(app.debugDescription) }
+        XCTAssertTrue(group.label.contains("177.30"))
+        XCTAssertFalse(app.buttons["slice.category-transport"].exists)
+        capture("Grouped legend", app)
+        group.tap()
+        let transport = app.buttons["slice.category-transport"]
+        for _ in 0..<3 where !transport.isHittable { app.swipeUp() }
+        XCTAssertTrue(transport.isHittable, app.debugDescription)
+        capture("Expanded legend", app)
+        transport.tap()
+        XCTAssertTrue(app.staticTexts["1 match"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "City Bus")).firstMatch.exists)
+    }
+
     func testStartWithEmptyLedger() {
         let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
         app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--empty-evidence"]
@@ -172,7 +249,7 @@ final class ImportUITests: XCTestCase {
         amount.typeText("1,250.50")
         app.buttons["Add account"].tap()
         let shown = date.formatted(.dateTime.month(.abbreviated).day().year())
-        let balance = app.staticTexts["USD 1250.5 starting · \(shown)"]
+        let balance = app.staticTexts["Starting balance · \(shown) · \(Decimal(1250.5).formatted(.currency(code: "USD")))"]
         for _ in 0..<3 where !balance.exists { app.swipeDown() }
         XCTAssertTrue(balance.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(picker.value as? String, now.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))

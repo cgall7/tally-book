@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
             #if targetEnvironment(simulator)
             session.runEvidence()
             #endif
-        }.tint(Color(red: 0.20, green: 0.42, blue: 0.40)).onChange(of: phase) { _, next in if next == .background { session.lock() } } }
+        }.tint(PhoneStyle.accent).onChange(of: phase) { _, next in if next == .background { session.lock() } } }
     }
 }
 private struct OpeningDateField: View {
@@ -113,6 +113,8 @@ private struct OpeningDateField: View {
 struct MobileRoot: View {
     @EnvironmentObject var session: MobileSession
     @State private var filter: PhoneFilter?
+    @State private var spendingMonth: String?
+    @State private var addingPurchase = false
     private enum Route: Hashable { case accounts, backups }
     #if targetEnvironment(simulator)
     @State private var morePath: [Route] = ProcessInfo.processInfo.arguments.contains("--screen-accounts") ? [.accounts] : []
@@ -136,33 +138,92 @@ struct MobileRoot: View {
         tab = 2
     }
 
+    private var addAccountButton: some View {
+        Button {
+            let firstAccount = session.state.accounts.isEmpty
+            session.addAccount(name: name, kind: kind, balance: balance, date: FinanceDate.localDay(balanceDate))
+            if session.error == nil {
+                accountField = nil
+                name = ""
+                balance = ""
+                balanceDate = Date()
+                accountID = firstAccount ? session.state.accounts.first?.id ?? "" : ""
+            }
+        } label: {
+            Text("Add account").frame(maxWidth: .infinity, minHeight: 36)
+        }
+        .primaryPhoneAction()
+        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || balance.isEmpty)
+    }
+
     private var accounts: some View {
-        Form {
-            Section("Accounts") { ForEach(session.state.accounts) { account in VStack(alignment: .leading) { Text(account.name); Text("USD \(NSDecimalNumber(decimal: account.openingBalance).stringValue) starting · \(BookDate.label(account.openingDate))").font(.caption) } } }
-            Section("Add account") {
-                TextField("Account name", text: $name).focused($accountField, equals: .name)
-                Picker("Type", selection: $kind) {
-                    ForEach(AccountKind.allCases) { Text($0.displayName).tag($0) }
-                }
-                TextField("Starting balance (USD)", text: $balance).keyboardType(.numbersAndPunctuation)
-                    .focused($accountField, equals: .balance)
-                OpeningDateField(date: $balanceDate) { accountField = nil }
-                Button("Add account") {
-                    session.addAccount(name: name, kind: kind, balance: balance, date: FinanceDate.localDay(balanceDate))
-                    if session.error == nil {
-                        accountField = nil
-                        name = ""
-                        balance = ""
-                        balanceDate = Date()
+        let firstAccount = session.state.accounts.isEmpty
+        let start = session.state.transactions.isEmpty && !session.purchaseAccounts.isEmpty
+        return Form {
+            if !firstAccount {
+                Section {
+                    ForEach(session.state.accounts) { account in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(account.name).font(.headline)
+                            Text("Starting balance · \(BookDate.label(account.openingDate)) · \(account.openingBalance.formatted(.currency(code: account.currency)))")
+                                .font(.subheadline).monospacedDigit().foregroundStyle(PhoneStyle.muted)
+                        }
+                    }
+                    if start {
+                        Button { addingPurchase = true } label: {
+                            Label("Add purchase", systemImage: "plus.circle")
+                        }
                     }
                 }
             }
-            Section("Import statement") {
-                Picker("Destination", selection: $accountID) { Text("Choose account").tag(""); ForEach(session.state.accounts) { Text($0.name).tag($0.id) } }.accessibilityIdentifier("import.destination")
-                Button("Choose CSV / OFX / QFX") { pickerToken = session.sessionToken; selectingFile = true }.disabled(accountID.isEmpty)
-                Text("Files are processed on this iPhone. Review before saving.").font(.caption)
+            Section {
+                TextField("Account name", text: $name, prompt: Text("Account name").foregroundStyle(PhoneStyle.muted))
+                    .focused($accountField, equals: .name)
+                    .submitLabel(.next).onSubmit { accountField = .balance }
+                Picker("Type", selection: $kind) {
+                    ForEach(AccountKind.allCases) { Text($0.displayName).tag($0) }
+                }
+                TextField("Starting balance (USD)", text: $balance, prompt: Text("Starting balance (USD)").foregroundStyle(PhoneStyle.muted))
+                    .keyboardType(.numbersAndPunctuation)
+                    .focused($accountField, equals: .balance)
+                    .submitLabel(.done).onSubmit { accountField = nil }
+                OpeningDateField(date: $balanceDate) { accountField = nil }
+            } header: {
+                if !firstAccount { Text("Add account").foregroundStyle(PhoneStyle.muted) }
+            } footer: {
+                Text(kind.isLiability
+                     ? "Enter what you owed as a negative balance before the first transaction on this date."
+                     : "Use the balance before the first transaction on this date. Enter 0 if the account was empty.")
+                    .foregroundStyle(PhoneStyle.muted)
             }
-        }.phonePage().navigationTitle("Accounts")
+            if accountField == nil {
+                addAccountButton.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            }
+            if !firstAccount {
+                Section {
+                    Picker("Destination", selection: $accountID) {
+                        Text("Choose account").tag("")
+                        ForEach(session.state.accounts) { Text($0.name).tag($0.id) }
+                    }.accessibilityIdentifier("import.destination")
+                    Button("Choose CSV / OFX / QFX") {
+                        pickerToken = session.sessionToken
+                        selectingFile = true
+                    }.disabled(accountID.isEmpty)
+                    Text("Files are processed on this iPhone. Review before saving.").font(.caption)
+                } header: {
+                    Text("Import statement").foregroundStyle(PhoneStyle.muted)
+                }
+            }
+        }
+        .phonePage()
+        .navigationTitle(firstAccount ? "First account" : "Accounts")
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+            if accountField != nil {
+                addAccountButton.padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(PhoneStyle.page)
+            }
+        }
     }
 
     var body: some View {
@@ -170,7 +231,7 @@ struct MobileRoot: View {
             if session.unlocked {
                 TabView(selection: $tab) {
                     NavigationStack {
-                        PhoneHome(filter: $filter, tab: $tab) { openAccounts() }
+                        PhoneHome(filter: $filter, tab: $tab, openAccounts: openAccounts, month: $spendingMonth, adding: $addingPurchase)
                     }
                     .tabItem { Label("Home", systemImage: "house") }.tag(0)
                     NavigationStack {
@@ -189,7 +250,7 @@ struct MobileRoot: View {
                             Section {
                                 Button { session.lock() } label: { Label("Lock now", systemImage: "lock") }
                             } footer: {
-                                Text("This ledger stays on this iPhone. Mac backups open separately. There’s no automatic sync.")
+                                Text("This ledger stays on this iPhone. Mac backups open separately. There’s no automatic sync.").foregroundStyle(PhoneStyle.muted)
                             }
                         }
                         .phonePage()
@@ -203,6 +264,12 @@ struct MobileRoot: View {
                     .tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(2)
                 }
                 .tint(PhoneStyle.accent)
+                .sheet(isPresented: $addingPurchase) {
+                    QuickPurchase(token: session.sessionToken) { month in
+                        spendingMonth = month
+                        tab = 0
+                    }
+                }
             } else {
                 ContentUnavailableView { Label("Local ledger locked", systemImage: "lock") } description: { Text("Unlock to create or open your encrypted phone ledger.") } actions: { Button("Unlock") { Task { await session.unlock() } }.buttonStyle(.borderedProminent) }
             }
@@ -210,6 +277,8 @@ struct MobileRoot: View {
         .onChange(of: session.unlocked) { _, unlocked in
             if !unlocked {
                 filter = nil
+                addingPurchase = false
+                spendingMonth = nil
                 morePath = []
                 tab = 0
                 name = ""
