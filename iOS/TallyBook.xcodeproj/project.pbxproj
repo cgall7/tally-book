@@ -3,8 +3,10 @@
 A = {isa = PBXProject; buildConfigurationList = B; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; mainGroup = C; productRefGroup = D; projectDirPath = ""; targets = (E,V); packageReferences = (P); };
 B = {isa = XCConfigurationList; buildConfigurations = (F); defaultConfigurationName = Debug; };
 F = {isa = XCBuildConfiguration; name = Debug; buildSettings = {}; };
-C = {isa = PBXGroup; children = (D,G,H,I,AC,W); sourceTree = "<group>"; };
+C = {isa = PBXGroup; children = (D,G,H,I,AC,W,PH); sourceTree = "<group>"; };
 D = {isa = PBXGroup; children = (J); name = Products; sourceTree = "<group>"; };
+PH = {isa = PBXFileReference; path = PhoneSpending.swift; lastKnownFileType = sourcecode.swift; };
+PL = {isa = PBXBuildFile; fileRef = PH; };
 G = {isa = PBXFileReference; path = TallyBookMobile.swift; lastKnownFileType = sourcecode.swift; sourceTree = "<group>"; };
 H = {isa = PBXFileReference; path = MobileSession.swift; lastKnownFileType = sourcecode.swift; sourceTree = "<group>"; };
 I = {isa = PBXFileReference; path = MappingEditor.swift; lastKnownFileType = sourcecode.swift; sourceTree = "<group>"; };
@@ -15,7 +17,7 @@ N = {isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_BUNDLE_
 AC = {isa = PBXFileReference; path = Assets.xcassets; lastKnownFileType = folder.assetcatalog; sourceTree = "<group>"; };
 AB = {isa = PBXBuildFile; fileRef = AC; };
 AR = {isa = PBXResourcesBuildPhase; files = (AB); };
-L = {isa = PBXSourcesBuildPhase; files = (R,S,T); };
+L = {isa = PBXSourcesBuildPhase; files = (R,S,T,PL); };
 M = {isa = PBXFrameworksBuildPhase; files = (U); };
 R = {isa = PBXBuildFile; fileRef = G; }; S = {isa = PBXBuildFile; fileRef = H; }; T = {isa = PBXBuildFile; fileRef = I; };
 P = {isa = XCLocalSwiftPackageReference; relativePath = ..; };

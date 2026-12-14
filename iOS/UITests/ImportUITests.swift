@@ -1,5 +1,124 @@
 import XCTest
 final class ImportUITests: XCTestCase {
+    private func capture(_ name: String, _ app: XCUIApplication) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    func testHomeReviewAndDrillDown() {
+        let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
+        app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--spending-evidence"]
+        app.launch()
+        let item = app.buttons["home.review"]
+        XCTAssertTrue(item.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(item.isHittable)
+        XCTAssertLessThan(item.frame.maxY, app.tabBars.firstMatch.frame.minY)
+        let total = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "1,284.60")).firstMatch
+        XCTAssertTrue(total.exists, app.debugDescription)
+        capture("Home", app)
+        item.tap()
+        let save = app.buttons["Save"]
+        guard save.waitForExistence(timeout: 5) else { return XCTFail(app.debugDescription) }
+        XCTAssertFalse(save.isEnabled)
+        let remember = app.switches["review.remember"]
+        XCTAssertEqual(remember.value as? String, "0")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+        app.buttons["review.category"].tap()
+        app.buttons["Groceries"].tap()
+        XCTAssertTrue(save.isEnabled)
+        remember.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(remember.value as? String, "1")
+        capture("Remember", app)
+        save.tap()
+        XCTAssertTrue(item.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(total.exists)
+        let groceries = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "435.90")).firstMatch
+        for _ in 0..<3 where !groceries.isHittable { app.swipeUp() }
+        XCTAssertTrue(groceries.isHittable, app.debugDescription)
+        groceries.tap()
+        XCTAssertTrue(app.staticTexts["2 matches"].waitForExistence(timeout: 5), app.debugDescription)
+        capture("Filtered", app)
+        app.buttons["Clear filter"].tap()
+        XCTAssertTrue(app.staticTexts["9 matches"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = ["--mobile-evidence", "--spending-evidence"]
+        app.launch()
+        XCTAssertTrue(total.waitForExistence(timeout: 15))
+        XCTAssertFalse(item.exists)
+        XCTAssertTrue(app.staticTexts["All posted purchases categorized"].exists)
+    }
+
+    func testLargeTextLastCategory() {
+        let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
+        app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--spending-evidence",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 15))
+        capture("Large Home", app)
+        let last = app.buttons["slice.uncategorized"]
+        let bottom = app.tabBars.firstMatch.frame.minY
+        for _ in 0..<22 {
+            if last.isHittable && last.frame.minY > 20 && last.frame.maxY < bottom { break }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.67))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30)))
+        }
+        XCTAssertTrue(last.isHittable, app.debugDescription)
+        XCTAssertGreaterThan(last.frame.minY, 20)
+        XCTAssertLessThan(last.frame.maxY, bottom)
+        capture("Last category", app)
+        last.tap()
+        XCTAssertTrue(app.buttons["Clear filter"].waitForExistence(timeout: 5))
+    }
+
+    func testQuickPurchase() {
+        let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
+        app.launchArguments = ["--mobile-evidence", "--reset-evidence"]
+        app.launch()
+        let add = app.buttons["Add purchase"]
+        XCTAssertTrue(add.waitForExistence(timeout: 15), app.debugDescription)
+        add.tap()
+        let amount = app.textFields["Amount (USD)"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        amount.tap()
+        amount.typeText("12.30")
+        let save = app.buttons["Save"]
+        XCTAssertFalse(save.isEnabled)
+        let merchant = app.textFields["Merchant"]
+        merchant.tap()
+        merchant.typeText("Garden Table")
+        XCTAssertTrue(save.isEnabled)
+        capture("Quick purchase", app)
+        save.tap()
+        let item = app.buttons["home.review"]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(item.label.contains("Garden Table"))
+        XCTAssertTrue(item.label.contains("12.30"))
+        item.tap()
+        app.buttons["review.category"].tap()
+        app.buttons["Groceries"].tap()
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["slice.category-groceries"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = ["--mobile-evidence"]
+        app.launch()
+        XCTAssertTrue(app.buttons["slice.category-groceries"].waitForExistence(timeout: 15))
+        XCTAssertFalse(item.exists)
+    }
+
+    func testStartWithEmptyLedger() {
+        let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
+        app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--empty-evidence"]
+        app.launch()
+        let add = app.buttons["Add your first account"]
+        XCTAssertTrue(add.waitForExistence(timeout: 15))
+        add.tap()
+        XCTAssertTrue(app.textFields["Account name"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     func testOpeningBalanceCalendar() {
         let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
         app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--screen-accounts"]
@@ -81,14 +200,25 @@ final class ImportUITests: XCTestCase {
         let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
         app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--companion-evidence"]
         app.launch()
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 15))
-        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 15))
+        app.buttons["More"].tap()
+        app.buttons["Backups"].tap()
         let source = app.staticTexts["Source device: Fixture Mac"]
         for _ in 0..<4 where !source.isHittable { app.swipeUp() }
         XCTAssertTrue(source.exists, app.debugDescription)
         let environment = app.staticTexts["Environment: fictional-mac"]
         for _ in 0..<8 where !environment.exists { app.swipeUp() }
         XCTAssertTrue(environment.exists, app.debugDescription)
+        let viewer = app.buttons["View backup"]
+        for _ in 0..<5 where !viewer.isHittable { app.swipeUp() }
+        XCTAssertTrue(viewer.isHittable)
+        viewer.tap()
+        XCTAssertTrue(app.staticTexts["Mac backup · Read only"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Remove saved copy"].exists)
+        XCTAssertFalse(app.buttons["Recover into empty phone ledger"].exists)
+        capture("Read only", app)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["View backup"].waitForExistence(timeout: 5))
     }
 
     func testDefaultScrollSelectCancelAndCommit() { exercise(size: "UICTContentSizeCategoryL") }
