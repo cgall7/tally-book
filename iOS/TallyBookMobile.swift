@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
             #if targetEnvironment(simulator)
             session.runEvidence()
             #endif
-        }.tint(Color(red: 0.20, green: 0.42, blue: 0.40)).onChange(of: phase) { _, next in if next == .background { session.lock() } } }
+        }.tint(PhoneStyle.accent).onChange(of: phase) { _, next in if next == .background { session.lock() } } }
     }
 }
 private struct OpeningDateField: View {

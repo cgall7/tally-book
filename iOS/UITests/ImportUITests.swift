@@ -172,6 +172,28 @@ final class ImportUITests: XCTestCase {
         XCTAssertFalse(item.exists)
     }
 
+    func testGroupedSpending() {
+        let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
+        app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--spending-evidence", "--grouped-evidence"]
+        app.launch()
+        XCTAssertTrue(app.buttons["home.review"].waitForExistence(timeout: 20))
+        capture("Grouped Home", app)
+        let group = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "3 more")).firstMatch
+        for _ in 0..<4 where !group.isHittable { app.swipeUp() }
+        guard group.isHittable else { return XCTFail(app.debugDescription) }
+        XCTAssertTrue(group.label.contains("177.30"))
+        XCTAssertFalse(app.buttons["slice.category-transport"].exists)
+        capture("Grouped legend", app)
+        group.tap()
+        let transport = app.buttons["slice.category-transport"]
+        for _ in 0..<3 where !transport.isHittable { app.swipeUp() }
+        XCTAssertTrue(transport.isHittable, app.debugDescription)
+        capture("Expanded legend", app)
+        transport.tap()
+        XCTAssertTrue(app.staticTexts["1 match"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "City Bus")).firstMatch.exists)
+    }
+
     func testStartWithEmptyLedger() {
         let app = XCUIApplication(bundleIdentifier: "xyz.tallybook.mobile")
         app.launchArguments = ["--mobile-evidence", "--reset-evidence", "--empty-evidence"]
