@@ -95,9 +95,52 @@ struct CompanionSnapshot: Codable {
             state = store.document.state
         }
     }
+    var purchaseAccounts: [Account] {
+        state.accounts.filter { !$0.isArchived && $0.currency == "USD" && $0.valuationMode == .ledger && $0.openingDate <= FinanceDate.today }
+    }
+
+    func addPurchase(amount: Decimal, merchant: String, day: String, accountID: String, categoryID: String, token: UUID) throws {
+        let name = merchant.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let store, unlocked, generation == token,
+              let account = purchaseAccounts.first(where: { $0.id == accountID }),
+              !name.isEmpty, amount > 0, ImportEngine.isISODate(day), day <= FinanceDate.today else {
+            throw VaultError.message("Reopen this purchase and check the account, name, date and amount.")
+        }
+        guard day >= account.openingDate else { throw VaultError.message("Choose a date on or after the opening balance date.") }
+        try store.mutate(label: "Add purchase") { book in
+            if !categoryID.isEmpty {
+                guard book.spendingCategories.contains(where: { $0.id == categoryID }) else {
+                    throw VaultError.message("Choose a current expense category.")
+                }
+                book.installStarterCategoriesIfNeeded()
+            }
+            book.transactions.append(.init(accountID: accountID, date: day, merchant: name, amount: amount,
+                                           categoryID: categoryID.isEmpty ? nil : categoryID))
+        }
+        state = store.document.state
+    }
+
+    func review(_ row: FinanceCore.Transaction) -> SpendingReview {
+        SpendingReview(entry: row, state: state, environmentID: environmentID)
+    }
+
+    func categorize(_ review: SpendingReview, category: FinanceCore.Category, remember: Bool, token: UUID) throws {
+        guard let store, unlocked, token == generation else {
+            throw VaultError.message("Unlock and reopen this purchase.")
+        }
+        try store.mutate(label: "Categorize purchase") { state in
+            try review.apply(category: category, remember: remember, in: &state, environmentID: environmentID)
+        }
+        state = store.document.state
+    }
+
     func encryptedBackup(password: String) throws -> Data {
         guard let store, unlocked else { throw VaultError.message("Unlock the ledger first.") }
         return try PortableBackup.encrypt(store.document, password: password)
+    }
+
+    func canRecover(_ document: VaultDocument) -> Bool {
+        unlocked && document.environmentID == environmentID && store?.document.revision == 0 && state == FinanceState()
     }
 
     func recover(_ document: VaultDocument) throws {
@@ -161,6 +204,33 @@ struct CompanionSnapshot: Codable {
                 KeychainKeys.remove(for: environmentID)
             }
             try open()
+            if ProcessInfo.processInfo.arguments.contains("--empty-evidence") { return }
+            if ProcessInfo.processInfo.arguments.contains("--spending-evidence") {
+                guard let store, state.transactions.isEmpty else { return }
+                let today = FinanceDate.today
+                let start = BookDate.monthStart(today)
+                let entries: [(String, Int, String?, Int)] = [
+                    ("Millstone Market", 4870, nil, 13), ("Orchard Co-op", 38720, "groceries", 12),
+                    ("Oak Street Café", 19640, "dining", 10), ("City Electric", 12500, "housing", 9),
+                    ("Field Books", 13730, "shopping", 8), ("Field Books refund", -1000, "shopping", 7),
+                    ("Maple Apartments", 40000, "housing", 1)
+                ]
+                try store.mutate(label: "Fictional spending") { book in
+                    book.accounts = [Account(id: "bank", name: "Checking", kind: .checking, openingBalance: 5000, openingDate: start),
+                                     Account(id: "card", name: "Credit card", kind: .creditCard, openingBalance: 0, openingDate: start)]
+                    book.installStarterCategoriesIfNeeded()
+                    for (merchant, cents, category, day) in entries {
+                        book.transactions.append(.init(accountID: category == nil ? "card" : "bank",
+                            date: min(today, BookDate.adding(day - 1, to: start)), merchant: merchant,
+                            amount: Decimal(cents) / 100, categoryID: category))
+                    }
+                    book.transactions.append(.init(accountID: "bank", date: today, merchant: "Card payment",
+                                                   amount: 48.70, kind: .transfer, destinationAccountID: "card"))
+                    book.transactions.append(.init(accountID: "card", date: today, merchant: "Pending café", amount: 12, status: .pending))
+                }
+                state = store.document.state
+                return
+            }
             if ProcessInfo.processInfo.arguments.contains("--companion-evidence") {
                 var mac = VaultDocument(environmentID: "fictional-mac", state: FinanceState(householdName: "Fictional Mac"))
                 mac.backupCreatedAt = Date()

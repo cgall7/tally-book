@@ -112,10 +112,13 @@ private struct OpeningDateField: View {
 
 struct MobileRoot: View {
     @EnvironmentObject var session: MobileSession
-    @State private var search = ""
+    @State private var filter: PhoneFilter?
+    private enum Route: Hashable { case accounts, backups }
     #if targetEnvironment(simulator)
+    @State private var morePath: [Route] = ProcessInfo.processInfo.arguments.contains("--screen-accounts") ? [.accounts] : []
     @State private var tab = ProcessInfo.processInfo.arguments.contains("--screen-accounts") ? 2 : (ProcessInfo.processInfo.arguments.contains("--screen-transactions") ? 1 : 0)
     #else
+    @State private var morePath: [Route] = []
     @State private var tab = 0
     #endif
     @State private var balance = ""
@@ -128,59 +131,93 @@ struct MobileRoot: View {
     @State private var selectingFile = false
     @State private var pickerToken = UUID()
     var selectedCount: Int { session.preview?.rows.filter { $0.isSelected && $0.isReady }.count ?? 0 }
-    var transactions: [FinanceCore.Transaction] {
-        let date = BookDate.parse(search, monthOnly: false, currentYear: Int(FinanceDate.today.prefix(4)) ?? 0)
-        return session.state.transactions.filter {
-            search.isEmpty || $0.merchant.localizedCaseInsensitiveContains(search) || $0.date.contains(search) || $0.date == date
-        }.sorted { $0.date > $1.date }
+    private func openAccounts() {
+        morePath = [.accounts]
+        tab = 2
+    }
+
+    private var accounts: some View {
+        Form {
+            Section("Accounts") { ForEach(session.state.accounts) { account in VStack(alignment: .leading) { Text(account.name); Text("USD \(NSDecimalNumber(decimal: account.openingBalance).stringValue) starting · \(BookDate.label(account.openingDate))").font(.caption) } } }
+            Section("Add account") {
+                TextField("Account name", text: $name).focused($accountField, equals: .name)
+                Picker("Type", selection: $kind) {
+                    ForEach(AccountKind.allCases) { Text($0.displayName).tag($0) }
+                }
+                TextField("Starting balance (USD)", text: $balance).keyboardType(.numbersAndPunctuation)
+                    .focused($accountField, equals: .balance)
+                OpeningDateField(date: $balanceDate) { accountField = nil }
+                Button("Add account") {
+                    session.addAccount(name: name, kind: kind, balance: balance, date: FinanceDate.localDay(balanceDate))
+                    if session.error == nil {
+                        accountField = nil
+                        name = ""
+                        balance = ""
+                        balanceDate = Date()
+                    }
+                }
+            }
+            Section("Import statement") {
+                Picker("Destination", selection: $accountID) { Text("Choose account").tag(""); ForEach(session.state.accounts) { Text($0.name).tag($0.id) } }.accessibilityIdentifier("import.destination")
+                Button("Choose CSV / OFX / QFX") { pickerToken = session.sessionToken; selectingFile = true }.disabled(accountID.isEmpty)
+                Text("Files are processed on this iPhone. Review before saving.").font(.caption)
+            }
+        }.phonePage().navigationTitle("Accounts")
     }
 
     var body: some View {
         Group {
             if session.unlocked {
                 TabView(selection: $tab) {
-                    NavigationStack { List {
-                        Section("On this iPhone") { Text("Stored on this iPhone · No Mac sync") }
-                        Section("Overview") { Text("\(session.state.accounts.count) \(session.state.accounts.count == 1 ? "account" : "accounts")"); Text("\(session.state.transactions.count) imported \(session.state.transactions.count == 1 ? "transaction" : "transactions")"); Button(session.state.accounts.isEmpty ? "Add your first account" : "Import a statement") { tab = 2 } }
-                        Section("Recent activity") { ForEach(Array(session.state.transactions.sorted { $0.date > $1.date }.prefix(5))) { row in transaction(row) } }
-                    }.navigationTitle("Tally Book") }.tabItem { Label("Overview", systemImage: "house") }.tag(0)
-                    NavigationStack { List {
-                        Section("All imported transactions · all accounts") {
-                            Text("\(transactions.count) \(transactions.count == 1 ? "match" : "matches")")
-                            if transactions.isEmpty { Text(session.state.transactions.isEmpty ? "Import your first statement from Accounts" : "No matches in these filters") }
-                            ForEach(transactions) { row in transaction(row) }
-                        }
-                    }.searchable(text: $search, prompt: "Merchant or date").navigationTitle("Transactions") }.tabItem { Label("Transactions", systemImage: "list.bullet") }.tag(1)
-                    NavigationStack { Form {
-                        Section("Accounts") { ForEach(session.state.accounts) { account in VStack(alignment: .leading) { Text(account.name); Text("USD \(NSDecimalNumber(decimal: account.openingBalance).stringValue) starting · \(BookDate.label(account.openingDate))").font(.caption) } } }
-                        Section("Add account") {
-                            TextField("Account name", text: $name).focused($accountField, equals: .name)
-                            Picker("Type", selection: $kind) {
-                                ForEach(AccountKind.allCases) { Text($0.displayName).tag($0) }
+                    NavigationStack {
+                        PhoneHome(filter: $filter, tab: $tab) { openAccounts() }
+                    }
+                    .tabItem { Label("Home", systemImage: "house") }.tag(0)
+                    NavigationStack {
+                        PhoneTransactions(filter: $filter) { openAccounts() }
+                    }
+                    .tabItem { Label("Transactions", systemImage: "list.bullet") }.tag(1)
+                    NavigationStack(path: $morePath) {
+                        List {
+                            PhoneHeading(title: "More")
+                                .listRowBackground(Color.clear)
+                                .listRowInsets(EdgeInsets())
+                            Section {
+                                NavigationLink(value: Route.accounts) { Label("Accounts and imports", systemImage: "building.columns") }
+                                NavigationLink(value: Route.backups) { Label("Backups", systemImage: "lock.doc") }
                             }
-                            TextField("Starting balance (USD)", text: $balance).keyboardType(.numbersAndPunctuation)
-                                .focused($accountField, equals: .balance)
-                            OpeningDateField(date: $balanceDate) { accountField = nil }
-                            Button("Add account") {
-                                session.addAccount(name: name, kind: kind, balance: balance, date: FinanceDate.localDay(balanceDate))
-                                if session.error == nil {
-                                    accountField = nil
-                                    name = ""
-                                    balance = ""
-                                    balanceDate = Date()
-                                }
+                            Section {
+                                Button { session.lock() } label: { Label("Lock now", systemImage: "lock") }
+                            } footer: {
+                                Text("This ledger stays on this iPhone. Mac backups open separately. There’s no automatic sync.")
                             }
                         }
-                        Section("Import statement") {
-                            Picker("Destination", selection: $accountID) { Text("Choose account").tag(""); ForEach(session.state.accounts) { Text($0.name).tag($0.id) } }.accessibilityIdentifier("import.destination")
-                            Button("Choose CSV / OFX / QFX") { pickerToken = session.sessionToken; selectingFile = true }.disabled(accountID.isEmpty)
-                            Text("Files are processed on this iPhone. Review before saving.").font(.caption)
+                        .phonePage()
+                        .navigationDestination(for: Route.self) { route in
+                            switch route {
+                            case .accounts: accounts
+                            case .backups: Form { BackupControls() }.phonePage().navigationTitle("Backups")
+                            }
                         }
-                    }.navigationTitle("Accounts") }.tabItem { Label("Accounts", systemImage: "building.columns") }.tag(2)
-                    NavigationStack { Form { Button("Lock now") { session.lock() }; Text("Encrypted local storage. No bank provider or cloud sync."); BackupControls() }.navigationTitle("Settings") }.tabItem { Label("Settings", systemImage: "gear") }.tag(3)
-                }.tint(Color(red: 0.20, green: 0.42, blue: 0.40))
+                    }
+                    .tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(2)
+                }
+                .tint(PhoneStyle.accent)
             } else {
                 ContentUnavailableView { Label("Local ledger locked", systemImage: "lock") } description: { Text("Unlock to create or open your encrypted phone ledger.") } actions: { Button("Unlock") { Task { await session.unlock() } }.buttonStyle(.borderedProminent) }
+            }
+        }
+        .onChange(of: session.unlocked) { _, unlocked in
+            if !unlocked {
+                filter = nil
+                morePath = []
+                tab = 0
+                name = ""
+                balance = ""
+                balanceDate = Date()
+                kind = .checking
+                accountID = ""
+                selectingFile = false
             }
         }
         .fileImporter(isPresented: $selectingFile, allowedContentTypes: [.commaSeparatedText, .data]) { result in
@@ -198,7 +235,7 @@ struct MobileRoot: View {
         let formatter = NumberFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.minimumFractionDigits = 2; formatter.maximumFractionDigits = 2
         return formatter.string(from: NSDecimalNumber(decimal: amount)) ?? "Unavailable"
     }
-    func transaction(_ row: FinanceCore.Transaction) -> some View { VStack(alignment: .leading, spacing: 6) { Text(row.merchant).font(.headline); Text("\(BookDate.label(row.date)) · \(session.state.accounts.first { $0.id == row.accountID }?.name ?? "Account") · USD \(money(row.signedAmount))").monospacedDigit() } }
+
 }
 
 private struct EncryptedBackupFile: FileDocument {
@@ -223,6 +260,7 @@ private struct BackupControls: View {
     @State private var removing = false
     @State private var token = UUID()
     @State private var recovering = false
+    @State private var viewing = false
 
     var body: some View {
         Section("Encrypted backup") {
@@ -269,17 +307,13 @@ private struct BackupControls: View {
                 if let saved = document.backupCreatedAt { Text("Backup saved \(saved.formatted())") }
                 else { Text("Save date unavailable for this older backup.") }
                 Text("This copy reflects the ledger when the backup was saved.")
-                ForEach(document.state.accounts) { account in Text(account.name) }
-                NavigationLink("Browse \(document.state.transactions.count) transactions") {
-                    List(document.state.transactions.sorted { $0.date > $1.date }) { row in
-                        VStack(alignment: .leading) {
-                            Text(row.merchant)
-                            Text("\(BookDate.label(row.date)) · \(document.state.accounts.first(where: { $0.id == row.accountID })?.currency ?? document.state.currency) \(NSDecimalNumber(decimal: row.signedAmount).stringValue)")
-                        }
-                    }.navigationTitle("Backup transactions")
+                Button("View backup") { viewing = true }
+                    .fullScreenCover(isPresented: $viewing) { BackupViewer(document: document) }
+                if session.canRecover(document) {
+                    Button("Recover into empty phone ledger") { recovering = true }
                 }
-                Button("Recover into empty phone ledger") { recovering = true }
                 Button("Remove saved copy", role: .destructive) { removing = true }
+                    .accessibilityHidden(viewing)
                     .confirmationDialog("Remove the saved companion copy from this phone?", isPresented: $removing) {
                         Button("Remove copy", role: .destructive) {
                             do { try session.removeCompanion() } catch { session.error = error.localizedDescription }
@@ -293,6 +327,58 @@ private struct BackupControls: View {
                         session.receipt = "Ledger recovered."
                     } catch { session.error = error.localizedDescription }
                 }
+            }
+        }
+    }
+}
+
+private struct BackupViewer: View {
+    @Environment(\.dismiss) private var dismiss
+    let document: VaultDocument
+
+    private var title: String {
+        switch document.backupSourceDevice {
+        case "iPhone": "iPhone backup · Read only"
+        case nil, "": "Backup · Read only"
+        default: "Mac backup · Read only"
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(title, systemImage: "lock.fill").font(.headline)
+                    if let saved = document.backupCreatedAt {
+                        Text("Saved \(saved.formatted())")
+                    } else {
+                        Text("Save date unavailable")
+                    }
+                }
+                .font(.subheadline)
+                .padding(.horizontal)
+                .fixedSize(horizontal: false, vertical: true)
+                List {
+                    Section(document.state.householdName) {
+                        ForEach(document.state.accounts) { account in Text(account.name) }
+                    }
+                    Section("Transactions") {
+                        if document.state.transactions.isEmpty { Text("No transactions in this backup.") }
+                        ForEach(document.state.transactions.sorted { $0.date > $1.date }) { row in
+                            let account = document.state.accounts.first { $0.id == row.accountID }
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(row.merchant).font(.headline)
+                                Text("\(BookDate.label(row.date)) · \(account?.name ?? "Account")")
+                                Text(row.signedAmount, format: .currency(code: account?.currency ?? document.state.currency))
+                                    .monospacedDigit()
+                            }.accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
     }
