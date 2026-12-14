@@ -309,16 +309,17 @@ private struct BackupControls: View {
                 Text("This copy reflects the ledger when the backup was saved.")
                 Button("View backup") { viewing = true }
                     .fullScreenCover(isPresented: $viewing) { BackupViewer(document: document) }
-                if session.canRecover(document) {
-                    Button("Recover into empty phone ledger") { recovering = true }
-                }
-                Button("Remove saved copy", role: .destructive) { removing = true }
-                    .accessibilityHidden(viewing)
-                    .confirmationDialog("Remove the saved companion copy from this phone?", isPresented: $removing) {
-                        Button("Remove copy", role: .destructive) {
-                            do { try session.removeCompanion() } catch { session.error = error.localizedDescription }
-                        }
+                if !viewing {
+                    if session.canRecover(document) {
+                        Button("Recover into empty phone ledger") { recovering = true }
                     }
+                    Button("Remove saved copy", role: .destructive) { removing = true }
+                        .confirmationDialog("Remove the saved companion copy from this phone?", isPresented: $removing) {
+                            Button("Remove copy", role: .destructive) {
+                                do { try session.removeCompanion() } catch { session.error = error.localizedDescription }
+                            }
+                        }
+                }
             }
             .confirmationDialog("Recover this backup into your empty phone ledger?", isPresented: $recovering) {
                 Button("Recover ledger") {
