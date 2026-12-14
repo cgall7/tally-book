@@ -226,20 +226,10 @@ private struct SpendingTotalCard: View {
     }
 
     private var categories: some View {
-        let bands = home.bands(limit: expanded ? home.slices.count : 5)
+        let bands = expanded ? home.bands(limit: home.slices.count) : home.bands()
         return VStack(alignment: .leading, spacing: 17) {
-            if home.canChart, let total = home.total {
-                GeometryReader { box in
-                    let positive = bands.filter { $0.amount > 0 }
-                    let gaps = min(3.0, box.size.width / CGFloat(positive.count * 2))
-                    let space = box.size.width - gaps * CGFloat(positive.count - 1)
-                    HStack(spacing: gaps) {
-                        ForEach(positive) { band in
-                            Rectangle().fill(color(band))
-                                .frame(width: max(0, space * CGFloat((band.amount / total).doubleValue)))
-                        }
-                    }.clipShape(RoundedRectangle(cornerRadius: 5))
-                }.frame(height: 13).accessibilityHidden(true)
+            if home.canChart {
+                SpendingBar(parts: bands.map { .init(amount: $0.amount, color: TallyBookTheme.color($0.tone)) })
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
                                     count: min(5, bands.count)), alignment: .leading, spacing: 18) {
@@ -250,8 +240,8 @@ private struct SpendingTotalCard: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 7) {
-                                Circle().fill(color(band)).frame(width: 10, height: 10)
-                                Text(band.name).lineLimit(2).foregroundStyle(TallyBookTheme.secondary)
+                                CategoryDot(color: TallyBookTheme.color(band.tone))
+                                Text(band.name).lineLimit(2).foregroundStyle(TallyBookTheme.ink)
                             }
                             Text(home.money(band.amount))
                                 .font(.system(size: 20, weight: .medium)).monospacedDigit()
@@ -264,13 +254,6 @@ private struct SpendingTotalCard: View {
                 }
             }
         }
-    }
-
-    private func color(_ band: SpendingHome.Band) -> Color {
-        if band.id == "uncategorized" { return TallyBookTheme.ochre }
-        if band.id == "combined" { return TallyBookTheme.secondary }
-        let colors = TallyBookTheme.palette.filter { $0 != TallyBookTheme.ochre }
-        return colors[(home.slices.firstIndex { $0.id == band.id } ?? 0) % colors.count]
     }
 }
 

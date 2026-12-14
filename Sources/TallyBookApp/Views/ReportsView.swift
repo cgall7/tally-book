@@ -59,7 +59,7 @@ struct ReportsView: View {
                                         HStack(spacing: 16) {
                                             Text(tallyMonthLabel(month)).frame(width: 124, alignment: .leading)
                                             cell(row?.recordedIncome, peak, state.currency, TallyBookTheme.chart)
-                                            cell(row?.recordedSpending, peak, state.currency, TallyBookTheme.ochre)
+                                            cell(row?.recordedSpending, peak, state.currency, TallyBookTheme.saddle)
                                             Image(systemName: "chevron.right").foregroundStyle(TallyBookTheme.secondary)
                                         }.contentShape(Rectangle())
                                     }.buttonStyle(.plain).disabled(row == nil).accessibilityElement(children: .combine)
@@ -87,13 +87,8 @@ struct ReportsView: View {
     private func cell(_ value: Decimal?, _ peak: Decimal, _ currency: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(value.map { tallyMoney($0, currency: currency, decimals: 2) } ?? "—").monospacedDigit()
-            GeometryReader { geo in
-                Capsule().fill(TallyBookTheme.raised).overlay(alignment: .leading) {
-                    if let value, peak > 0 {
-                        Capsule().fill(value < 0 ? TallyBookTheme.coral : color).frame(width: geo.size.width * tallyNumber(abs(value) / peak))
-                    }
-                }
-            }.frame(height: 5).accessibilityHidden(true)
+            let fraction = value.map { peak > 0 ? tallyNumber(abs($0) / peak) : 0 } ?? 0
+            LedgerTrack(fraction: fraction, color: (value ?? 0) < 0 ? TallyBookTheme.coral : color)
         }
     }
     private func categoryCard(_ state: FinanceState, _ flows: [FinanceEngine.MonthlyActivity], from start: String, through end: String) -> some View {
@@ -118,6 +113,7 @@ struct ReportsView: View {
             model.openTransactions(filter)
         } label: {
             HStack {
+                CategoryDot(color: TallyBookTheme.color(category.map(LedgerTheme.categoryID) ?? LedgerTheme.ochre))
                 Text(title)
                 Spacer()
                 AmountText(amount: amount, currency: currency)

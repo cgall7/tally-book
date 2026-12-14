@@ -180,19 +180,23 @@ struct BudgetView: View {
 
     private func budgetRow(_ line: BudgetLine, state: FinanceState, spent: Decimal?) -> some View {
         let cat = state.categories.first { $0.id == line.categoryID }
+        let color = TallyBookTheme.color(LedgerTheme.categoryID(line.categoryID))
         return Button {
             detailMonth = month
             detailCategory = cat
         } label: {
             VStack(spacing: 12) {
                 HStack(spacing: 15) {
-                    Image(systemName: cat?.icon ?? "tag").font(.system(size: 15)).frame(width: 37, height: 37).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 11))
+                    Image(systemName: cat?.icon ?? "tag").foregroundStyle(color).font(.system(size: 15)).frame(width: 37, height: 37).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 11))
                     VStack(alignment: .leading, spacing: 7) {
                         HStack(spacing: 7) {
                             Text(cat?.name ?? "Category").font(.system(size: 13, weight: .medium))
                             if !line.items.isEmpty { Text(line.items.count == 1 ? "1 line item" : "\(line.items.count) line items").font(.system(size: 9, weight: .semibold)).foregroundStyle(TallyBookTheme.secondary).padding(.horizontal, 6).padding(.vertical, 2).background(TallyBookTheme.raised, in: Capsule()) }
                         }
-                        if let spent, line.planned > 0 { GeometryReader { geo in ZStack(alignment: .leading) { Capsule().fill(TallyBookTheme.raised); Capsule().fill(spent > line.planned ? TallyBookTheme.coral : TallyBookTheme.chart.opacity(0.7)).frame(width: max(0, geo.size.width * min(line.planned > 0 ? tallyNumber(spent / line.planned) : 0, 1))) } }.frame(height: 4, alignment: .leading).frame(maxWidth: 220) }
+                        if let spent, line.planned > 0 {
+                            LedgerTrack(fraction: tallyNumber(spent / line.planned), color: color)
+                                .frame(maxWidth: 220)
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     Group {
                         if let spent { AmountText(amount: spent, size: 13, currency: state.currency) }
@@ -238,20 +242,14 @@ struct BudgetOverspendCard: View {
                         ForEach(rows, id: \.category.id) { row in
                             Button { onSelect(row.category, previousMonth) } label: {
                                 HStack(spacing: 14) {
-                                    Image(systemName: row.category.icon).font(.system(size: 13)).frame(width: 32, height: 32).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                                    let color = TallyBookTheme.color(LedgerTheme.category(row.category))
+                                    Image(systemName: row.category.icon).foregroundStyle(color).font(.system(size: 13)).frame(width: 32, height: 32).background(TallyBookTheme.raised, in: RoundedRectangle(cornerRadius: 10))
                                     VStack(alignment: .leading, spacing: 6) {
                                         HStack(spacing: 7) {
                                             Text(row.category.name).font(.system(size: 12, weight: .medium))
                                             Text("\(tallyMoney(row.spent - row.planned, currency: state.currency, decimals: 2)) over").font(.system(size: 10, weight: .semibold)).foregroundStyle(TallyBookTheme.coral)
                                         }
-                                        GeometryReader { geo in
-                                            let portion = tallyNumber(row.planned / row.spent)
-                                            ZStack(alignment: .leading) {
-                                                Capsule().fill(TallyBookTheme.coral.opacity(0.85))
-                                                Capsule().fill(TallyBookTheme.chart)
-                                                    .frame(width: geo.size.width * portion)
-                                            }
-                                        }.frame(height: 5)
+                                        LedgerTrack(fraction: tallyNumber(row.planned / row.spent), color: color, remainder: TallyBookTheme.coral)
                                     }
                                     Text("\(tallyMoney(row.spent, currency: state.currency, decimals: 2)) of \(tallyMoney(row.planned, currency: state.currency, decimals: 2))").font(.system(size: 10)).foregroundStyle(TallyBookTheme.secondary).monospacedDigit().frame(width: 130, alignment: .trailing)
                                 }

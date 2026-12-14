@@ -7,31 +7,102 @@ typealias Category = FinanceCore.Category
 /// Tally Book's quiet, native visual vocabulary. Dynamic colors support both appearances.
 enum TallyBookTheme {
     // Saddle Ledger: parchment, espresso, and turquoise; Midnight Ranch after dark.
-    static let canvas = adaptive(light: 0xF4EBDD, dark: 0x171D21)
+    static let canvas = color(LedgerTheme.canvas)
     static let sidebar = Color(red: 41/255, green: 32/255, blue: 25/255)
-    static let surface = adaptive(light: 0xFFFDF8, dark: 0x242A2D)
-    static let raised = adaptive(light: 0xEBE1D2, dark: 0x303739)
-    static let ink = adaptive(light: 0x292019, dark: 0xEBE5D8)
-    static let secondary = adaptive(light: 0x6C6055, dark: 0xB9B5AB)
-    static let forest = adaptive(light: 0x326C66, dark: 0x8DC9BF)
-    static let mint = adaptive(light: 0xDCE9E3, dark: 0x2C4543)
-    static let line = adaptive(light: 0xD9CDBB, dark: 0x414748)
-    static let coral = adaptive(light: 0xA74332, dark: 0xEF9E89)
-    static let ochre = adaptive(light: 0x82611F, dark: 0xDCC08A)
-    static let chart = adaptive(light: 0x447F77, dark: 0x8DC9BF)
-    static let saddle = adaptive(light: 0x9B6846, dark: 0xD0AA86)
+    static let surface = color(LedgerTheme.surface)
+    static let raised = color(LedgerTheme.raised)
+    static let ink = color(LedgerTheme.ink)
+    static let secondary = color(LedgerTheme.secondary)
+    static let forest = color(LedgerTheme.forest)
+    static let mint = color(LedgerTheme.mint)
+    static let line = color(LedgerTheme.line)
+    static let coral = color(LedgerTheme.coral)
+    static let ochre = color(LedgerTheme.ochre)
+    static let chart = color(LedgerTheme.chart)
+    static let saddle = color(LedgerTheme.saddle)
     static let sidebarInk = Color(red: 235/255, green: 229/255, blue: 216/255)
     static let sidebarSecondary = Color(red: 193/255, green: 181/255, blue: 166/255)
     static let sidebarSurface = Color(red: 57/255, green: 46/255, blue: 37/255)
     static let sidebarLine = Color(red: 81/255, green: 66/255, blue: 53/255)
     static let sidebarSelection = Color(red: 57/255, green: 112/255, blue: 105/255)
-    static func adaptive(light: UInt32, dark: UInt32) -> Color {
+    static func color(_ tone: LedgerTheme.Tone) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            let value = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            let value = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? tone.dark : tone.light
             return NSColor(srgbRed: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: 1)
         })
     }
-    static let palette: [Color] = [chart, saddle, ochre, coral, adaptive(light: 0x526F87, dark: 0x9EB7CD), adaptive(light: 0x79687D, dark: 0xC0A7BE)]
+}
+
+/// The legend carries the names and values, even when the chart is omitted for net credits.
+struct SpendingBar: View {
+    struct Part {
+        let amount: Decimal
+        let color: Color
+        var remaining = false
+    }
+    let parts: [Part]
+
+    var body: some View {
+        let total = parts.reduce(Decimal.zero) { $0 + $1.amount }
+        let positive = parts.filter { $0.amount > 0 }
+        if total > 0 && parts.allSatisfy({ $0.amount >= 0 }) {
+            GeometryReader { box in
+                let gap = min(2, box.size.width / CGFloat(positive.count * 2))
+                let space = box.size.width - gap * CGFloat(positive.count - 1)
+                HStack(spacing: gap) {
+                    ForEach(positive.indices, id: \.self) { index in
+                        let part = positive[index]
+                        part.color
+                            .overlay {
+                                if part.remaining {
+                                    Canvas { context, size in
+                                        var hatch = Path()
+                                        for x in stride(from: CGFloat.zero, to: size.width + size.height, by: 6) {
+                                            hatch.move(to: CGPoint(x: x, y: 0))
+                                            hatch.addLine(to: CGPoint(x: x - size.height, y: size.height))
+                                        }
+                                        context.stroke(hatch, with: .color(TallyBookTheme.secondary), lineWidth: 1.25)
+                                    }
+                                }
+                            }
+                            .frame(width: space * CGFloat(tallyNumber(part.amount / total)))
+                    }
+                }
+                .background(TallyBookTheme.surface)
+                .clipShape(Capsule())
+            }
+            .frame(height: 12)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+struct CategoryDot: View {
+    let color: Color
+    var remaining = false
+
+    var body: some View {
+        Circle().fill(color)
+            .overlay { if remaining { Circle().strokeBorder(TallyBookTheme.secondary, lineWidth: 1.5) } }
+            .frame(width: 10, height: 10).accessibilityHidden(true)
+    }
+}
+
+/// Compact comparison bars are always accompanied by a readable value.
+struct LedgerTrack: View {
+    let fraction: Double
+    let color: Color
+    var remainder = TallyBookTheme.raised
+
+    var body: some View {
+        GeometryReader { box in
+            let width = box.size.width * CGFloat(min(1, max(0, fraction)))
+            ZStack(alignment: .leading) {
+                remainder
+                color.frame(width: width)
+            }.clipShape(Capsule())
+        }.frame(height: 6).accessibilityHidden(true)
+    }
 }
 
 struct TallyBookCard<Content: View>: View {

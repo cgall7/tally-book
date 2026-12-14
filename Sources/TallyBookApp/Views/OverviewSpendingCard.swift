@@ -50,17 +50,13 @@ struct OverviewSpendingCard: View {
                     ForEach(lines.prefix(3)) { line in
                         let category = state.categories.first { $0.id == line.categoryID }
                         HStack {
-                            Image(systemName: category?.icon ?? "tag").frame(width: 18).foregroundStyle(TallyBookTheme.forest)
+                            let color = TallyBookTheme.color(LedgerTheme.categoryID(line.categoryID))
+                            Image(systemName: category?.icon ?? "tag").frame(width: 18).foregroundStyle(color)
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(category?.name ?? "Uncategorized")
                                 if !hasActivity && overview.budgetTotal > 0 {
-                                    GeometryReader { geo in
-                                        Capsule().fill(TallyBookTheme.raised)
-                                            .overlay(alignment: .leading) {
-                                                Capsule().fill(TallyBookTheme.chart)
-                                                    .frame(width: geo.size.width * tallyNumber(line.planned / overview.budgetTotal))
-                                            }
-                                    }.frame(maxWidth: 132).frame(height: 4).accessibilityHidden(true)
+                                    LedgerTrack(fraction: tallyNumber(line.planned / overview.budgetTotal), color: color)
+                                        .frame(maxWidth: 132)
                                 }
                             }
                             Spacer()

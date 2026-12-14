@@ -31,3 +31,12 @@ certificate fingerprint `9a429c6ccf49166dcc79dd50ede5a230c88f36d4`.
 An older Keychain access approval may still need one-time renewal after the app
 rename or an earlier ad-hoc build. This is separate from the intentional Touch ID
 or Mac password authentication when unlocking a real financial environment.
+
+## Spending and chart colors
+
+`Sources/FinanceCore/LedgerTheme.swift` is the shared sRGB palette. Resolve its light and dark values at display time through `TallyBookTheme.color` on Mac and `PhoneStyle.color` on iPhone. The same spending category keeps its hue across both platforms, months, amounts, and positions. The ten starter expense categories have fixed colors. Custom categories use their stable IDs to select from that set. Colors may repeat, so keep the category name and amount visible.
+
+- Use `SpendingHome.bands()` for collapsed Home. Keep the bar and legend in the same order. Use a 12 pt capsule with 2 pt gaps between positive segments, then allocate the remaining width in proportion to the amounts. Use 10 pt dots next to the names. Hide the proportional bar if credits or missing rates make the parts misleading.
+- Use ochre for Uncategorized and neutral gray for combined categories. When expanded, show each category with its own color. Use a hatched segment and hollow marker for remaining budget. Remaining budget is separate from spending.
+- Keep names and values in ink. Use the category color for the mark. In Reports, turquoise represents income and saddle represents total spending. Use coral for negative flows and overages, with signed amounts or explicit text. Small comparison bars use a 6 pt track. The net worth line and goal progress use the shared chart turquoise.
+- Verify Home, Budget, and Reports in both appearances after changing any tone. Swap the top two amounts and check that the dots and segments move together. Test a grouped total, an uncategorized purchase, and refunds. Compare screenshots in sRGB because Mac captures can carry a display profile.

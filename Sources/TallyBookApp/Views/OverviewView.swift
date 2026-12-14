@@ -177,7 +177,7 @@ struct OverviewView: View {
                         AmountText(amount: projection.funded, size: 24, currency: state.currency)
                         Text("saved").font(.callout).foregroundStyle(TallyBookTheme.secondary)
                     }
-                    ProgressView(value: projection.progress).tint(TallyBookTheme.forest)
+                    ProgressView(value: projection.progress).tint(TallyBookTheme.chart)
                         .accessibilityLabel("Goal progress")
                     let digits = goal.targetAmount == goal.targetAmount.rounded(scale: 0) ? 0 : 2
                     Text("\(Int(projection.progress * 100))% of \(tallyMoney(goal.targetAmount, currency: state.currency, decimals: digits))")
