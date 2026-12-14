@@ -292,12 +292,16 @@ struct CompanionSnapshot: Codable {
                 guard let store, state.transactions.isEmpty else { return }
                 let today = FinanceDate.today
                 let start = BookDate.monthStart(today)
-                let entries: [(String, Int, String?, Int)] = [
+                let grouped = ProcessInfo.processInfo.arguments.contains("--grouped-evidence")
+                var entries: [(String, Int, String?, Int)] = [
                     ("Millstone Market", 4870, nil, 13), ("Orchard Co-op", 38720, "groceries", 12),
                     ("Oak Street Café", 19640, "dining", 10), ("City Electric", 12500, "housing", 9),
                     ("Field Books", 13730, "shopping", 8), ("Field Books refund", -1000, "shopping", 7),
-                    ("Maple Apartments", 40000, "housing", 1)
+                    ("Maple Apartments", grouped ? 35000 : 40000, "housing", 1)
                 ]
+                if grouped {
+                    entries += [("City Bus", 3000, "transport", 4), ("Museum", 2000, "family", 5)]
+                }
                 try store.mutate(label: "Fictional spending") { book in
                     book.accounts = [Account(id: "bank", name: "Checking", kind: .checking, openingBalance: 5000, openingDate: start),
                                      Account(id: "card", name: "Credit card", kind: .creditCard, openingBalance: 0, openingDate: start)]

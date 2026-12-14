@@ -2,24 +2,20 @@ import SwiftUI
 import FinanceCore
 
 enum PhoneStyle {
-    static func color(_ light: UInt, _ dark: UInt) -> Color {
+    static func color(_ tone: LedgerTheme.Tone) -> Color {
         Color(uiColor: UIColor { traits in
-            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            let rgb = traits.userInterfaceStyle == .dark ? tone.dark : tone.light
             return UIColor(red: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
                            blue: CGFloat(rgb & 255) / 255, alpha: 1)
         })
     }
-    static let page = color(0xF4EBDD, 0x1B1917)
-    static let card = color(0xFFFCF7, 0x292622)
-    static let accent = color(0x16655D, 0x87D5C6)
-    static let ink = color(0x2C211A, 0xFAF3E8)
-    static let muted = color(0x695B4F, 0xCABFAD)
-    static let gold = color(0x986014, 0xEABA66)
-    static let palette = [accent, color(0xB37750, 0xD5996F), color(0x607D97, 0x93B5CF),
-                          color(0x886F8F, 0xB99DC1), color(0x818854, 0xB6C391)]
-    static func tone(_ index: Int, _ slice: SpendingHome.Slice) -> Color {
-        slice.category == nil ? gold : palette[index % palette.count]
-    }
+    static let page = color(LedgerTheme.canvas)
+    static let card = color(LedgerTheme.surface)
+    static let accent = color(LedgerTheme.forest)
+    static let ink = color(LedgerTheme.ink)
+    static let muted = color(LedgerTheme.secondary)
+    static let onAccent = color(LedgerTheme.onAccent)
+    static let gold = color(LedgerTheme.ochre)
 }
 
 extension View {
@@ -190,21 +186,17 @@ struct PhoneHome: View {
                     Text("Recorded so far · Coverage incomplete").foregroundStyle(PhoneStyle.muted).font(.subheadline)
                 }
                 if home.canChart {
-                    let bands = home.bands()
-                    let last = bands.lastIndex { $0.amount > 0 }
+                    let positive = home.bands().filter { $0.amount > 0 }
                     GeometryReader { geo in
-                        HStack(spacing: 0) {
-                            ForEach(Array(bands.enumerated()), id: \.element.id) { index, band in
-                                if band.amount > 0 {
-                                    PhoneStyle.tone(index, band.slices[0])
-                                        .frame(width: geo.size.width * CGFloat(truncating: NSDecimalNumber(decimal: band.amount / total)))
-                                        .overlay(alignment: .trailing) {
-                                            if index != last { PhoneStyle.card.frame(width: 2) }
-                                        }
-                                }
+                        let gap: CGFloat = 2
+                        let available = max(0, geo.size.width - CGFloat(max(0, positive.count - 1)) * gap)
+                        HStack(spacing: gap) {
+                            ForEach(positive) { band in
+                                PhoneStyle.color(band.tone)
+                                    .frame(width: available * CGFloat(truncating: NSDecimalNumber(decimal: band.amount / total)))
                             }
-                        }.clipShape(Capsule())
-                    }.frame(height: 11).padding(.top, 6).accessibilityHidden(true)
+                        }.background(PhoneStyle.card).clipShape(Capsule())
+                    }.frame(height: 12).padding(.top, 6).accessibilityHidden(true)
                 }
             } else if !home.missingCurrencies.isEmpty {
                 Text("Spending unavailable").font(heading)
@@ -220,28 +212,51 @@ struct PhoneHome: View {
     }
 
     private func breakdown(_ home: SpendingHome) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let bands = home.bands()
+        return VStack(alignment: .leading, spacing: 4) {
             Text("Where it went").font(heading).accessibilityAddTraits(.isHeader).padding(.bottom, 4)
-            let bands = home.bands()
-            ForEach(Array(home.slices.enumerated()), id: \.element.id) { index, slice in
-                let colorIndex = bands.firstIndex { $0.slices.contains { $0.id == slice.id } } ?? index
+            ForEach(Array(bands.enumerated()), id: \.element.id) { index, band in
                 if index > 0 { Divider() }
-                Button { show(home, slice: slice) } label: {
-                    HStack {
-                        Circle().fill(PhoneStyle.tone(colorIndex, slice)).frame(width: 10, height: 10)
-                        ViewThatFits(in: .horizontal) {
-                            HStack { Text(slice.name).fixedSize(); Spacer(); sliceAmount(slice, home).fixedSize() }
-                            VStack(alignment: .leading) { Text(slice.name); sliceAmount(slice, home) }.frame(maxWidth: .infinity, alignment: .leading)
+                if band.slices.count == 1, let slice = band.slices.first {
+                    categoryRow(slice, home)
+                } else {
+                    DisclosureGroup {
+                        ForEach(band.slices) { slice in
+                            Divider()
+                            categoryRow(slice, home)
                         }
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(PhoneStyle.muted)
-                    }.frame(minHeight: 48).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("slice." + slice.id)
+                    } label: {
+                        legend(band.name, amount: band.amount, currency: home.currency, tone: band.tone)
+                    }
+                    .id(home.month)
+                }
             }
         }.paper()
     }
 
-    private func sliceAmount(_ slice: SpendingHome.Slice, _ home: SpendingHome) -> some View {
-        Text(slice.amount, format: .currency(code: home.currency)).monospacedDigit().fontWeight(.medium)
+    private func categoryRow(_ slice: SpendingHome.Slice, _ home: SpendingHome) -> some View {
+        Button { show(home, slice: slice) } label: {
+            HStack {
+                legend(slice.name, amount: slice.amount, currency: home.currency, tone: slice.tone)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(PhoneStyle.muted)
+                    .accessibilityHidden(true)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityIdentifier("slice." + slice.id)
+    }
+
+    private func legend(_ name: String, amount: Decimal, currency: String, tone: LedgerTheme.Tone) -> some View {
+        let value = Text(amount, format: .currency(code: currency)).monospacedDigit().fontWeight(.medium)
+        return HStack {
+            Circle().fill(PhoneStyle.color(tone)).frame(width: 10, height: 10).accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack { Text(name).fixedSize(); Spacer(); value.fixedSize() }
+                VStack(alignment: .leading) { Text(name); value }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .foregroundStyle(PhoneStyle.ink)
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     private func evidence(_ home: SpendingHome) -> some View {
