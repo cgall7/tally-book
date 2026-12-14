@@ -71,6 +71,7 @@ final class ImportUITests: XCTestCase {
         XCTAssertLessThan(last.frame.maxY, bottom)
         capture("Last category", app)
         last.tap()
+        for _ in 0..<4 where !app.buttons["Clear filter"].isHittable { app.swipeUp() }
         XCTAssertTrue(app.buttons["Clear filter"].waitForExistence(timeout: 5))
     }
 
@@ -256,12 +257,15 @@ final class ImportUITests: XCTestCase {
         let location = app.cells["DOC.sidebar.item.On My iPhone"]
         for _ in 0..<4 {
             if location.exists { break }
-            if app.buttons["BackButton"].exists { app.buttons["BackButton"].tap() }
+            let browse = app.buttons["Browse"].firstMatch
+            let back = app.buttons.matching(identifier: "BackButton").allElementsBoundByIndex.first { $0.isHittable }
+            if browse.isHittable && !browse.isSelected { browse.tap() }
+            else if let back { back.tap() }
             else if app.buttons["Browse"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Browse"].firstMatch.tap() }
         }
         XCTAssertTrue(location.waitForExistence(timeout: 5), app.debugDescription)
         location.tap()
-        let folder = app.staticTexts["TallyBook"].firstMatch
+        let folder = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["Tally Book", "TallyBook"])).firstMatch
         XCTAssertTrue(folder.waitForExistence(timeout: 10), app.debugDescription); folder.tap()
         let file = app.cells.matching(NSPredicate(format: "label CONTAINS %@", format + "_SAMPLE")).firstMatch
         XCTAssertTrue(file.waitForExistence(timeout: 10), app.debugDescription); file.tap()
