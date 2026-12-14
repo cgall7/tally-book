@@ -100,6 +100,13 @@ public enum FinanceEngine {
             guard accounts[item.accountID] != nil, (1...31).contains(item.dayOfMonth), item.amount >= 0, validMoney(item.amount), item.frequency == "monthly", item.kind == .income || item.kind == .expense else { throw FinanceError.invalid("Recurring item account, date, or amount is invalid.") }
         }
         for rule in state.rules { guard categories.contains(rule.categoryID), !rule.contains.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw FinanceError.invalid("A categorization rule needs a matching phrase and an existing category.") } }
+        var merchants = Set<String>()
+        for rule in state.rules where rule.exactPurchase == true {
+            guard merchants.insert(PurchaseRules.key(rule.contains)).inserted,
+                  state.categories.contains(where: { $0.id == rule.categoryID && !$0.isIncome }) else {
+                throw FinanceError.invalid("Use one spending category per exact merchant rule.")
+            }
+        }
         for valuation in state.valuations { guard accounts[valuation.accountID] != nil, FinanceDate.date(valuation.date) != nil, validMoney(valuation.value) else { throw FinanceError.invalid("Valuation account, date, or amount is invalid.") } }
         for reconciliation in state.reconciliations { guard accounts[reconciliation.accountID] != nil, FinanceDate.date(reconciliation.date) != nil, validMoney(reconciliation.statementBalance), validMoney(reconciliation.ledgerBalance), reconciliation.statementStartDate.map({ FinanceDate.date($0) != nil && $0 <= reconciliation.date }) ?? true else { throw FinanceError.invalid("Reconciliation account, date, or balances are invalid.") } }
         for batch in state.importBatches { guard accounts[batch.accountID] != nil else { throw FinanceError.invalid("Import history refers to a missing account.") } }
@@ -282,7 +289,7 @@ public enum FinanceEngine {
         return result
     }
 
-    private static func accumulate(_ transaction: Transaction, into activity: inout MonthlyActivity, currency: String, state: FinanceState, includeCategories: Bool) {
+    static func accumulate(_ transaction: Transaction, into activity: inout MonthlyActivity, currency: String, state: FinanceState, includeCategories: Bool) {
         guard transaction.kind == .expense || transaction.kind == .income else { return }
         let value = converted(transaction.amount, from: currency, in: state, asOf: transaction.date)
         if value == nil { activity.missingCurrencies.insert(currency) }

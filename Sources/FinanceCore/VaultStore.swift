@@ -348,7 +348,20 @@ public final class VaultStore {
         }
         var accounts = ids("accounts")
         let holdings = ids("holdings"), activities = ids("investmentActivities"), valuations = ids("valuations")
-        let transactions = ids("transactions")
+        var transactions = ids("transactions")
+        // Assigning a category in Home leaves every posting to a bank account
+        // intact. Keep its statement evidence, including on undo. Any other
+        // edit (including a move, split, status or amount change) still counts.
+        if !transactions.isEmpty {
+            let originals = Dictionary(before.transactions.lazy.filter { transactions.contains($0.id) }.map { ($0.id, $0) },
+                                       uniquingKeysWith: { first, _ in first })
+            for entry in after.transactions where transactions.contains(entry.id) {
+                guard var old = originals[entry.id], old.categoryID != entry.categoryID else { continue }
+                old.categoryID = entry.categoryID
+                old.revision = entry.revision
+                if old == entry { transactions.remove(entry.id) }
+            }
+        }
         var earliest: [String: String] = [:]
         for state in [before, after] {
             for item in state.holdings where holdings.contains(item.id) { accounts.insert(item.accountID) }

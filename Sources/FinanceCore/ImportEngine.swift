@@ -444,6 +444,14 @@ public enum ImportEngine {
         return "\(accountID)|\(date)|\(merchant.lowercased().trimmingCharacters(in: .whitespacesAndNewlines))|\(value)"
     }
 
+    /// A possible card payment needs an explicit type before it can be counted.
+    /// Avoid treating arbitrary merchant names containing "card" as transfers.
+    public static func isPossiblePayment(_ merchant: String) -> Bool {
+        let name = merchant.lowercased()
+        return name.contains("transfer") || name.contains("payment thank") || name.contains("autopay") ||
+            name.contains("card payment") || name.contains("credit card pmt") || name.contains("cardmember serv web pymt")
+    }
+
     public static func transferAccounts(_ accounts: [Account], for sourceID: String) -> [Account] {
         guard let source = accounts.first(where: { $0.id == sourceID && !$0.isArchived }) else { return [] }
         return accounts.filter { !$0.isArchived && $0.id != sourceID && $0.currency == source.currency }
@@ -496,7 +504,7 @@ public enum ImportEngine {
                 continue
             }
             let normalized = row.merchant.lowercased()
-            if (account?.kind.isLiability == true && (row.signedAmount ?? 0) > 0 && !normalized.contains("refund")) || normalized.contains("transfer") || normalized.contains("payment thank") || normalized.contains("autopay") {
+            if (account?.kind.isLiability == true && (row.signedAmount ?? 0) > 0 && !normalized.contains("refund")) || isPossiblePayment(normalized) {
                 let issue = ImportRow.paymentIssue
                 if row.kindOverride == nil && !result.rows[index].issues.contains(issue) { result.rows[index].issues.append(issue); result.rows[index].reviewed = false }
             }
@@ -542,7 +550,8 @@ public enum ImportEngine {
         for group in selectedGroups.values where group.count > 1 {
             guard group.dropFirst().allSatisfy({ sameImportedTransaction(group[0], $0) }) else { throw ImportError.invalidFile("Conflicting rows share an institution ID. Keep only the correct row or exclude them before importing.") }
         }
-        let orderedRules = state.rules.sorted { $0.priority > $1.priority }
+        let purchases = PurchaseRules.index(in: state)
+        let orderedRules = state.rules.filter { $0.exactPurchase != true }.sorted { $0.priority > $1.priority }
         var sourceIDs = Set<String>()
         for row in preview.selectedRows {
             guard let signed = row.signedAmount else { throw ImportError.unresolvedRows(1) }
@@ -555,18 +564,20 @@ public enum ImportEngine {
             }
             let merchantLower = row.merchant.lowercased()
             let category = row.categoryHint.flatMap { hint in state.categories.first { $0.id == hint || $0.name.caseInsensitiveCompare(hint) == .orderedSame } }
-            let ruleCategoryID = orderedRules.first { merchantLower.contains($0.contains.lowercased()) }?.categoryID
             var kind = row.kindOverride ?? (signed < 0 ? .expense : .income)
             if row.kindOverride == nil && signed > 0 && merchantLower.contains("refund") { kind = .expense }
             if row.kindOverride == nil && account.kind.isLiability && signed > 0 && !merchantLower.contains("refund") {
                 throw ImportError.invalidFile("Classify the credit on row \(row.sourceRow) as a transfer, refund, or adjustment before importing.")
             }
-            if row.kindOverride == nil && (merchantLower.contains("transfer") || merchantLower.contains("payment thank") || merchantLower.contains("autopay")) {
+            if row.kindOverride == nil && isPossiblePayment(merchantLower) {
                 throw ImportError.invalidFile("Choose an explicit transaction type for the possible transfer on row \(row.sourceRow).")
             }
             if kind == .transfer && !eligible.contains(row.destinationAccountID ?? "") { throw ImportError.invalidFile("Choose the other account for the transfer on row \(row.sourceRow).") }
             let amount: Decimal
             switch kind { case .expense: amount = -signed; case .transfer: amount = absDecimal(signed); case .income, .adjustment: amount = signed }
+            let exact = !purchases.isEmpty && kind == .expense && signed < 0 && !isPossiblePayment(merchantLower)
+                ? purchases[PurchaseRules.key(row.merchant)] : nil
+            let ruleCategoryID = exact ?? orderedRules.first { merchantLower.contains($0.contains.lowercased()) }?.categoryID
             var transaction = Transaction(accountID: preview.accountID, date: row.date, merchant: row.merchant, amount: amount, kind: kind, categoryID: kind == .transfer || kind == .adjustment ? nil : (category?.id ?? ruleCategoryID), destinationAccountID: kind == .transfer ? row.destinationAccountID : nil, status: row.isPending ? .pending : .posted, sourceID: row.sourceID, importBatchID: preview.id, sourceRow: row.sourceRow, sourcePage: row.sourcePage, originalDescription: row.originalText)
             // The source leg of a transfer must be its outflow account.
             if kind == .transfer && signed > 0, let other = row.destinationAccountID { transaction.accountID = other; transaction.destinationAccountID = preview.accountID }

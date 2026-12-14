@@ -178,6 +178,8 @@ public struct RecurringItem: Codable, Sendable, Identifiable, Equatable {
 }
 public struct CategorizationRule: Codable, Sendable, Identifiable, Equatable {
     public var id: String; public var contains: String; public var categoryID: String; public var priority: Int
+    /// Absent on existing substring rules. True only for an explicit, future-purchases-only choice.
+    public var exactPurchase: Bool?
     public init(id: String = UUID().uuidString, contains: String, categoryID: String, priority: Int = 0) { self.id=id; self.contains=contains; self.categoryID=categoryID; self.priority=priority }
 }
 /// How a payee profile came into existence. `learned` entries are created from a

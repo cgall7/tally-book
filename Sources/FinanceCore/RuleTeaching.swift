@@ -291,7 +291,7 @@ public enum RuleTeaching {
                              in state: inout FinanceState) -> Int {
         let cleaned = tidy(phrase)
         guard cleaned.count >= 3, state.categories.contains(where: { $0.id == categoryID }) else { return 0 }
-        if let index = state.rules.firstIndex(where: { $0.contains.caseInsensitiveCompare(cleaned) == .orderedSame }) {
+        if let index = state.rules.firstIndex(where: { $0.exactPurchase != true && $0.contains.caseInsensitiveCompare(cleaned) == .orderedSame }) {
             state.rules[index].categoryID = categoryID
         } else {
             state.rules.append(CategorizationRule(contains: cleaned, categoryID: categoryID))

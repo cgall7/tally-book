@@ -6,19 +6,7 @@ public enum DemoData {
         let firstMonth = FinanceDate.month(FinanceDate.addingMonths(-11, to: asOf))
         let firstDay = firstMonth + "-01"
         var state = FinanceState(householdName: "The Morgan household")
-        state.categories = [
-            .init(id: "housing", name: "Home & utilities", icon: "house", color: "forest"),
-            .init(id: "groceries", name: "Groceries", icon: "carrot", color: "mint"),
-            .init(id: "dining", name: "Dining out", icon: "fork.knife", color: "coral"),
-            .init(id: "transport", name: "Transport", icon: "car", color: "blue"),
-            .init(id: "shopping", name: "Shopping", icon: "bag", color: "purple"),
-            .init(id: "family", name: "Family & kids", icon: "figure.2.and.child.holdinghands", color: "sand"),
-            .init(id: "health", name: "Health", icon: "heart", color: "coral"),
-            .init(id: "travel", name: "Travel", icon: "airplane", color: "blue"),
-            .init(id: "subscriptions", name: "Subscriptions", icon: "play.rectangle", color: "purple"),
-            .init(id: "giving", name: "Giving", icon: "gift", color: "mint"),
-            .init(id: "income", name: "Take-home pay", icon: "arrow.down.left", color: "forest", isIncome: true)
-        ]
+        state.categories = Category.defaults
         state.accounts = [
             .init(id: "checking", name: "Everyday checking", institution: "Chase", kind: .checking, openingBalance: 12500, openingDate: firstDay, color: "blue"),
             .init(id: "house-fund", name: "Dream house fund", institution: "Ally", kind: .savings, openingBalance: 44000, openingDate: firstDay, color: "forest"),
@@ -106,4 +94,21 @@ public enum DemoData {
         state.rules = [ .init(id: "rule-grocery", contains: "whole foods", categoryID: "groceries"), .init(id: "rule-joe", contains: "trader joe", categoryID: "groceries"), .init(id: "rule-mta", contains: "mta", categoryID: "transport"), .init(id: "rule-pay", contains: "payroll", categoryID: "income") ]
         return state
     }
+}
+
+public extension Category {
+    /// Shared starter categories for an empty book. No sample transactions are involved.
+    static let defaults: [Category] = [
+        .init(id: "housing", name: "Home & utilities", icon: "house", color: "forest"),
+        .init(id: "groceries", name: "Groceries", icon: "carrot", color: "mint"),
+        .init(id: "dining", name: "Dining out", icon: "fork.knife", color: "coral"),
+        .init(id: "transport", name: "Transport", icon: "car", color: "blue"),
+        .init(id: "shopping", name: "Shopping", icon: "bag", color: "purple"),
+        .init(id: "family", name: "Family & kids", icon: "figure.2.and.child.holdinghands", color: "sand"),
+        .init(id: "health", name: "Health", icon: "heart", color: "coral"),
+        .init(id: "travel", name: "Travel", icon: "airplane", color: "blue"),
+        .init(id: "subscriptions", name: "Subscriptions", icon: "play.rectangle", color: "purple"),
+        .init(id: "giving", name: "Giving", icon: "gift", color: "mint"),
+        .init(id: "income", name: "Take-home pay", icon: "arrow.down.left", color: "forest", isIncome: true)
+    ]
 }

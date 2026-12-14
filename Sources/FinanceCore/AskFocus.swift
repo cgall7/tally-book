@@ -13,7 +13,7 @@ public enum AskFocus: String, CaseIterable, Sendable, Codable, Identifiable {
     /// The page this focus belongs to, or nil for pages that do not ask.
     public static func page(_ page: String) -> AskFocus? {
         switch page {
-        case "Overview": return .overview
+        case "Home", "Overview": return .overview
         case "Transactions": return .transactions
         case "Budget": return .budget
         case "Accounts": return .accounts

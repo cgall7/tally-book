@@ -247,7 +247,7 @@ public final class AgentRouter {
                                 extraFields=["reclassified":.number(Decimal(willChange))]
                                 operation={s in
                                     RuleTeaching.apply(phrase:contains,categoryID:categoryID,reclassifyExisting:false,in:&s)
-                                    if let i=s.rules.firstIndex(where:{$0.contains.caseInsensitiveCompare(contains) == .orderedSame}){s.rules[i].priority=priority}
+                                    if let i=s.rules.firstIndex(where:{$0.exactPurchase != true && $0.contains.caseInsensitiveCompare(contains) == .orderedSame}){s.rules[i].priority=priority}
                                     _=RuleTeaching.reclassify(phrase:contains,categoryID:categoryID,in:&s)
                                 }
                             }
