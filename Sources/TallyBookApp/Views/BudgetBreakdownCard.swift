@@ -12,42 +12,45 @@ struct BudgetBreakdownCard: View {
     private struct Slice {
         var label: String
         var amount: Decimal
-        var shade: Int
-    }
-
-    // Ordered light to dark in both appearances, with the deepest teal reserved for remaining funds.
-    private static let fills: [Color] = [0xCEEBDD, 0x9FD8C1, 0x67BAA0, 0x398875, 0x205E53].map { (rgb: UInt32) in
-        Color(red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+        var color: Color
+        var remaining = false
     }
 
     private var lines: [BudgetLine] { state.budgets.filter { $0.month == overview.month } }
 
     private var slices: [Slice] {
         let total: Decimal
-        let values: [(name: String, amount: Decimal)]
+        let values: [(id: String, name: String, amount: Decimal)]
         switch mode {
         case .plan:
             total = overview.budgetTotal
-            values = lines.map { (FinanceEngine.categoryName($0.categoryID, in: state), $0.planned) }
+            values = lines.map { ($0.categoryID, FinanceEngine.categoryName($0.categoryID, in: state), $0.planned) }
         case .spending:
             total = overview.spending
             guard activity?.recordedSpending != nil else { return [] }
-            values = state.categories.map {
-                ($0.name, activity?.spendingByCategory[$0.id] ?? 0)
-            }
+            values = state.categories.map { ($0.id, $0.name, activity?.spendingByCategory[$0.id] ?? 0) }
         }
-        let largest = values.filter { $0.amount > 0 }.sorted {
-            $0.amount == $1.amount ? $0.name < $1.name : $0.amount > $1.amount
-        }.prefix(3)
-        var rows = largest.enumerated().map { Slice(label: $1.name, amount: $1.amount, shade: $0) }
-        // The balance includes unassigned transactions and signed refunds as well as smaller categories.
-        let other = total - rows.reduce(Decimal.zero) { $0 + $1.amount }
+        let unassigned = mode == .spending ? activity?.uncategorizedSpending ?? 0 : 0
+        let sorted = values.filter { $0.amount != 0 }.sorted {
+            $0.amount == $1.amount ? $0.id < $1.id : $0.amount > $1.amount
+        }
+        // Like Home, show up to five bands and never group a single category by itself.
+        let limit = unassigned == 0 ? 5 : 4
+        let visible = sorted.count > limit ? limit - 1 : sorted.count
+        var rows = sorted.prefix(visible).map {
+            Slice(label: $0.name, amount: $0.amount, color: TallyBookTheme.color(LedgerTheme.categoryID($0.id)))
+        }
+        // Keep the review amount separate from smaller categories and net credits.
+        let other = total - unassigned - rows.reduce(Decimal.zero) { $0 + $1.amount }
         if other != 0 {
             let label = mode == .plan ? "Other categories" : (other < 0 ? "Other spending, net credit" : "Other spending")
-            rows.append(Slice(label: label, amount: other, shade: 3))
+            rows.append(Slice(label: label, amount: other, color: TallyBookTheme.color(LedgerTheme.combined)))
+        }
+        if unassigned != 0 {
+            rows.append(Slice(label: "Uncategorized", amount: unassigned, color: TallyBookTheme.ochre))
         }
         if mode == .spending, overview.budgetRemaining > 0, !lines.isEmpty {
-            rows.append(Slice(label: "Remaining budget", amount: overview.budgetRemaining, shade: 4))
+            rows.append(Slice(label: "Remaining budget", amount: overview.budgetRemaining, color: TallyBookTheme.raised, remaining: true))
         }
         return rows
     }
@@ -75,7 +78,7 @@ struct BudgetBreakdownCard: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Eyebrow(text: tallyMonthLabel(overview.month))
                         Text(lines.isEmpty && activity?.recordedSpending == nil ? "Monthly spending" : lines.isEmpty ? "\(money(overview.spending)) net spending" : "\(money(overview.budgetTotal)) monthly budget")
-                            .font(.system(size: 25, weight: .semibold, design: .serif))
+                            .font(.system(size: 25, weight: .semibold)).monospacedDigit()
                     }
                     Spacer()
                     if !lines.isEmpty { Picker("Budget breakdown", selection: $mode) {
@@ -84,14 +87,14 @@ struct BudgetBreakdownCard: View {
                     }.labelsHidden().pickerStyle(.segmented).fixedSize() }
                 }
                 if !rows.isEmpty {
-                    if rows.allSatisfy({ $0.amount > 0 }) {
-                        allocationBar(rows)
+                    if mode == .plan || activity?.spendingByCategory.values.contains(where: { $0 < 0 }) != true {
+                        SpendingBar(parts: rows.map { .init(amount: $0.amount, color: $0.color, remaining: $0.remaining) })
                     }
                     VStack(spacing: 9) {
-                        ForEach(rows, id: \.shade) { row in
+                        ForEach(rows.indices, id: \.self) { index in
+                            let row = rows[index]
                             HStack(spacing: 10) {
-                                RoundedRectangle(cornerRadius: 3).fill(Self.fills[row.shade]).frame(width: 13, height: 13)
-                                    .accessibilityHidden(true)
+                                CategoryDot(color: row.color, remaining: row.remaining)
                                 Text(row.label)
                                 Spacer()
                                 Text(money(row.amount)).fontWeight(.semibold).monospacedDigit()
@@ -111,30 +114,5 @@ struct BudgetBreakdownCard: View {
                 }.font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
             }.foregroundStyle(TallyBookTheme.ink)
         }.onChange(of: lines.isEmpty) { _, empty in if empty { mode = .spending } }
-    }
-
-    private func allocationBar(_ rows: [Slice]) -> some View {
-        let total = rows.reduce(Decimal.zero) { $0 + $1.amount }
-        return GeometryReader { geometry in
-            HStack(spacing: 0) {
-                ForEach(rows, id: \.shade) { row in
-                    Self.fills[row.shade]
-                        .overlay {
-                            ViewThatFits(in: .horizontal) {
-                                Text(money(row.amount)).font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                                    .foregroundStyle(row.shade < 3 ? Color.black : Color.white).fixedSize().padding(.horizontal, 5)
-                                Color.clear
-                            }
-                        }
-                        .overlay(alignment: .leading) {
-                            if row.shade != rows.first?.shade {
-                                Rectangle().fill(TallyBookTheme.surface).frame(width: 1)
-                            }
-                        }
-                        .frame(width: geometry.size.width * tallyNumber(row.amount / total))
-                        .clipped()
-                }
-            }.clipShape(RoundedRectangle(cornerRadius: 7))
-        }.frame(height: 38).accessibilityHidden(true)
     }
 }
