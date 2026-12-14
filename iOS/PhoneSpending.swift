@@ -171,9 +171,12 @@ struct PhoneHome: View {
                 Button { show(home) } label: {
                     HStack {
                         Text(total, format: .currency(code: home.currency)).monospacedDigit()
-                            .font(.system(size: amountSize, weight: .medium)).minimumScaleFactor(0.45)
+                            .font(.system(size: amountSize, weight: .medium))
+                            .lineLimit(1).minimumScaleFactor(0.15).allowsTightening(true)
                         Spacer(minLength: 4)
-                        Image(systemName: "chevron.right").foregroundStyle(PhoneStyle.muted)
+                        if !typeSize.isAccessibilitySize {
+                            Image(systemName: "chevron.right").foregroundStyle(PhoneStyle.muted)
+                        }
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityHint("Show posted purchases")
                 if typeSize.isAccessibilitySize {
