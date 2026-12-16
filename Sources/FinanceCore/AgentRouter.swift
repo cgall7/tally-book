@@ -26,7 +26,7 @@ public final class AgentRouter {
             scoped.investmentActivities.removeAll{!accessible.contains($0.accountID)}
             scoped.valuations.removeAll{!accessible.contains($0.accountID)}
             scoped.goals.removeAll{!$0.allocations.allSatisfy{accessible.contains($0.accountID)}}
-            if !grant.accountIDs.isEmpty { scoped.goals=[];scoped.budgets=[];scoped.recurring.removeAll{!accessible.contains($0.accountID)} }
+            if !grant.accountIDs.isEmpty { scoped.goals=[];scoped.budgets=[];scoped.everydayBudgets=[];scoped.recurring.removeAll{!accessible.contains($0.accountID)} }
             var calculations=scoped
             // Preserve authorized account balances without exposing an inaccessible transfer counterparty.
             for transfer in state.transactions where transfer.kind == .transfer {

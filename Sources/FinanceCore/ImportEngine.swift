@@ -250,8 +250,9 @@ public enum ImportEngine {
         if di == nil { warnings.append("Map the transaction date column.") }
         if mi == nil { warnings.append("Map the description or merchant column.") }
         if ai == nil && debit == nil && credit == nil { warnings.append("Map an amount column, or separate debit and credit columns.") }
-        warnings.append("Amounts are interpreted as account inflows (+) and outflows (−). Review your institution’s sign convention before importing.")
-        warnings.append("Non-ISO dates use \(mapping.dateFormat). Decimal separator: \(mapping.decimalSeparator).")
+        warnings.append("Money in is positive (+). Money out is negative (−). Check the signs against your statement.")
+        let separator = mapping.decimalSeparator == "." ? "a period" : mapping.decimalSeparator == "," ? "a comma" : "“\(mapping.decimalSeparator)”"
+        warnings.append("Dates use \(mapping.dateFormat) or YYYY-MM-DD. Amounts use \(separator) as the decimal separator.")
         var rows: [ImportRow] = []
         for (offset, record) in records.dropFirst().enumerated() {
             try checkCancellation()

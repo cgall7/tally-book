@@ -53,10 +53,11 @@ struct PhoneFilter {
     let slice: SpendingHome.Slice?
     var month: String { FinanceDate.month(query.startDate) }
     var pending: Bool { query.status == TransactionStatus.pending.rawValue }
-    var label: String { slice?.name ?? (pending ? "Pending purchases" : "Posted purchases") }
+    var label: String { slice?.name ?? (query.reviewOnly == true ? "Uncategorized" : pending ? "Pending purchases" : "Posted purchases") }
     func includes(_ row: FinanceCore.Transaction) -> Bool {
         guard row.kind == .expense, row.status == (pending ? .pending : .posted),
               (query.startDate...query.endDate).contains(row.date) else { return false }
+        if query.reviewOnly == true { return row.categoryID == nil && row.splits.isEmpty }
         guard let slice else { return true }
         if row.splits.isEmpty { return row.categoryID == slice.category?.id }
         return row.splits.contains { $0.categoryID == slice.category?.id }
@@ -72,70 +73,105 @@ struct PhoneHome: View {
     @Binding var adding: Bool
     @State private var selection: ReviewSelection?
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var sourcesOpen = false
+    private struct Panel: Identifiable {
+        enum Page { case comparison, target, coverage }
+        let id = UUID()
+        let page: Page
+        let home: SpendingHome
+        let state: FinanceState
+        let token: UUID
+        let revision: Int
+    }
+    @State private var panel: Panel?
+    @State private var afterPanel: (() -> Void)?
     @ScaledMetric(relativeTo: .largeTitle) private var amountSize = 48
     private let heading = Font.system(.title2, design: .serif, weight: .medium)
 
     var body: some View {
         let home = SpendingHome(state: session.state, month: month)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if session.state.accounts.isEmpty {
-                    PhoneHeading(title: "Tally Book")
-                        .padding(.vertical, 8)
-                    VStack(alignment: .leading, spacing: 16) {
-                        Image(systemName: "building.columns")
-                            .font(.title2)
-                            .foregroundStyle(PhoneStyle.accent)
-                            .frame(width: 48, height: 48)
-                            .background(PhoneStyle.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
-                            .accessibilityHidden(true)
-                        Text("Start with one account").font(heading).accessibilityAddTraits(.isHeader)
-                        Text("Choose an account you use often. Then add a purchase or import a statement.")
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button(action: openAccounts) {
-                            Text("Add your first account")
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, minHeight: 36)
-                        }.primaryPhoneAction()
-                    }.paper()
-                    Label("Your book stays on this iPhone. No bank connection needed.", systemImage: "lock")
-                        .font(.subheadline).foregroundStyle(PhoneStyle.muted).padding(.horizontal, 6)
-                } else {
-                    period(home)
-                    summary(home)
-                    if let row = home.review.first {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(home.review.count == 1 ? "Needs a category" : "Needs a category · 1 of \(home.review.count)").font(heading).accessibilityAddTraits(.isHeader)
-                            Button { selection = ReviewSelection(row, session) } label: {
-                                PhoneRow(row: row, compact: true)
-                            }.buttonStyle(.plain).accessibilityIdentifier("home.review")
-                                .accessibilityHint("Choose category")
-                            if home.total != nil { Text("Already included in your total.").font(.subheadline).foregroundStyle(PhoneStyle.muted) }
-                            if home.review.count > 1 {
-                                Button("Review all \(home.review.count)") {
-                                    show(home, slice: home.slices.first { $0.category == nil })
-                                }
-                            }
-                        }.paper()
-                    } else if home.postedCount > 0 {
-                        Label("All posted purchases categorized", systemImage: "checkmark.circle")
-                            .font(.subheadline.weight(.medium)).foregroundStyle(PhoneStyle.accent)
-                    }
-                    if !home.slices.isEmpty { breakdown(home) }
-                    if home.pendingCount > 0 {
-                        Button { show(home, pending: true) } label: {
-                            Label("\(home.pendingCount) pending · excluded from spending", systemImage: "clock")
-                        }.frame(minHeight: 44)
-                    }
-                    evidence(home)
+        ScrollViewReader { reader in
+            ScrollView {
+                content(home).id("home.top")
+            }
+            .onChange(of: session.recentCheckIn?.id) { _, change in
+                if let change, tab == 0 {
+                    if typeSize.isAccessibilitySize { reader.scrollTo(change, anchor: .center) }
+                    else { reader.scrollTo("home.top", anchor: .top) }
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
         }
         .background(PhoneStyle.page).foregroundStyle(PhoneStyle.ink)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: $selection) { PurchaseEditor(selection: $0) }
+        .sheet(item: $panel, onDismiss: {
+            let task = afterPanel
+            afterPanel = nil
+            task?()
+        }) { context in sheet(context) }
+    }
+
+    private func content(_ home: SpendingHome) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if session.state.accounts.isEmpty {
+                PhoneHeading(title: "Tally Book")
+                    .padding(.vertical, 8)
+                VStack(alignment: .leading, spacing: 16) {
+                    Image(systemName: "building.columns")
+                        .font(.title2)
+                        .foregroundStyle(PhoneStyle.accent)
+                        .frame(width: 48, height: 48)
+                        .background(PhoneStyle.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityHidden(true)
+                    Text("Start with one account").font(heading).accessibilityAddTraits(.isHeader)
+                    Text("Choose an account you use often. Then add a purchase or import a statement.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(action: openAccounts) {
+                        Text("Add your first account")
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }.primaryPhoneAction()
+                }.paper()
+                Label("Your book stays on this iPhone. No bank connection needed.", systemImage: "lock")
+                    .font(.subheadline).foregroundStyle(PhoneStyle.muted).padding(.horizontal, 6)
+            } else {
+                period(home)
+                summary(home)
+                if let change = session.recentCheckIn, change.month == home.month {
+                    PhoneReceipt(change: change).id(change.id)
+                }
+                if let row = home.review.first {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(home.review.count == 1 ? "Needs a category" : "Needs a category · 1 of \(home.review.count)").font(heading).accessibilityAddTraits(.isHeader)
+                        Button { selection = ReviewSelection(row, session, included: home.total != nil) } label: {
+                            PhoneRow(row: row, compact: true)
+                        }.buttonStyle(.plain).accessibilityIdentifier("home.review")
+                            .accessibilityHint("Choose category")
+                        if home.total != nil { Text("Already included in your total.").font(.subheadline).foregroundStyle(PhoneStyle.muted) }
+                        if home.review.count > 1 {
+                            Button("Review all \(home.review.count)") {
+                                var query = home.filter()
+                                query.reviewOnly = true
+                                filter = PhoneFilter(query: query, slice: home.slices.first { $0.category == nil })
+                                tab = 1
+                            }
+                        }
+                    }.paper()
+                } else if home.postedCount > 0 {
+                    Label("All posted purchases categorized", systemImage: "checkmark.circle")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(PhoneStyle.accent)
+                }
+                if session.state.everydayBudgets.contains(where: { $0.month == home.month }) { target(home) }
+                if !home.slices.isEmpty { breakdown(home) }
+                if !session.state.everydayBudgets.contains(where: { $0.month == home.month }) { target(home) }
+                if home.pendingCount > 0 {
+                    Button { show(home, pending: true) } label: {
+                        Label("\(home.pendingCount) pending · excluded from spending", systemImage: "clock")
+                    }.frame(minHeight: 44)
+                }
+                evidence(home)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
     }
 
     private func show(_ home: SpendingHome, slice: SpendingHome.Slice? = nil, pending: Bool = false) {
@@ -200,25 +236,16 @@ struct PhoneHome: View {
                 if typeSize.isAccessibilitySize {
                     Text(home.range).font(.subheadline).foregroundStyle(PhoneStyle.muted)
                 }
-                if let comparison = home.comparison {
-                    let delta = abs(comparison.change).formatted(.currency(code: home.currency))
-                    let phrase = comparison.change == 0 ? "Same as" : "\(delta) \(comparison.change < 0 ? "less" : "more") than"
-                    Text("\(phrase) \(BookDate.rangeLabel(comparison.start, comparison.end))").font(.subheadline)
-                } else if !home.isCovered {
-                    Text("Recorded so far · Coverage incomplete").foregroundStyle(PhoneStyle.muted).font(.subheadline)
-                }
-                if home.canChart {
-                    let positive = home.bands().filter { $0.amount > 0 }
-                    GeometryReader { geo in
-                        let gap: CGFloat = 2
-                        let available = max(0, geo.size.width - CGFloat(max(0, positive.count - 1)) * gap)
-                        HStack(spacing: gap) {
-                            ForEach(positive) { band in
-                                PhoneStyle.color(band.tone)
-                                    .frame(width: available * CGFloat(truncating: NSDecimalNumber(decimal: band.amount / total)))
-                            }
-                        }.background(PhoneStyle.card).clipShape(Capsule())
-                    }.frame(height: 12).padding(.top, 6).accessibilityHidden(true)
+                if let text = home.comparisonText {
+                    Button { present(.comparison, home) } label: {
+                        HStack {
+                            Text(text).multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.right").font(.caption)
+                        }.font(.subheadline.weight(.medium)).frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(PhoneStyle.accent).accessibilityIdentifier("home.comparison")
+                        .accessibilityHint("Show changes by category")
+                } else {
+                    coverageLink(home)
                 }
             } else if !home.missingCurrencies.isEmpty {
                 Text("Spending unavailable").font(heading)
@@ -244,6 +271,19 @@ struct PhoneHome: View {
         let bands = home.bands()
         return VStack(alignment: .leading, spacing: 4) {
             Text("Where it went").font(heading).accessibilityAddTraits(.isHeader).padding(.bottom, 4)
+            if home.canChart, let total = home.total {
+                let positive = home.bands().filter { $0.amount > 0 }
+                GeometryReader { geo in
+                    let gap: CGFloat = 2
+                    let available = max(0, geo.size.width - CGFloat(max(0, positive.count - 1)) * gap)
+                    HStack(spacing: gap) {
+                        ForEach(positive) { band in
+                            PhoneStyle.color(band.tone)
+                                .frame(width: available * CGFloat(truncating: NSDecimalNumber(decimal: band.amount / total)))
+                        }
+                    }.background(PhoneStyle.card).clipShape(Capsule())
+                }.frame(height: 12).padding(.top, 6).accessibilityHidden(true)
+            }
             ForEach(Array(bands.enumerated()), id: \.element.id) { index, band in
                 if index > 0 { Divider() }
                 if band.slices.count == 1, let slice = band.slices.first {
@@ -288,23 +328,96 @@ struct PhoneHome: View {
         .accessibilityElement(children: .combine)
     }
 
+    private func coverageLink(_ home: SpendingHome) -> some View {
+        Button { present(.coverage, home) } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "doc.text.magnifyingglass")
+                Text(home.coveragePrompt).multilineTextAlignment(.leading)
+                Image(systemName: "chevron.right").font(.caption)
+            }.frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).font(.subheadline.weight(.medium)).foregroundStyle(PhoneStyle.accent)
+            .accessibilityIdentifier("home.coverage").accessibilityHint("Check account activity and statement dates")
+    }
+
     private func evidence(_ home: SpendingHome) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            DisclosureGroup("Account activity", isExpanded: $sourcesOpen) {
-                ForEach(home.sources) { source in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(source.account.name).font(.headline)
-                        Text(source.latestImport.map { "Last import \(BookDate.label($0))" } ?? "No recorded import")
-                        Text(source.latestPosting.map { "Last posting through this period \(BookDate.label($0))" } ?? "No postings through this period")
-                        Text(source.covered ? "Period verified" : "Coverage incomplete")
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
-                }
-            }.frame(minHeight: 44)
+        VStack(alignment: .leading, spacing: 6) {
             Text("Transfers, including card payments, are excluded. Refunds reduce spending.")
+                .foregroundStyle(PhoneStyle.muted)
+            if home.comparison != nil || home.total == nil {
+                Button { present(.coverage, home) } label: {
+                    Label("Account activity", systemImage: "info.circle").frame(minHeight: 44).contentShape(Rectangle())
+                }.accessibilityIdentifier("home.activity")
+            }
             if home.total != nil {
                 Button("Import a statement", action: openAccounts).frame(minHeight: 44)
             }
-        }.font(.subheadline).foregroundStyle(PhoneStyle.muted).padding(.horizontal, 6)
+        }.font(.subheadline).padding(.horizontal, 6)
+    }
+
+    @ViewBuilder private func target(_ home: SpendingHome) -> some View {
+        if let plan = session.state.everydayBudgets.first(where: { $0.month == home.month }) {
+            Button { present(.target, home) } label: {
+                EverydaySummary(home: home, target: plan).paper()
+            }.buttonStyle(.plain).accessibilityIdentifier("home.target")
+                .accessibilityHint("Edit monthly target and categories")
+        } else {
+            Button { present(.target, home) } label: {
+                Label("Set an everyday budget", systemImage: "plus.circle")
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }.foregroundStyle(PhoneStyle.accent).accessibilityIdentifier("home.target")
+        }
+    }
+
+    private func present(_ page: Panel.Page, _ home: SpendingHome) {
+        panel = Panel(page: page, home: home, state: session.state, token: session.sessionToken, revision: session.revision)
+    }
+
+    @ViewBuilder private func sheet(_ context: Panel) -> some View {
+        let home = context.home
+        switch context.page {
+        case .comparison:
+            SpendingComparisonPanel(home: home) { row, older in
+                afterPanel = {
+                    guard session.sessionToken == context.token, session.revision == context.revision else { return }
+                    filter = PhoneFilter(query: home.filter(for: row, previous: older), slice: row.current)
+                    tab = 1
+                }
+                panel = nil
+            }
+        case .target:
+            EverydayBudgetPanel(home: home, snapshot: context.state) { proposed in
+                let original = context.state.everydayBudgets.first { $0.month == home.month }
+                try session.saveTarget(original: original, proposed: proposed, month: home.month,
+                                       token: context.token, revision: context.revision)
+            }
+        case .coverage:
+            AccountActivityPanel(home: home, snapshot: context.state, importFile: {
+                afterPanel = {
+                    guard session.sessionToken == context.token else { return }
+                    openAccounts()
+                }
+                panel = nil
+            }) { check in
+                try session.match(check, month: home.month, token: context.token, revision: context.revision)
+            }
+        }
+    }
+}
+
+private struct PhoneReceipt: View {
+    @EnvironmentObject private var session: MobileSession
+    let change: MobileSession.QuickChange
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Label(change.label, systemImage: "checkmark.circle").font(.subheadline)
+            Spacer(minLength: 2)
+            Button { session.undoCheckIn(change) } label: {
+                Text("Undo").font(.headline).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("checkin.undo")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 4).foregroundStyle(PhoneStyle.accent)
+        .background(PhoneStyle.color(LedgerTheme.mint), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -313,7 +426,12 @@ private struct ReviewSelection: Identifiable {
     let token: UUID
     let id = UUID()
 
-    @MainActor init(_ row: FinanceCore.Transaction, _ session: MobileSession) {
+    let snapshot: FinanceState
+    let included: Bool
+
+    @MainActor init(_ row: FinanceCore.Transaction, _ session: MobileSession, included: Bool = false) {
+        snapshot = session.state
+        self.included = included
         review = session.review(row)
         token = session.sessionToken
     }
@@ -325,11 +443,14 @@ private struct PhoneRow: View {
     let row: FinanceCore.Transaction
     var compact = false
     var editable = true
+    var categoryID = ""
 
     var body: some View {
         let account = session.state.accounts.first { $0.id == row.accountID }
         let currency = account?.currency ?? session.state.currency
-        let amount = Text(compact ? row.amount : row.signedAmount, format: .currency(code: currency))
+        let split = !categoryID.isEmpty && !row.splits.isEmpty && row.kind == .expense
+        let value = split ? -row.expenseShare(categoryID: categoryID) : (compact ? row.amount : row.signedAmount)
+        let amount = Text(value, format: .currency(code: currency))
             .font(.body.weight(.semibold)).monospacedDigit()
         let info = VStack(alignment: .leading, spacing: 4) {
             Text(row.merchant).font(.headline)
@@ -337,6 +458,10 @@ private struct PhoneRow: View {
                 .font(.subheadline).foregroundStyle(PhoneStyle.muted)
             if !compact {
                 Text(description).font(.subheadline).foregroundStyle(PhoneStyle.accent)
+                if split {
+                    Text("Whole purchase · \(row.amount.formatted(.currency(code: currency)))")
+                        .font(.subheadline).foregroundStyle(PhoneStyle.muted)
+                }
             }
         }
         HStack(spacing: 10) {
@@ -373,6 +498,7 @@ struct PhoneTransactions: View {
     @Binding var filter: PhoneFilter?
     let openAccounts: () -> Void
     @State private var search = ""
+    @State private var localChange: String?
     @State private var selection: ReviewSelection?
 
     private var rows: [FinanceCore.Transaction] {
@@ -386,14 +512,29 @@ struct PhoneTransactions: View {
     var body: some View {
         let matches = rows
         List {
-            Section {
-                PhoneHeading(title: "Transactions")
+            VStack(alignment: .leading, spacing: 7) {
+                PhoneHeading(title: filter?.label ?? "Transactions")
                 if let filter {
-                    Text("\(filter.label) · \(BookDate.monthLabel(filter.month))").font(.headline)
-                    Button("Clear filter") { self.filter = nil }
+                    Text(BookDate.rangeLabel(filter.query.startDate, filter.query.endDate))
+                        .font(.subheadline).foregroundStyle(PhoneStyle.muted)
+                    if let total = filter.query.postedSpending(matches, in: session.state) {
+                        Text("\(total.formatted(.currency(code: session.state.currency))) net spending")
+                            .font(.title3.weight(.medium)).monospacedDigit().accessibilityIdentifier("transactions.total")
+                    }
                 }
-                Text("\(matches.count) \(matches.count == 1 ? "match" : "matches")")
-                    .font(.subheadline).foregroundStyle(PhoneStyle.muted)
+                HStack(spacing: 12) {
+                    Text("\(matches.count) \(matches.count == 1 ? "match" : "matches")")
+                        .font(.subheadline).foregroundStyle(PhoneStyle.muted)
+                    Spacer(minLength: 0)
+                    if filter != nil {
+                        Button { filter = nil } label: {
+                            Text("Clear filter").frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).foregroundStyle(PhoneStyle.accent)
+                    }
+                }
+                if let change = session.recentCheckIn, change.id == localChange {
+                    PhoneReceipt(change: change)
+                }
             }.listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
             Section {
                 if matches.isEmpty {
@@ -405,78 +546,28 @@ struct PhoneTransactions: View {
                     if row.kind == .expense && row.status == .posted && row.splits.isEmpty {
                         Button { selection = ReviewSelection(row, session) } label: { PhoneRow(row: row) }
                             .buttonStyle(.plain).accessibilityHint("Choose category")
-                    } else { PhoneRow(row: row, editable: false) }
+                    } else { PhoneRow(row: row, editable: false, categoryID: filter?.query.categoryID ?? "") }
                 }
             }.listRowBackground(PhoneStyle.card)
         }
         .phonePage()
         .searchable(text: $search, prompt: "Merchant or date")
-        .onChange(of: filter?.query.id) { search = "" }
-        .sheet(item: $selection) { PurchaseEditor(selection: $0) }
+        .onChange(of: filter?.query.id) { search = ""; localChange = nil }
+        .sheet(item: $selection) { item in
+            PurchaseEditor(selection: item) { localChange = session.recentCheckIn?.id }
+        }
     }
 }
 
 private struct PurchaseEditor: View {
     @EnvironmentObject private var session: MobileSession
-    @Environment(\.dismiss) private var dismiss
     let selection: ReviewSelection
-    @State private var category: FinanceCore.Category?
-    @State private var remember = false
-    @State private var failure: String?
+    var onSave: () -> Void = {}
 
     var body: some View {
-        let review = selection.review
-        NavigationStack {
-            Form {
-                Section {
-                    PhoneRow(row: review.entry, compact: true, editable: false)
-                    Picker("Category", selection: Binding<String?>(
-                        get: { category?.id },
-                        set: { id in category = session.state.spendingCategories.first { $0.id == id } }
-                    )) {
-                        Text("Choose").tag(nil as String?)
-                        ForEach(session.state.spendingCategories) { option in
-                            Text(option.name).tag(Optional(option.id))
-                        }
-                    }.accessibilityIdentifier("review.category")
-                }.listRowBackground(PhoneStyle.card)
-                if review.canRemember {
-                    Section {
-                        Toggle("Remember for future imports", isOn: $remember).accessibilityIdentifier("review.remember")
-                    } footer: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Match the full name “\(review.entry.merchant)” on future purchases in this phone ledger, ignoring case and extra spaces. A statement category takes priority.").foregroundStyle(PhoneStyle.muted)
-                            if let rule = review.existingRule {
-                                let previous = FinanceEngine.categoryName(rule.categoryID, in: session.state)
-                                if remember, let category {
-                                    Text("Change future purchases from \(previous) to \(category.name).").foregroundStyle(PhoneStyle.muted)
-                                } else {
-                                    Text("Future purchases currently use \(previous).").foregroundStyle(PhoneStyle.muted)
-                                }
-                            }
-                        }
-                    }.listRowBackground(PhoneStyle.card)
-                }
-            }
-            .phonePage().navigationTitle("Choose category")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        guard let category else { return }
-                        do {
-                            try session.categorize(review, category: category, remember: remember, token: selection.token)
-                            dismiss()
-                        } catch { failure = error.localizedDescription }
-                    }.disabled(category == nil || (category?.id == review.entry.categoryID && !remember))
-                }
-            }
-            .onAppear {
-                category = session.state.spendingCategories.first { $0.id == review.entry.categoryID }
-            }
-            .alert("Couldn’t save", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                Button("OK") { failure = nil }
-            } message: { Text(failure ?? "") }
+        PurchaseReviewPanel(review: selection.review, snapshot: selection.snapshot, included: selection.included) { category, remember in
+            try session.categorize(selection.review, category: category, remember: remember, token: selection.token)
+            onSave()
         }
     }
 }
@@ -485,6 +576,7 @@ struct QuickPurchase: View {
     @EnvironmentObject private var session: MobileSession
     @Environment(\.dismiss) private var dismiss
     let token: UUID
+    var suggestedAccount = ""
     let saved: (String) -> Void
     @State private var amount = ""
     @State private var merchant = ""
@@ -539,7 +631,8 @@ struct QuickPurchase: View {
                 }
             }
             .onAppear {
-                if session.purchaseAccounts.count == 1 { accountID = session.purchaseAccounts[0].id }
+                if session.purchaseAccounts.contains(where: { $0.id == suggestedAccount }) { accountID = suggestedAccount }
+                else if session.purchaseAccounts.count == 1 { accountID = session.purchaseAccounts[0].id }
                 focused = true
             }
         }

@@ -93,6 +93,10 @@ struct InboxException: Identifiable {
     @Published var showingImport=false
     @Published var showingTransaction = false
     @Published var transactionFilter: SavedTransactionFilter?
+    // Keep the current search only for this unlocked session.
+    var lastTransactionView: SavedTransactionFilter?
+    var transactionAnchor: String?
+    var transactionSort: [KeyPathComparator<FinanceCore.Transaction>] = []
     var hasActiveAccounts: Bool { state?.accounts.contains { !$0.isArchived } == true }
 
     func openTransactions(_ filter: SavedTransactionFilter) {
@@ -107,6 +111,9 @@ struct InboxException: Identifiable {
         inboxSummary = nil
         agentConfiguration = nil
         transactionFilter = nil
+        lastTransactionView = nil
+        transactionAnchor = nil
+        transactionSort = []
         settingsDestination = nil
         showingTransaction = false
         showingImport = false
@@ -261,7 +268,7 @@ struct InboxException: Identifiable {
         cancelAllUnlocks()
         do{
             let info=EnvironmentInfo(name:name,isDemo:demo),key=try KeychainKeys.random()
-            var initial=demo ? DemoData.makeState(asOf: FinanceDate.today) : FinanceState();initial.householdName=name
+            var initial=demo ? DemoData.spendingDemo(asOf: FinanceDate.today) : FinanceState();initial.householdName=name
             if !demo {initial.categories=Category.defaults}
             try KeychainKeys.store(key,for:info.id)
             let store=try VaultStore(url:vaultURL(info.id),environmentID:info.id,key:key,initial:initial)

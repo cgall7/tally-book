@@ -15,7 +15,9 @@ public struct SpendingHome: Sendable {
         public let account: Account
         public let latestPosting: String?
         public let latestImport: String?
-        public let covered: Bool
+        public let gap: StatementPeriod?
+        public let previousGap: StatementPeriod?
+        public var covered: Bool { gap == nil }
         public var id: String { account.id }
     }
 
@@ -23,6 +25,19 @@ public struct SpendingHome: Sendable {
         public let start: String
         public let end: String
         public let change: Decimal
+        public let priorTotal: Decimal
+        public let rows: [CategoryChange]
+
+        public var leadingChange: CategoryChange? {
+            rows.first { change > 0 ? $0.change > 0 : (change < 0 && $0.change < 0) }
+        }
+    }
+
+    public struct CategoryChange: Identifiable, Sendable {
+        public let current: Slice
+        public let prior: Decimal
+        public var id: String { current.id }
+        public var change: Decimal { current.amount - prior }
     }
 
     public let start: String
@@ -34,6 +49,9 @@ public struct SpendingHome: Sendable {
     public let sources: [Source]
     public let missingCurrencies: [String]
     public let postedCount: Int
+    public let refundCount: Int
+    public let priorRateMissing: Bool
+    public let comparableDates: Bool
     public let pendingCount: Int
     public let review: [Transaction]
     public let latestExpense: String?
@@ -78,6 +96,7 @@ public struct SpendingHome: Sendable {
         var involved = Set<String>()
         var review = [Transaction]()
         var pending = 0
+        var refunds = 0
         for row in state.transactions where row.date <= today {
             if row.status == .pending {
                 if row.kind == .expense && (start...end).contains(row.date) { pending += 1 }
@@ -93,12 +112,13 @@ public struct SpendingHome: Sendable {
             latestExpense = max(latestExpense ?? "", row.date)
             let currency = currencies[row.accountID] ?? state.currency
             if (start...end).contains(row.date) {
+                if row.amount < 0 { refunds += 1 }
                 involved.insert(row.accountID)
                 FinanceEngine.accumulate(row, into: &activity, currency: currency, state: state, includeCategories: true)
                 if row.splits.isEmpty && row.categoryID == nil { review.append(row) }
             } else if (priorStart...priorEnd).contains(row.date) {
                 involved.insert(row.accountID)
-                FinanceEngine.accumulate(row, into: &previous, currency: currency, state: state, includeCategories: false)
+                FinanceEngine.accumulate(row, into: &previous, currency: currency, state: state, includeCategories: true)
             }
         }
 
@@ -113,25 +133,43 @@ public struct SpendingHome: Sendable {
         let sources = state.accounts.compactMap { account -> Source? in
             guard (!account.isArchived && account.valuationMode == .ledger && account.openingDate <= end)
                     || involved.contains(account.id) else { return nil }
-            let covered = account.valuationMode == .ledger && account.openingDate <= start &&
-                FinanceEngine.accountCoverage(account, in: state, from: start, through: end,
-                                              evidenceThrough: today).unverifiedPeriods.isEmpty
+            func gap(from first: String, through last: String) -> StatementPeriod? {
+                guard account.valuationMode == .ledger, account.openingDate <= first else {
+                    return .init(start: first, end: last)
+                }
+                return FinanceEngine.accountCoverage(account, in: state, from: first, through: last,
+                                                     evidenceThrough: today).unverifiedPeriods.first
+            }
             return Source(account: account, latestPosting: latest[account.id],
-                          latestImport: imported[account.id], covered: covered)
+                          latestImport: imported[account.id], gap: gap(from: start, through: end),
+                          previousGap: gap(from: priorStart, through: priorEnd))
         }
         let verified = !sources.isEmpty && sources.allSatisfy(\.covered)
         let total = activity.missingExpenseConversion ? nil :
             (verified || activity.expenseCount > 0 ? activity.spending : nil)
-        if let total, verified, !previous.missingExpenseConversion,
-           end == FinanceDate.endOfMonth(month) || end.suffix(2) == priorEnd.suffix(2),
-           sources.allSatisfy({ $0.account.openingDate <= priorStart &&
-                FinanceEngine.accountCoverage($0.account, in: state, from: priorStart, through: priorEnd,
-                                              evidenceThrough: today).unverifiedPeriods.isEmpty }) {
-            comparison = Comparison(start: priorStart, end: priorEnd, change: total - previous.spending)
+        let categories = Dictionary(uniqueKeysWithValues: state.categories.map { ($0.id, $0) })
+        comparableDates = end == FinanceDate.endOfMonth(month) || end.suffix(2) == priorEnd.suffix(2)
+        priorRateMissing = previous.missingExpenseConversion
+        if let total, verified, !previous.missingExpenseConversion, comparableDates,
+           sources.allSatisfy({ $0.previousGap == nil }) {
+            // Include disappeared categories and credits. A missing category in a
+            // fully covered period has zero activity, unlike an uncovered period.
+            let ids = Set(previous.spendingByCategory.keys).union(activity.spendingByCategory.keys)
+            var changes: [CategoryChange] = ids.compactMap { id in
+                guard let category = categories[id] else { return nil }
+                let slice = Slice(category: category, amount: activity.spendingByCategory[id] ?? 0)
+                return CategoryChange(current: slice, prior: previous.spendingByCategory[id] ?? 0)
+            }
+            if previous.uncategorizedCount + activity.uncategorizedCount > 0 {
+                changes.append(CategoryChange(current: Slice(category: nil, amount: activity.uncategorizedSpending),
+                                              prior: previous.uncategorizedSpending))
+            }
+            changes.sort { abs($0.change) == abs($1.change) ? $0.id < $1.id : abs($0.change) > abs($1.change) }
+            comparison = Comparison(start: priorStart, end: priorEnd, change: total - previous.spending,
+                                    priorTotal: previous.spending, rows: changes)
         } else {
             comparison = nil
         }
-        let categories = Dictionary(uniqueKeysWithValues: state.categories.map { ($0.id, $0) })
         var slices = activity.spendingByCategory.compactMap { id, amount -> Slice? in
             guard let category = categories[id] else { return nil }
             return Slice(category: category, amount: amount)
@@ -146,6 +184,7 @@ public struct SpendingHome: Sendable {
         self.sources = sources
         self.missingCurrencies = activity.missingCurrencies.sorted()
         self.postedCount = activity.expenseCount
+        self.refundCount = refunds
         self.pendingCount = pending
         self.review = review.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
         self.latestExpense = latestExpense

@@ -71,6 +71,17 @@ struct CompanionSnapshot: Codable {
     @Published var committing = false
     @Published var receipt: String?
     private var store: VaultStore?
+    var revision: Int { store?.document.revision ?? -1 }
+    struct QuickChange: Identifiable {
+        let id: String
+        let month: String
+        let label: String
+    }
+    private var lastChange: QuickChange?
+    var recentCheckIn: QuickChange? {
+        guard let lastChange, store?.document.history.last?.id == lastChange.id else { return nil }
+        return lastChange
+    }
     private var generation = UUID()
     private var previewGeneration: UUID?
     private var sourceURL: URL?
@@ -136,7 +147,7 @@ struct CompanionSnapshot: Codable {
         companion = nil
     }
 
-    func lock() { companion = nil; error = nil; receipt = nil; authenticationError = nil; sourceURL = nil; preview = nil; previewGeneration = nil; state = FinanceState(); store = nil; unlocked = false; generation = UUID() }
+    func lock() { lastChange = nil; companion = nil; error = nil; receipt = nil; authenticationError = nil; sourceURL = nil; preview = nil; previewGeneration = nil; state = FinanceState(); store = nil; unlocked = false; generation = UUID() }
     func addAccount(name: String, kind: AccountKind, balance: String, date: String) {
         perform {
             guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw VaultError.message("Enter an account name.") }
@@ -179,10 +190,47 @@ struct CompanionSnapshot: Codable {
         guard let store, unlocked, token == generation else {
             throw VaultError.message("Unlock and reopen this purchase.")
         }
-        try store.mutate(label: "Categorize purchase") { state in
+        let result = try store.mutate(label: "Categorize purchase") { state in
             try review.apply(category: category, remember: remember, in: &state, environmentID: environmentID)
         }
+        lastChange = QuickChange(id: result.changeID, month: FinanceDate.month(review.entry.date),
+                                 label: "\(review.entry.merchant) · \(category.name)" + (remember ? " · Remembered" : ""))
         state = store.document.state
+    }
+
+    func saveTarget(original: EverydayBudget?, proposed: EverydayBudget?, month: String,
+                    token: UUID, revision: Int) throws {
+        try checkIn(label: proposed == nil ? "Everyday budget removed" : "Everyday budget saved",
+                    month: month, token: token, revision: revision) {
+            try EverydayBudget.replace(original, with: proposed, month: month, in: &$0)
+        }
+    }
+
+    func match(_ check: StatementCheck, month: String, token: UUID, revision: Int) throws {
+        try checkIn(label: "\(check.account.name) · Statement matched", month: month, token: token, revision: revision) {
+            try check.record(in: &$0)
+        }
+    }
+
+    private func checkIn(label: String, month: String, token: UUID, revision: Int,
+                         apply: (inout FinanceState) throws -> Void) throws {
+        guard let store, unlocked, generation == token, self.revision == revision else {
+            throw VaultError.message("Your book changed. Reopen this month and try again.")
+        }
+        let result = try store.mutate(label: label, apply)
+        lastChange = QuickChange(id: result.changeID, month: month, label: label)
+        state = store.document.state
+    }
+
+    func undoCheckIn(_ change: QuickChange) {
+        perform {
+            guard let store, unlocked, recentCheckIn?.id == change.id else {
+                throw VaultError.message("This is no longer the latest change.")
+            }
+            try store.undo(changeID: change.id)
+            lastChange = nil
+            state = store.document.state
+        }
     }
 
     func encryptedBackup(password: String) throws -> Data {
@@ -229,7 +277,8 @@ struct CompanionSnapshot: Codable {
     }
     func cancelImport() { preview = nil; previewGeneration = nil; sourceURL = nil }
     func selectRow(_ id: String, selected: Bool) {
-        guard let index = preview?.rows.firstIndex(where: { $0.id == id }), preview?.rows[index].isReady == true else { return }
+        guard let index = preview?.rows.firstIndex(where: { $0.id == id }),
+              !selected || preview?.rows[index].isReady == true else { return }
         preview?.rows[index].isSelected = selected
     }
     func commit() {
@@ -293,6 +342,9 @@ struct CompanionSnapshot: Codable {
                 let today = FinanceDate.today
                 let start = BookDate.monthStart(today)
                 let grouped = ProcessInfo.processInfo.arguments.contains("--grouped-evidence")
+                let matched = ProcessInfo.processInfo.arguments.contains("--matched-evidence")
+                let partial = ProcessInfo.processInfo.arguments.contains("--partial-evidence")
+                let opening = matched || partial ? BookDate.adding(-1, .month, to: start) : start
                 var entries: [(String, Int, String?, Int)] = [
                     ("Millstone Market", 4870, nil, 13), ("Orchard Co-op", 38720, "groceries", 12),
                     ("Oak Street Café", 19640, "dining", 10), ("City Electric", 12500, "housing", 9),
@@ -303,8 +355,8 @@ struct CompanionSnapshot: Codable {
                     entries += [("City Bus", 3000, "transport", 4), ("Museum", 2000, "family", 5)]
                 }
                 try store.mutate(label: "Fictional spending") { book in
-                    book.accounts = [Account(id: "bank", name: "Checking", kind: .checking, openingBalance: 5000, openingDate: start),
-                                     Account(id: "card", name: "Credit card", kind: .creditCard, openingBalance: 0, openingDate: start)]
+                    book.accounts = [Account(id: "bank", name: "Checking", kind: .checking, openingBalance: 5000, openingDate: opening),
+                                     Account(id: "card", name: "Credit card", kind: .creditCard, openingBalance: 0, openingDate: opening)]
                     book.installStarterCategoriesIfNeeded()
                     for (merchant, cents, category, day) in entries {
                         book.transactions.append(.init(accountID: category == nil ? "card" : "bank",
@@ -314,6 +366,26 @@ struct CompanionSnapshot: Codable {
                     book.transactions.append(.init(accountID: "bank", date: today, merchant: "Card payment",
                                                    amount: 48.70, kind: .transfer, destinationAccountID: "card"))
                     book.transactions.append(.init(accountID: "card", date: today, merchant: "Pending café", amount: 12, status: .pending))
+                    if matched || partial {
+                        for (id, cents) in [("groceries", 43590), ("housing", 52500), ("dining", 29640), ("shopping", 17030)] {
+                            book.transactions.append(.init(accountID: "bank", date: opening, merchant: id == "dining" ? "Park Café" : "Prior " + id,
+                                                           amount: Decimal(cents) / 100, categoryID: id))
+                        }
+                    }
+                    if ProcessInfo.processInfo.arguments.contains("--split-evidence") {
+                        book.transactions.append(.init(accountID: "bank", date: today, merchant: "Split market", amount: 21.30,
+                                                      splits: [.init(categoryID: "groceries", amount: 9.30), .init(categoryID: "dining", amount: 12)]))
+                    }
+                }
+                if matched || partial {
+                    try store.mutate(label: "Fictional statements") { book in
+                        for account in book.accounts {
+                            let end = account.id == "card" && partial ? BookDate.adding(-1, to: start) : today
+                            let balance = FinanceEngine.balance(account, in: book, asOf: end)
+                            try StatementCheck(account: account, start: opening, end: end, closing: balance, confirmed: true)
+                                .record(in: &book)
+                        }
+                    }
                 }
                 state = store.document.state
                 return
@@ -355,7 +427,8 @@ struct CompanionSnapshot: Codable {
             guard state.transactions.count == 1 else { throw VaultError.message("Reopen lost records") }
             if ProcessInfo.processInfo.arguments.contains("--screen-review") {
                 let reviewFile = root.appendingPathComponent("review.csv")
-                try "Date,Description,Amount\n10/01/2026,Fictional cafe,-12.50\n".write(to: reviewFile, atomically: true, encoding: .utf8)
+                let invalidRow = ProcessInfo.processInfo.arguments.contains("--invalid-row-evidence") ? "10/01/2026,Invalid row,wrong\n" : ""
+                try "Date,Description,Amount\n10/01/2026,Fictional cafe,-12.50\n\(invalidRow)".write(to: reviewFile, atomically: true, encoding: .utf8)
                 stage(url: reviewFile, accountID: account.id)
             }
             let oldToken = generation

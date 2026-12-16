@@ -8,11 +8,25 @@ Switching locks the previous environment by default. Returning to a real environ
 
 ## Read Home
 
-Use ⌘1 for Home, ⌘2 for Transactions and ⌘3 for More. On Home, open the month selector or use the arrows. The amount includes posted purchases less refunds through the selected date. Pending purchases have their own link. Mark payments between your accounts as transfers to avoid counting them twice. Select a category for its transactions, including any purchases split across categories. The transaction list shows the whole purchase.
+Use ⌘1 for Home, ⌘2 for Transactions and ⌘3 for More. Choose the month heading or its arrows. The large amount includes posted purchases less refunds through the displayed day. Open it to see the matching entries. Pending purchases have a separate link. Record card payments between accounts as transfers to keep them out of spending.
 
-Open the account history beside the total to see posted entries and statement coverage. A period without expenses or matching statements has no known amount. Missing exchange rates also hide the total. A comparison requires matched statement periods for both date ranges. Select **Weekly review** for statement gaps, recurring charges and folder exceptions. Use **Ask Tally Book** to reveal the question bar.
+Point to a segment or focus a category row to highlight its share. Select it to see the transactions. For a split purchase, the category total includes only the matching part. The row also shows the whole purchase. Use **Filters** to change the dates, account or category and to save a view. ⌘F searches the filtered entries. Returning to Transactions from another tab keeps your filters, sort order and place in the list until you lock or switch books. Opening another amount from Home starts a new view. **Clear filters** returns to all transactions. ⌘J opens Ask when you need it.
 
-For a purchase without a category, choose one and save. **Remember for future imports** is optional. It matches the full merchant name on future purchases without an assigned category, ignoring case and extra spaces. It leaves past entries alone. ⌘Z immediately after saving reverses the edit and rule together. Manage rules in More. For automatic file handling, set up **Statement inbox** in Settings → Imports. You still download statements from your bank.
+Select **Needs a category**, choose a category and save. The purchase already counts toward spending. **Remember for future imports** starts off and applies to future purchases with the same full merchant name and no recognized category. It ignores case and extra spaces. Existing entries keep their previous categories. **Undo** or ⌘Z immediately after saving reverses the edit and rule together. Manage rules in More.
+
+### Understand a change
+
+When both periods have matching statements and exchange rates, select the amount marked **less** or **more** to see what changed. Choose either month’s amount beside a category to see the corresponding purchases. During the month, the comparison uses the same days last month. Completed months compare whole months. A shorter prior month may prevent a like-for-like comparison.
+
+If the records are partial, select the account prompt or the information icon beside the dates. Match the opening date, closing date and closing balance on the statement and confirm that every entry is present. Enter money owed as a negative closing balance. A match records the period without changing the balance. Importing a file alone never verifies the period. Missing exchange rates can hide the total. A month with no recorded spending and incomplete evidence has no known total.
+
+For statement gaps, recurring charges and file exceptions, choose **Weekly review**. The **Statement inbox** in Settings → Imports can process files you download. In ⌘K, type **bills** for Weekly Review or **import** to start a statement import.
+
+### Set an everyday budget
+
+Choose **Set an everyday budget**, enter the month’s target and select the expense categories to include. Save it, then open the card to change or remove the target. Each month starts without a target. This number measures spending against your own limit. It leaves cash, reserves, the detailed Budget and affordability calculations unchanged.
+
+A remainder appears only for a verified period with usable rates and all posted purchases categorized. A refund reduces net spending. Pending entries stay separate. To try the interaction without touching personal data, create a new fictional Mac demo. It includes two periods of simulated statement evidence and a market purchase to categorize once this month’s first grocery purchase is present.
 
 ## Find a setting
 

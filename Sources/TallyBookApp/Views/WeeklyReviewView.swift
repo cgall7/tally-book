@@ -4,6 +4,7 @@ import FinanceCore
 struct WeeklyReviewView: View {
     @EnvironmentObject private var model: AppModel
     var embedded = false
+    var shownOnHome: Set<String> = []
     @State private var evidence: Evidence?
     private enum Evidence: Identifiable {
         case transaction(FinanceCore.Transaction), account(Account), recurring(RecurringItem), patterns
@@ -75,8 +76,8 @@ struct WeeklyReviewView: View {
             FinanceDate.calendar.date(byAdding: .day, value: -6, to: $0)
         }.map(FinanceDate.string) ?? today
         let review = state.transactions.filter {
-            ($0.kind == .expense && $0.categoryID == nil && $0.splits.isEmpty)
-            || ($0.kind == .transfer && $0.status == .pending)
+            !shownOnHome.contains($0.id) && (($0.kind == .expense && $0.categoryID == nil && $0.splits.isEmpty)
+            || ($0.kind == .transfer && $0.status == .pending))
         }.sorted { $0.date > $1.date }
         let imports = state.importBatches.filter {
             (start...today).contains(String($0.createdAt.prefix(10)))
@@ -131,7 +132,7 @@ struct WeeklyReviewView: View {
                         }.buttonStyle(.plain).accessibilityHint("Opens statement comparisons")
                     }
                 } else {
-                    Label(quiet ? "Nothing needs review this week" : "Needs your attention",
+                    Label(quiet ? (shownOnHome.isEmpty ? "Nothing needs review this week" : "No other items to review") : "Needs your attention",
                           systemImage: quiet ? "checkmark.circle" : "tray")
                         .font(.title2.weight(.medium)).foregroundStyle(TallyBookTheme.forest)
                 }

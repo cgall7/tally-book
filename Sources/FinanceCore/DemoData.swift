@@ -1,6 +1,31 @@
 import Foundation
 
 public enum DemoData {
+    /// New demo books have a reviewable purchase and two periods of fictional
+    /// evidence. No user book, existing demo, or imported statement uses this.
+    public static func spendingDemo(asOf day: String) -> FinanceState {
+        var state = makeState(asOf: day)
+        let first = BookDate.monthStart(day)
+        let previous = BookDate.adding(-1, .month, to: first)
+        // Keep the documented balance, monthly total and 12-month history.
+        if let index = state.transactions.lastIndex(where: {
+            $0.kind == .expense && $0.date >= first && $0.categoryID == "groceries"
+        }) {
+            state.transactions[index].categoryID = nil
+            state.transactions[index].merchant = "Millstone Market"
+            state.transactions[index].originalDescription = "Millstone Market"
+        }
+        for account in state.accounts where account.valuationMode == .ledger {
+            for (start, end) in [(previous, BookDate.adding(-1, to: first)), (first, day)] {
+                let amount = FinanceEngine.balance(account, in: state, asOf: end)
+                state.reconciliations.append(.init(id: "fictional-\(account.id)-\(end)", accountID: account.id,
+                                                   date: end, statementBalance: amount, ledgerBalance: amount,
+                                                   statementStartDate: start))
+            }
+        }
+        return state
+    }
+
     /// A deterministic fictional household. Never merge this into a user's live environment.
     public static func makeState(asOf: String = "2026-10-29") -> FinanceState {
         let firstMonth = FinanceDate.month(FinanceDate.addingMonths(-11, to: asOf))

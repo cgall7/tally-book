@@ -2,7 +2,7 @@
 
 A native, local macOS personal finance workspace. Independent encrypted environments keep personal and household finances separate. The companion MCP server lets a deliberately authorized agent work with one environment at a time.
 
-Start on **Home** for recorded spending this month. Choose a category to see its entries, or open **Transactions** to search the whole book. **More** keeps accounts, budgets, goals, investments, reports, rules and settings close at hand. The [iPhone app](iOS/README.md) keeps an independent local book.
+Start on **Home** for this month’s recorded spending. Open the total to see the entries behind it. Choose a category to see its share, or select the change from last month to compare both periods. The optional **Everyday budget** tracks a single monthly target for categories you select. **Transactions** searches the whole book. **More** keeps accounts, budgets, goals, investments, reports, rules and settings close at hand. The [iPhone app](iOS/README.md) keeps an independent local book.
 
 Use **More → Financial overview → Can I afford this?** to compare a purchase today and after payday with the next 30 days of recorded bills and income. The scenario is read-only. The [quickstart](docs/QUICKSTART.md) explains how to check the balances and fill in missing payments.
 
@@ -24,7 +24,7 @@ Start with [the quick-start walkthrough](docs/QUICKSTART.md), [import format not
 
 ## First use
 
-Create a blank environment for your data, or a clearly labeled fictional demo. Add financial accounts before importing statements. Use the environment menu in the sidebar to switch; each environment has its own financial records, categories, rules, goals, import provenance, key, and agent grants.
+Choose **Explore fictional demo** on the welcome screen or open the book menu at the upper right and choose **Create a book**. Under **Starting data**, choose **Fictional demo** to try Home with sample purchases. Choose **Empty book** for your own records. Add an account before importing statements. Each book has its own records, categories, rules, goals, import history, key and agent grants.
 
 Switching locks the previous environment by default. Keeping it unlocked for agent work is an explicit setting. The selected environment is remembered after restart but remains locked. Real environments unlock through macOS device authentication; fictional demos can be unlocked directly.
 

@@ -132,3 +132,39 @@ extension TransactionFilterTests {
         XCTAssertEqual(bands.reduce(Decimal.zero) { $0 + $1.amount }, home.total)
     }
 }
+
+extension TransactionFilterTests {
+    func testMatchingPortionUsesSameCategoryAsHomeSearchAndSort() throws {
+        var ledger = state
+        ledger.categories.append(.init(id: "fuel", name: "Fuel"))
+        ledger.transactions = [
+            .init(id: "split", accountID: "card", date: "2026-12-04", merchant: "Grocery and gas", amount: 120,
+                  splits: [.init(categoryID: category.id, amount: 8), .init(categoryID: "fuel", amount: 100),
+                           .init(categoryID: category.id, amount: 12)]),
+            .init(id: "other", accountID: "card", date: "2026-12-02", merchant: "Coffee", amount: 25, categoryID: category.id),
+            .init(id: "refund", accountID: "card", date: "2026-12-03", merchant: "Returned groceries", amount: -4, categoryID: category.id)
+        ]
+        let today = "2026-12-04"
+        let home = SpendingHome(state: ledger, today: today)
+        let food = try XCTUnwrap(home.slices.first { $0.category == category })
+        var query = home.filter(for: food)
+        let ordered = query.rows(in: ledger, sortedBy: [KeyPathComparator(\FinanceCore.Transaction.signedAmount)])
+        XCTAssertEqual(ordered.map(\.id), ["other", "split", "refund"])
+        XCTAssertEqual(query.amountShown(for: ledger.transactions[0]), -20)
+        XCTAssertEqual(query.postedSpending(ordered, in: ledger, today: today), food.amount)
+        XCTAssertEqual(food.amount, 41)
+        query.query = "gas"
+        XCTAssertEqual(query.postedSpending(query.rows(in: ledger), in: ledger, today: today), 20)
+        for value in ["-20", "20", "$20.00"] {
+            query.query = value
+            XCTAssertEqual(query.rows(in: ledger).map(\.id), ["split"])
+        }
+        query.query = "2026"
+        XCTAssertEqual(query.rows(in: ledger).count, 3)
+        query.query = ""
+        query.minimumAmount = "19"
+        query.maximumAmount = "21"
+        XCTAssertEqual(query.rows(in: ledger).map(\.id), ["split"])
+        XCTAssertEqual(home.filter().postedSpending(ledger.transactions, in: ledger, today: today), 141)
+    }
+}

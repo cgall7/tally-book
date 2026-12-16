@@ -55,6 +55,10 @@ public enum FinanceEngine {
             }
             guard postings(for: transaction).reduce(Decimal(0), { $0 + $1.amount }) == 0 else { throw FinanceError.invalid("Transaction ledger postings are not balanced.") }
         }
+        try unique(state.everydayBudgets.map(\.month), "everyday budget month")
+        for target in state.everydayBudgets {
+            try target.validate(in: state)
+        }
         var monthCategories = Set<String>()
         for budget in state.budgets {
             guard categories.contains(budget.categoryID), budget.planned >= 0, validMoney(budget.planned), FinanceDate.date(budget.month + "-01") != nil else { throw FinanceError.invalid("Budget category, month, and amount must be valid.") }

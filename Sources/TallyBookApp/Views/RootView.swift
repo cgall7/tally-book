@@ -9,6 +9,7 @@ struct RootView: View {
     @State private var environmentPopover = false
     @State private var moreOpen = false
     @State private var showAsk = false
+    @State private var importAfterCommand = false
     private let tools = ["Overview", "Accounts", "Budget", "Goals", "Portfolio", "Reports"]
     private var pages: [String] {
         model.isLocked ? ["Home", "Settings"] : ["Home", "Transactions"] + tools + ["Weekly Review", "Settings"]
@@ -16,7 +17,14 @@ struct RootView: View {
     private var home: Bool { model.selectedPage == "Home" || (model.isLocked && model.selectedPage != "Settings") }
     private var matches: [String] {
         let query = searchCommand.trimmingCharacters(in: .whitespacesAndNewlines)
-        return pages.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
+        var results = pages.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
+        let keyword = query.lowercased()
+        if !model.isLocked, ["bills", "recurring", "subscriptions"].contains(keyword) { results.append("Weekly Review") }
+        if model.hasActiveAccounts, keyword.count >= 2,
+           "import statement".hasPrefix(keyword) || ["statement", "csv", "ofx", "qfx"].contains(keyword) {
+            results.insert("Import statement", at: 0)
+        }
+        return results
     }
 
     var body: some View {
@@ -42,7 +50,7 @@ struct RootView: View {
                 } else {
                     VStack(spacing: 0) {
                         pageContent.id(model.activeEnvironment?.id)
-                        if model.hasActiveAccounts, !home || showAsk, let focus = AskFocus.page(model.selectedPage) {
+                        if model.hasActiveAccounts, showAsk || (!home && model.selectedPage != "Transactions"), let focus = AskFocus.page(model.selectedPage) {
                             AskBar(ask: model.ask, focus: focus)
                         }
                     }.id(model.activeEnvironment?.id)
@@ -53,6 +61,7 @@ struct RootView: View {
         .foregroundStyle(TallyBookTheme.ink)
         .tint(TallyBookTheme.forest)
         .overlay(alignment: .bottom) { if let notice = model.notice { Text(notice).font(.system(size: 11, weight: .medium)).foregroundStyle(TallyBookTheme.canvas).padding(.horizontal, 17).padding(.vertical, 10).background(TallyBookTheme.ink, in: Capsule()).padding(.bottom, 16).onTapGesture { model.notice = nil } } }
+        .onChange(of: model.selectedPage) { showAsk = false }
         .onChange(of: model.isLocked) { _, locked in if locked { closePanels() } }
         .onChange(of: model.activeEnvironment?.id) { _, _ in closePanels() }
         .task(id: model.notice) {
@@ -62,13 +71,18 @@ struct RootView: View {
         }
         .sheet(isPresented: $model.showingNewEnvironment) { EnvironmentEditor() }
         .sheet(isPresented: $model.showingTransaction) { TransactionEditor(transaction: nil) }
-        .sheet(isPresented: $commandPalette, onDismiss: { searchCommand = "" }) { commandView }
+        .sheet(isPresented: $commandPalette, onDismiss: {
+            searchCommand = ""
+            if importAfterCommand && model.hasActiveAccounts { model.showingImport = true }
+            importAfterCommand = false
+        }) { commandView }
         .alert("Something needs your attention", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
     }
     private func closePanels() {
         searchCommand = ""
+        importAfterCommand = false
         commandPalette = false
         moreOpen = false
         environmentPopover = false
@@ -109,6 +123,11 @@ struct RootView: View {
                     Button { commandPalette = true } label: { utility("magnifyingglass", "Go to a page or search transactions") }
                         .keyboardShortcut("k", modifiers: .command).help("Go to a page or search transactions (⌘K)")
                     if model.hasActiveAccounts {
+                        if model.selectedPage == "Transactions" {
+                            Button { showAsk.toggle() } label: {
+                                utility(showAsk ? "bubble.left.fill" : "bubble.left", showAsk ? "Close Ask" : "Ask Tally Book")
+                            }.keyboardShortcut("j", modifiers: .command).help("Ask Tally Book (⌘J)")
+                        }
                         if !home {
                             Button { model.showingImport = true } label: { utility("arrow.down.doc", "Import a statement") }
                                 .help("Import a statement (⌘I)")
@@ -272,11 +291,12 @@ struct RootView: View {
     }
 
     private func navigate(_ page: String) {
-        model.selectedPage = page
+        if page == "Import statement" { importAfterCommand = true }
+        else { model.selectedPage = page }
         commandPalette = false
     }
     private func icon(_ page: String) -> String {
-        switch page { case "Home": "house"; case "Overview": "square.grid.2x2"; case "Weekly Review": "checklist"; case "Transactions": "arrow.left.arrow.right"; case "Budget": "chart.bar.xaxis"; case "Accounts": "wallet.bifold"; case "Portfolio": "chart.pie"; case "Goals": "flag"; case "Reports": "chart.xyaxis.line"; default: "gearshape" }
+        switch page { case "Import statement": "arrow.down.doc"; case "Home": "house"; case "Overview": "square.grid.2x2"; case "Weekly Review": "checklist"; case "Transactions": "arrow.left.arrow.right"; case "Budget": "chart.bar.xaxis"; case "Accounts": "wallet.bifold"; case "Portfolio": "chart.pie"; case "Goals": "flag"; case "Reports": "chart.xyaxis.line"; default: "gearshape" }
     }
 }
 

@@ -8,10 +8,27 @@ struct SpendingHomeView: View {
     @State private var today = FinanceDate.today
     @State private var summary: SpendingHome?
     @State private var loadedKey = ""
-    @State private var sources = false
     @State private var weekly = false
     @State private var editing: Transaction?
     @State private var reviewIndex = 0
+    @State private var sheet: Presentation?
+    @State private var afterSheet: (() -> Void)?
+    @State private var receipt: Receipt?
+
+    private struct Receipt {
+        let change: String
+        let month: String
+        let message: String
+    }
+    private struct Presentation: Identifiable {
+        enum Page { case review(SpendingReview), coverage, comparison, target }
+        let id = UUID()
+        let page: Page
+        let home: SpendingHome
+        let state: FinanceState
+        let key: String
+        let storeID: ObjectIdentifier
+    }
 
     private var month: String { model.spendingMonth ?? FinanceDate.month(today) }
     private var currentMonth: String { FinanceDate.month(today) }
@@ -21,40 +38,45 @@ struct SpendingHomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                heading
-                if let home = summary, let state = model.state, let environment = model.activeEnvironment,
-                   loadedKey == key {
+            VStack(alignment: .leading, spacing: 22) {
+                if let home = summary, let state = model.state, loadedKey == key {
                     if !model.inboxExceptions.isEmpty && !weekly {
-                        Button {
-                            weekly = true
-                        } label: {
+                        Button { weekly = true } label: {
                             Label("Review \(model.inboxExceptions.count) statement \(model.inboxExceptions.count == 1 ? "file" : "files") below", systemImage: "tray.full")
                         }.buttonStyle(.link)
                     }
-                    SpendingTotalCard(home: home, latest: { model.spendingMonth = $0 }, sources: $sources)
-                        .id(home.month)
-                    if !home.review.isEmpty {
-                        let index = min(reviewIndex, home.review.count - 1)
-                        let entry = home.review[index]
-                        PurchaseReviewCard(review: SpendingReview(entry: entry, state: state, environmentID: environment.id),
-                                           count: home.review.count, included: home.total != nil,
-                                           next: { reviewIndex = (index + 1) % home.review.count },
-                                           edit: { editing = entry })
-                            .id(entry.id + ":" + String(entry.revision))
+                    HStack(alignment: .top, spacing: 44) {
+                        VStack(alignment: .leading, spacing: 22) {
+                            HomeMonthPicker(month: Binding(get: { month }, set: {
+                                model.spendingMonth = $0 >= currentMonth ? nil : $0
+                            }), latest: currentMonth)
+                            amount(home)
+                            if let receipt, receipt.change == model.recentChanges.first?.id, receipt.month == month {
+                                confirmation(receipt)
+                            }
+                            if !home.review.isEmpty {
+                                reviewRow(home, state: state)
+                            }
+                            if model.hasActiveAccounts {
+                                target(home, state: state)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        if home.slices.isEmpty {
+                            firstSteps(home)
+                        } else {
+                            CategoryList(home: home).id(home.month)
+                        }
                     }
-                    quickActions(home)
-                    if weekly {
-                        WeeklyReviewView(embedded: true)
-                    }
-                    if !environment.isDemo { BackupStatusView(showCurrentStatus: false) }
+                    Divider()
+                    quickActions
+                    if weekly { WeeklyReviewView(embedded: true, shownOnHome: Set(home.review.map(\.id))) }
+                    if model.activeEnvironment?.isDemo == false { BackupStatusView(showCurrentStatus: false) }
                 } else {
                     ProgressView("Reading your book…").frame(maxWidth: .infinity, minHeight: 260)
                 }
             }
-            .frame(maxWidth: 1050, alignment: .leading)
-            .padding(.horizontal, 48).padding(.vertical, 26)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: 1080, alignment: .leading)
+            .padding(.horizontal, 44).padding(.vertical, 34).frame(maxWidth: .infinity)
         }
         .task(id: key) {
             guard let state = model.state else { return }
@@ -66,40 +88,165 @@ struct SpendingHomeView: View {
             summary = result
             loadedKey = requested
         }
+        .sheet(item: $sheet, onDismiss: {
+            let action = afterSheet
+            afterSheet = nil
+            action?()
+        }) { context in panel(context) }
         .sheet(item: $editing) { TransactionEditor(transaction: $0) }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = FinanceDate.today }
-        .onChange(of: month) { _, _ in reviewIndex = 0; sources = false }
+        .onChange(of: month) { reviewIndex = 0; sheet = nil; afterSheet = nil; receipt = nil }
     }
 
-    private var heading: some View {
-        HStack(spacing: 12) {
-            Text("Spending").font(.system(size: 34, weight: .medium, design: .serif)).tracking(-0.9)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            if month != currentMonth {
-                Button("This month") { model.spendingMonth = nil }.buttonStyle(.link)
+    private func amount(_ home: SpendingHome) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { present(.coverage, home) } label: {
+                HStack(spacing: 7) {
+                    Text("Posted spending · \(home.range)").font(.system(size: 15, weight: .medium))
+                    Image(systemName: "info.circle")
+                }.foregroundStyle(TallyBookTheme.secondary).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("See account activity and statement dates")
+            if let total = home.total {
+                Button { model.openTransactions(home.filter()) } label: {
+                    HStack(spacing: 12) {
+                        Text(home.money(total)).font(.system(size: 64, weight: .medium, design: .rounded))
+                            .tracking(-2).monospacedDigit().lineLimit(1).minimumScaleFactor(0.34)
+                        Image(systemName: "chevron.right").font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(TallyBookTheme.secondary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Net spending, \(home.money(total))")
+                    .accessibilityHint("Show \(home.purchaseLabel)").help("See posted purchases and refunds")
+            } else if !home.missingCurrencies.isEmpty {
+                Text("Exchange rate needed").font(.title)
+                Text("Add a dated rate for \(home.missingCurrencies.joined(separator: ", ")) to see the full total.")
+                Button("Open exchange rates") { model.openSettings(.currency) }.buttonStyle(.link)
+            } else {
+                Text("No spending recorded").font(.system(size: 29, weight: .medium, design: .serif))
+                if let date = home.latestExpense, FinanceDate.month(date) != home.month {
+                    Button("Go to \(BookDate.monthLabel(date))") { model.spendingMonth = FinanceDate.month(date) }
+                        .buttonStyle(.link)
+                }
             }
-            MonthNavigator(title: "Spending month", month: Binding(get: { month }, set: {
-                model.spendingMonth = $0 >= currentMonth ? nil : $0
-            }), latest: currentMonth, showReset: false)
-            if model.hasActiveAccounts {
-                Divider().frame(height: 22)
-                Button { model.showingImport = true } label: {
-                    Label("Import statement", systemImage: "arrow.down.doc")
-                }.buttonStyle(TallyBookButtonStyle())
+            if let text = home.comparisonText, let comparison = home.comparison {
+                Button { present(.comparison, home) } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: comparison.change == 0 ? "equal" : comparison.change < 0 ? "arrow.down.right" : "arrow.up.right")
+                        Text(text)
+                        Image(systemName: "chevron.right").font(.caption)
+                    }.font(.system(size: 15, weight: .medium)).foregroundStyle(TallyBookTheme.forest)
+                        .frame(minHeight: 30).contentShape(Rectangle())
+                }.buttonStyle(.plain).help("See changes by category")
+            } else if !home.sources.isEmpty {
+                Button { present(.coverage, home) } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "doc.text.magnifyingglass")
+                        Text(home.coveragePrompt).lineLimit(2).multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.right").font(.caption)
+                    }.font(.system(size: 14, weight: .medium)).foregroundStyle(TallyBookTheme.forest)
+                        .frame(minHeight: 30).contentShape(Rectangle())
+                }.buttonStyle(.plain).help("Check statement periods and the latest posted entries")
             }
         }
     }
 
-    private func quickActions(_ home: SpendingHome) -> some View {
+    private func firstSteps(_ home: SpendingHome) -> some View {
+        TallyBookCard(padding: 26) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(home.postedCount > 0 ? "Recorded purchases" : "Where it went")
+                    .font(.system(size: 25, weight: .medium, design: .serif))
+                if home.postedCount > 0 {
+                    Button(home.purchaseLabel) { model.openTransactions(home.filter()) }.buttonStyle(.link)
+                } else if home.isCovered {
+                    Text("No posted purchases or refunds for \(home.range).")
+                } else {
+                    Text("Add a purchase or import a statement to see spending by category.")
+                        .foregroundStyle(TallyBookTheme.secondary).lineSpacing(3)
+                }
+                if model.hasActiveAccounts {
+                    HStack(spacing: 14) {
+                        Button("Add transaction") { model.showingTransaction = true }.buttonStyle(TallyBookButtonStyle(prominent: true))
+                        Button("Import statement") { model.showingImport = true }.buttonStyle(TallyBookButtonStyle())
+                    }
+                } else {
+                    Button("Manage accounts") { model.selectedPage = "Accounts" }.buttonStyle(.link)
+                }
+                if home.pendingCount > 0 { PendingButton(home: home) }
+            }
+        }
+    }
+
+    private func reviewRow(_ home: SpendingHome, state: FinanceState) -> some View {
+        let row = home.review[min(reviewIndex, home.review.count - 1)]
+        let account = state.accounts.first { $0.id == row.accountID }
+        let label = home.review.count > 1 ? "Needs a category · \(home.review.count) left" : "Needs a category"
+        return Button {
+            guard let environment = model.activeEnvironment else { return }
+            present(.review(.init(entry: row, state: state, environmentID: environment.id)), home)
+        } label: {
+            TallyBookCard(padding: 19) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(label).font(.system(size: 14, weight: .semibold)).foregroundStyle(TallyBookTheme.ochre)
+                    HStack(spacing: 12) {
+                        Image(systemName: row.amount < 0 ? "arrow.uturn.left" : "storefront")
+                            .font(.system(size: 16)).foregroundStyle(TallyBookTheme.ochre)
+                            .frame(width: 38, height: 38).background(TallyBookTheme.raised, in: Circle())
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.merchant).font(.system(size: 16, weight: .semibold)).lineLimit(2)
+                            Text("\(BookDate.label(row.date, year: false)) · \(account?.name ?? "Account")")
+                                .foregroundStyle(TallyBookTheme.secondary).lineLimit(2)
+                        }
+                        Spacer(minLength: 0)
+                        Text(tallyMoney(row.amount, currency: account?.currency ?? state.currency, decimals: 2))
+                            .font(.system(size: 16, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
+                            .layoutPriority(1)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(TallyBookTheme.secondary)
+                    }
+                    if home.total != nil {
+                        Text("Already included in your total.").font(.callout).foregroundStyle(TallyBookTheme.secondary)
+                    }
+                }
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).help("Choose a category for " + row.merchant)
+            .accessibilityHint("Choose category")
+    }
+
+    @ViewBuilder private func target(_ home: SpendingHome, state: FinanceState) -> some View {
+        if let plan = state.everydayBudgets.first(where: { $0.month == home.month }) {
+            Button { present(.target, home) } label: {
+                TallyBookCard(padding: 18) { EverydaySummary(home: home, target: plan) }.contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityHint("Edit monthly target and categories")
+        } else {
+            Button { present(.target, home) } label: {
+                Label("Set an everyday budget", systemImage: "plus.circle")
+                    .font(.system(size: 14, weight: .medium)).foregroundStyle(TallyBookTheme.forest)
+                    .frame(minHeight: 30).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Choose a target and categories just for this month")
+        }
+    }
+
+    private func confirmation(_ item: Receipt) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle")
+            Text(item.message).lineLimit(3)
+            Spacer()
+            Button("Undo") {
+                guard model.recentChanges.first?.id == item.change else { return }
+                model.undoLastChange()
+                if model.error == nil { receipt = nil; model.notice = nil }
+            }.buttonStyle(.plain).fontWeight(.semibold)
+        }.padding(14).foregroundStyle(TallyBookTheme.forest)
+            .background(TallyBookTheme.mint, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var quickActions: some View {
         HStack(spacing: 22) {
+            if model.hasActiveAccounts, summary?.slices.isEmpty == false {
+                Button { model.showingImport = true } label: { Label("Import statement", systemImage: "arrow.down.doc") }
+            }
             Button {
                 withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.18)) { weekly.toggle() }
             } label: {
                 Label(weekly ? "Hide weekly review" : "Weekly review", systemImage: weekly ? "chevron.up" : "checklist")
-            }
-            if home.pendingCount > 0 {
-                Button("\(home.pendingCount) pending · excluded") { model.openTransactions(home.filter(pending: true)) }
             }
             if model.inboxPath != nil {
                 Button("Check statement folder") { model.checkInbox(); weekly = true }
@@ -108,9 +255,7 @@ struct SpendingHomeView: View {
             }
             Spacer()
             if model.hasActiveAccounts {
-                Button {
-                    showAsk.toggle()
-                } label: {
+                Button { showAsk.toggle() } label: {
                     Label(showAsk ? "Close Ask" : "Ask Tally Book", systemImage: "bubble.left")
                 }.keyboardShortcut("j", modifiers: .command)
             }
@@ -118,265 +263,164 @@ struct SpendingHomeView: View {
         .font(.system(size: 13, weight: .medium)).foregroundStyle(TallyBookTheme.forest)
         .buttonStyle(.plain).padding(.horizontal, 5).padding(.vertical, 3)
     }
+
+    private func present(_ page: Presentation.Page, _ home: SpendingHome) {
+        guard let store = model.currentStore, loadedKey == key else { return }
+        sheet = Presentation(page: page, home: home, state: store.document.state, key: key, storeID: ObjectIdentifier(store))
+    }
+
+    private func finish(_ context: Presentation, action: @escaping () -> Void) {
+        afterSheet = {
+            guard let store = model.currentStore, ObjectIdentifier(store) == context.storeID, key == context.key else { return }
+            action()
+        }
+        sheet = nil
+    }
+
+    @ViewBuilder private func panel(_ context: Presentation) -> some View {
+        let home = context.home
+        switch context.page {
+        case let .review(review):
+            PurchaseReviewPanel(review: review, snapshot: context.state, included: home.total != nil, edit: {
+                finish(context) { editing = review.entry }
+            }, skip: home.review.count > 1 ? {
+                finish(context) { reviewIndex = (reviewIndex + 1) % home.review.count }
+            } : nil) { category, remember in
+                let name = review.entry.merchant
+                try commit(context, label: "Categorize \(name)", message: "\(name) · \(category.name)" + (remember ? " · Remembered" : "")) { state in
+                    try review.apply(category: category, remember: remember, in: &state, environmentID: model.activeEnvironment?.id)
+                }
+                reviewIndex = 0
+            }
+        case .coverage:
+            AccountActivityPanel(home: home, snapshot: context.state, importFile: {
+                finish(context) { model.showingImport = true }
+            }) { statement in
+                try commit(context, label: "Match statement", message: "\(statement.account.name) · Statement matched") {
+                    try statement.record(in: &$0)
+                }
+            }
+        case .comparison:
+            SpendingComparisonPanel(home: home) { row, older in
+                finish(context) { model.openTransactions(home.filter(for: row, previous: older)) }
+            }
+        case .target:
+            EverydayBudgetPanel(home: home, snapshot: context.state) { proposed in
+                let original = context.state.everydayBudgets.first { $0.month == home.month }
+                let message = proposed == nil ? "Everyday budget removed" : "Everyday budget saved"
+                try commit(context, label: message, message: message) {
+                    try EverydayBudget.replace(original, with: proposed, month: home.month, in: &$0)
+                }
+            }
+        }
+    }
+
+    private func commit(_ context: Presentation, label: String, message: String,
+                        change: (inout FinanceState) throws -> Void) throws {
+        guard let store = model.currentStore, ObjectIdentifier(store) == context.storeID, key == context.key else {
+            throw FinanceError.invalid("Your book changed. Reopen this month to see the latest entries.")
+        }
+        let result = try store.mutate(label: label, change)
+        model.refresh()
+        model.notice = nil
+        receipt = Receipt(change: result.changeID, month: context.home.month, message: message)
+    }
 }
 
-private struct SpendingTotalCard: View {
+private struct CategoryList: View {
     @EnvironmentObject private var model: AppModel
     let home: SpendingHome
-    let latest: (String) -> Void
-    @Binding var sources: Bool
     @State private var expanded = false
+    @State private var hover: String?
+    @FocusState private var focus: String?
+    private var active: String? { hover ?? focus }
 
     var body: some View {
-        TallyBookCard(padding: 28) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Eyebrow(text: "Net spending  ·  \(home.range)", color: TallyBookTheme.forest)
-                        if let amount = home.total {
-                            Text(home.money(amount)).font(.system(size: 63, weight: .medium, design: .rounded))
-                                .tracking(-2).monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
-                                .accessibilityLabel("Net spending \(home.money(amount))")
-                            if let comparison = home.comparisonText {
-                                Text(comparison).font(.system(size: 15, weight: .medium)).foregroundStyle(TallyBookTheme.forest)
-                            }
-                        } else if !home.missingCurrencies.isEmpty {
-                            Text("Exchange rate needed").font(.title)
-                            Text("Add a dated rate for \(home.missingCurrencies.joined(separator: ", ")) to see the full total.")
-                            Button("Open exchange rates") { model.openSettings(.currency) }.buttonStyle(.link)
-                        } else {
-                            noActivity
-                        }
-                    }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 14) {
-                        if home.postedCount > 0 {
-                            Button { model.openTransactions(home.filter()) } label: {
-                                HStack { Text("See transactions"); Image(systemName: "arrow.right") }
-                            }.buttonStyle(.plain).foregroundStyle(TallyBookTheme.forest).font(.system(size: 14, weight: .semibold))
-                        }
-                        Button {
-                            sources.toggle()
-                        } label: {
-                            Label(sourceTitle, systemImage: home.isCovered ? "checkmark.seal" : "info.circle")
-                        }
-                        .foregroundStyle(TallyBookTheme.secondary).buttonStyle(.plain)
-                        .help("See account coverage and statement dates")
-                        .popover(isPresented: $sources, arrowEdge: .bottom) { sourceDetails }
-                    }
-                }
-                if !home.slices.isEmpty {
-                    categories.padding(.top, 24)
-                    HStack {
-                        Text("Posted purchases minus refunds. Transfers and card payments are excluded.")
-                            .font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
-                        Spacer()
-                        if home.slices.count > 5 {
-                            Button(expanded ? "Show fewer" : "All \(home.slices.count) categories") { expanded.toggle() }
-                                .buttonStyle(.link)
-                        }
-                    }.padding(.top, 18)
-                }
-            }
-        }
-    }
-
-    private var sourceTitle: String {
-        if home.isCovered { return "Statements matched" }
-        if let day = home.latestPosting { return "Latest entry \(BookDate.label(day)) · Partial records" }
-        return "Check account history"
-    }
-
-    private var sourceDetails: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 13) {
-                Text("Accounts on file").font(.title2.weight(.medium))
-                Text(home.range).font(.headline)
-                Text("A recent transaction doesn’t confirm a whole month. Tally Book compares spending only when statements cover both periods.")
-                    .foregroundStyle(TallyBookTheme.secondary)
-                ForEach(home.sources) { source in
-                    Divider()
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(source.account.name).font(.headline)
-                        Text(source.latestPosting.map { "Latest posted entry · " + BookDate.label($0) } ?? "No posted entry through this period")
-                        if let day = source.latestImport { Text("Last import · \(BookDate.label(day))") }
-                        Text(source.covered ? "Statement matched" : "Statement coverage incomplete")
-                            .foregroundStyle(source.covered ? TallyBookTheme.forest : TallyBookTheme.ochre)
-                    }
-                }
-                Button("Open accounts") { sources = false; model.selectedPage = "Accounts" }
-                    .buttonStyle(TallyBookButtonStyle())
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
-        }.frame(width: 360, height: 380).background(TallyBookTheme.surface).foregroundStyle(TallyBookTheme.ink)
-    }
-
-    private var noActivity: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("No spending recorded").font(.system(size: 27, weight: .medium, design: .serif))
-            if let date = home.latestExpense {
-                Button("Go to \(BookDate.monthLabel(date))") { latest(FinanceDate.month(date)) }
-                    .buttonStyle(.link)
-            } else if model.hasActiveAccounts {
-                Text("Add a purchase or import a statement to see where your money goes.")
-                Button("Add transaction") { model.showingTransaction = true }.buttonStyle(TallyBookButtonStyle(prominent: true))
-            } else {
-                Button("Manage accounts") { model.selectedPage = "Accounts" }.buttonStyle(.link)
-            }
-        }.padding(.top, 12)
-    }
-
-    private var categories: some View {
         let bands = expanded ? home.bands(limit: home.slices.count) : home.bands()
-        return VStack(alignment: .leading, spacing: 17) {
-            if home.canChart {
-                SpendingBar(parts: bands.map { .init(amount: $0.amount, color: TallyBookTheme.color($0.tone)) })
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
-                                    count: min(5, bands.count)), alignment: .leading, spacing: 18) {
+        TallyBookCard(padding: 25) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Where it went").font(.system(size: 26, weight: .medium, design: .serif))
+                    .tracking(-0.5).accessibilityAddTraits(.isHeader).padding(.bottom, 12)
+                if home.canChart { bar(bands).padding(.bottom, 6) }
                 ForEach(bands) { band in
-                    Button {
-                        if band.slices.count > 1 { expanded = true }
-                        else { model.openTransactions(home.filter(for: band.slices.first)) }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 7) {
-                                CategoryDot(color: TallyBookTheme.color(band.tone))
-                                Text(band.name).lineLimit(2).foregroundStyle(TallyBookTheme.ink)
-                            }
-                            Text(home.money(band.amount))
-                                .font(.system(size: 20, weight: .medium)).monospacedDigit()
-                                .lineLimit(1).minimumScaleFactor(0.6).padding(.leading, 17)
-                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    .accessibilityLabel("\(band.name), \(home.money(band.amount))")
-                    .accessibilityHint(band.slices.count > 1 ? "Show all categories" : "See transactions")
-                    .help(band.slices.count > 1 ? "Show all categories" : "See " + band.name + " transactions")
+                    row(band)
+                    Divider()
                 }
+                HStack {
+                    Button { model.openTransactions(home.filter()) } label: {
+                        HStack { Text(home.purchaseLabel); Image(systemName: "arrow.right") }
+                    }.buttonStyle(.plain).foregroundStyle(TallyBookTheme.forest).fontWeight(.medium)
+                    Spacer(minLength: 6)
+                    if home.pendingCount > 0 { PendingButton(home: home) }
+                }.padding(.top, 16)
+                if home.slices.count > 5 {
+                    Button(expanded ? "Show fewer" : "All \(home.slices.count) categories") {
+                        hover = nil; expanded.toggle()
+                    }.buttonStyle(.link).padding(.top, 12)
+                }
+                Text("Refunds reduce spending. Transfers and card payments are excluded.")
+                    .font(.system(size: 12)).foregroundStyle(TallyBookTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 12)
             }
         }
+    }
+
+    private func open(_ band: SpendingHome.Band) {
+        if band.slices.count > 1 { hover = nil; expanded = true }
+        else { model.openTransactions(home.filter(for: band.slices.first)) }
+    }
+
+    private func bar(_ bands: [SpendingHome.Band]) -> some View {
+        let positive = bands.filter { $0.amount > 0 }
+        let total = home.total ?? 1
+        return GeometryReader { box in
+            let gap = min(2, box.size.width / CGFloat(max(1, positive.count * 2)))
+            let space = box.size.width - gap * CGFloat(positive.count - 1)
+            HStack(spacing: gap) {
+                ForEach(positive) { band in
+                    Button { open(band) } label: {
+                        TallyBookTheme.color(band.tone)
+                            .opacity(active == nil || active == band.id ? 1 : 0.32)
+                            .frame(width: max(0, space * CGFloat(tallyNumber(band.amount / total))), height: 13)
+                            .padding(.vertical, 7).contentShape(Rectangle())
+                    }.buttonStyle(.plain).focusable(false)
+                        .onHover { hovering($0, id: band.id) }
+                        .help("\(band.name) · \(home.money(band.amount))")
+                }
+            }.mask(Capsule().frame(height: 13))
+        }.frame(height: 27).accessibilityHidden(true)
+    }
+
+    private func row(_ band: SpendingHome.Band) -> some View {
+        Button { open(band) } label: {
+            HStack(spacing: 10) {
+                CategoryDot(color: TallyBookTheme.color(band.tone))
+                Text(band.name).lineLimit(2)
+                Spacer(minLength: 2)
+                Text(home.money(band.amount)).monospacedDigit().fontWeight(.medium)
+                    .lineLimit(1).minimumScaleFactor(0.55).layoutPriority(1)
+                Image(systemName: band.slices.count > 1 ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 11)).foregroundStyle(TallyBookTheme.secondary)
+            }.font(.system(size: 15)).frame(minHeight: 49).padding(.horizontal, 6)
+                .background(active == band.id ? TallyBookTheme.mint : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).focused($focus, equals: band.id).onHover { hovering($0, id: band.id) }
+            .accessibilityLabel("\(band.name), \(home.money(band.amount))")
+            .accessibilityHint(band.slices.count > 1 ? "Show all categories" : "See transactions")
+            .help(band.slices.count > 1 ? "Show all categories" : "See " + band.name + " transactions")
+    }
+
+    private func hovering(_ inside: Bool, id: String) {
+        if inside { hover = id } else if hover == id { hover = nil }
     }
 }
 
-private struct PurchaseReviewCard: View {
+private struct PendingButton: View {
     @EnvironmentObject private var model: AppModel
-    let review: SpendingReview
-    let count: Int
-    let included: Bool
-    let next: () -> Void
-    let edit: () -> Void
-    @State private var choosing = false
-    @State private var category: FinanceCore.Category?
-    @State private var remember = false
-    @State private var pendingRule: CategorizationRule?
-    @State private var hasDraft = false
-
-    private var entry: Transaction { review.entry }
-    private var title: String {
-        count == 1 ? (entry.amount < 0 ? "One refund needs a category" : "One purchase needs a category") :
-            "\(count) entries need a category"
-    }
-    private var applyLabel: String {
-        if let rule = review.existingRule, rule.categoryID != category?.id,
-           let state = model.state {
-            return "Replace \(FinanceEngine.categoryName(rule.categoryID, in: state)) for future purchases here"
-        }
-        return "Remember for future imports"
-    }
-
+    let home: SpendingHome
     var body: some View {
-        let account = model.state?.accounts.first { $0.id == entry.accountID }
-        return TallyBookCard(padding: 26) {
-            VStack(alignment: .leading, spacing: 19) {
-                HStack {
-                    Text(title).font(.system(size: 24, weight: .medium, design: .serif)).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    if included {
-                        Text("Already included in your total").foregroundStyle(TallyBookTheme.secondary)
-                    }
-                }
-                HStack(spacing: 13) {
-                    Image(systemName: entry.amount < 0 ? "arrow.uturn.left" : "storefront")
-                        .font(.system(size: 18)).foregroundStyle(TallyBookTheme.ochre)
-                        .frame(width: 42, height: 42).background(TallyBookTheme.raised, in: Circle())
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(entry.merchant).font(.system(size: 17, weight: .semibold)).lineLimit(2).textSelection(.enabled)
-                        Text("\(BookDate.label(entry.date)) · \(account?.name ?? "Account")")
-                            .foregroundStyle(TallyBookTheme.secondary)
-                    }
-                    Spacer()
-                    Button("Edit") { edit() }.buttonStyle(.link)
-                    Text(tallyMoney(entry.amount, currency: account?.currency ?? "USD", decimals: 2))
-                        .font(.system(size: 20, weight: .medium)).monospacedDigit()
-                }
-                HStack(spacing: 16) {
-                    Button { choosing = true } label: {
-                        HStack {
-                            Text(category?.name ?? "Choose category").lineLimit(1)
-                            Spacer()
-                            Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                        }.padding(.horizontal, 14).frame(width: 210, height: 36)
-                        .background(TallyBookTheme.surface, in: RoundedRectangle(cornerRadius: 9))
-                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(TallyBookTheme.line))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .popover(isPresented: $choosing) {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 3) {
-                                ForEach(model.state?.spendingCategories ?? []) { choice in
-                                    Button {
-                                        category = choice
-                                        pendingRule = review.existingRule
-                                        hasDraft = true
-                                        choosing = false
-                                    } label: {
-                                        HStack {
-                                            Image(systemName: choice.icon).frame(width: 22).foregroundStyle(TallyBookTheme.forest)
-                                            Text(choice.name)
-                                            Spacer()
-                                            if category?.id == choice.id { Image(systemName: "checkmark") }
-                                        }.padding(8).contentShape(Rectangle())
-                                    }.buttonStyle(.plain)
-                                }
-                                Divider()
-                                Button("Manage categories…") { choosing = false; model.openSettings(.rules) }
-                                    .buttonStyle(.link).padding(8)
-                            }.padding(10)
-                        }.frame(width: 248, height: 355).background(TallyBookTheme.surface).foregroundStyle(TallyBookTheme.ink)
-                    }
-                    .accessibilityLabel("Choose category for " + entry.merchant)
-                    if review.canRemember {
-                        Toggle(applyLabel, isOn: $remember)
-                            .toggleStyle(.checkbox)
-                            .onChange(of: remember) { _, enabled in
-                                if enabled && !hasDraft { pendingRule = review.existingRule; hasDraft = true }
-                            }
-                            .help("Matches the entire merchant name on new purchases with no assigned category.")
-                    }
-                    Spacer()
-                    if count > 1 { Button("Next") { next() }.buttonStyle(.link) }
-                    Button(count > 1 ? "Save & continue" : "Save") { save() }
-                        .buttonStyle(TallyBookButtonStyle(prominent: true)).disabled(category == nil)
-                        .keyboardShortcut(.return, modifiers: .command)
-                }
-                if remember {
-                    Text("Only purchases with this full merchant name match, ignoring case and extra spaces. A recognized statement category takes priority.")
-                        .font(.callout).foregroundStyle(TallyBookTheme.secondary)
-                }
-            }
-        }
-    }
-
-    private func save() {
-        guard let category else { return }
-        model.mutate(label: remember ? "Categorize purchase and remember merchant" : "Categorize purchase") { state in
-            if remember && pendingRule != review.existingRule {
-                throw FinanceError.invalid("The merchant rule changed. Choose the category again.")
-            }
-            try review.apply(category: category, remember: remember, in: &state, environmentID: model.activeEnvironment?.id)
-        }
-        if model.error == nil {
-            model.notice = "Saved to \(category.name)" + (remember ? " · Merchant remembered" : "") + " · ⌘Z to undo"
-        }
+        Button { model.openTransactions(home.filter(pending: true)) } label: {
+            Label("\(home.pendingCount) pending · excluded", systemImage: "clock")
+        }.buttonStyle(.plain).foregroundStyle(TallyBookTheme.secondary).font(.callout)
     }
 }

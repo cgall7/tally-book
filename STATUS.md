@@ -1,4 +1,16 @@
-# Tally Book for Mac 1.3.0 (6) · December 12, 2026
+# Tally Book for Mac and iPhone 1.4.0 (9) · December 16, 2026
+
+Home now links posted spending to its purchases. A category opens its share of the list. When matching statements and rates cover comparable periods, select the change beneath the total and then either period’s category amount. Otherwise check the named account or missing rate. Choose a category before deciding whether to remember the merchant. Undo reverses both changes together.
+
+The optional Everyday budget tracks one group of expense categories for a single month. The remaining amount appears once coverage, categories and exchange rates are complete. Detailed budgets, cash balances and forecasts are unchanged. Earlier books start with no everyday targets.
+
+On iPhone, saving one account leads to **Add purchase** and **Import statement**. The preview shows the account and entries, with CSV settings available when needed. Only a separate import confirmation writes transactions. Mac and iPhone books remain independent. The phone still accepts read-only copies of Mac backups.
+
+The debug and optimized Mac suites each ran 390 tests with 388 passing and the same two optional live Maple checks skipped. All 17 packaged helper checks and 42 Mac interaction assertions passed. The full 22-test iPhone SE simulator suite passed in light mode. All 10 selected checks passed with the optimized build on an iPhone 17 simulator in dark mode. The locally signed Apple Silicon Mac download passed strict signature verification after extraction and opened an on-screen window using an empty test directory. Tests used fictional data.
+
+This is a local review build. Distribution requires Apple signing and provisioning for iPhone and Developer ID signing and notarization for Mac. Real-vault access, physical-device authentication, VoiceOver and live online services were outside this verification.
+
+## Tally Book for Mac 1.3.0 (6) · December 12, 2026
 
 Open a date and click a day, start typing or use the arrow keys. Return chooses a date and Escape closes the calendar without discarding the rest of an edit. Select the month heading to jump farther. Transaction filters highlight the full range and offer one-click periods. The purchase planner marks payments and income on the days they occur. Hover over a marked day or move to it with the keyboard for the details.
 

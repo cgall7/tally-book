@@ -606,3 +606,40 @@ struct HistoryMonthFields: View {
         }
     }
 }
+
+/// The date is the title on Home. Reuse the same keyboard-accessible calendar
+/// as the compact fields on the other pages.
+struct HomeMonthPicker: View {
+    @Binding var month: String
+    let latest: String
+    @State private var open = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button { open.toggle() } label: {
+                HStack(spacing: 10) {
+                    Text(BookDate.monthLabel(month))
+                        .font(.system(size: 32, weight: .medium, design: .serif)).tracking(-0.7)
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(TallyBookTheme.secondary)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Spending month").accessibilityValue(BookDate.monthLabel(month))
+                .accessibilityAddTraits(.isHeader).help("Choose spending month")
+                .popover(isPresented: $open) {
+                    DatePanel(value: month, use: .month,
+                              bounds: BookDate.supported.lowerBound...FinanceDate.endOfMonth(latest),
+                              otherEnd: nil, marks: [:]) { choice in
+                        open = false
+                        if let choice { month = choice }
+                    }
+                }
+            Spacer(minLength: 4)
+            if month != latest { Button("This month") { month = latest }.buttonStyle(.link) }
+            CalendarArrow(label: "Previous month", forward: false) { month = BookDate.month(month, shiftedBy: -1) }
+                .disabled(month + "-01" <= BookDate.supported.lowerBound)
+            CalendarArrow(label: "Next month", forward: true) { month = BookDate.month(month, shiftedBy: 1) }
+                .disabled(month >= latest)
+        }
+    }
+}

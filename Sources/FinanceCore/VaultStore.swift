@@ -302,6 +302,7 @@ public final class VaultStore {
             case "categories":try apply(patches,to:&restored.categories)
             case "transactions":try apply(patches,to:&restored.transactions)
             case "budgets":try apply(patches,to:&restored.budgets)
+            case "everydayBudgets": try apply(patches, to: &restored.everydayBudgets)
             case "holdings":try apply(patches,to:&restored.holdings)
             case "goals":try apply(patches,to:&restored.goals)
             case "recurring":try apply(patches,to:&restored.recurring)
@@ -396,7 +397,7 @@ public final class VaultStore {
     }
 
     private static func validateAccountingTransitions(before:FinanceState,after:FinanceState)throws {
-        if before.currency != after.currency && (!before.accounts.isEmpty || !before.transactions.isEmpty || !before.budgets.isEmpty || !before.goals.isEmpty) {
+        if before.currency != after.currency && (!before.accounts.isEmpty || !before.transactions.isEmpty || !before.budgets.isEmpty || !before.everydayBudgets.isEmpty || !before.goals.isEmpty) {
             throw VaultError.message("Changing the base currency would reinterpret existing amounts. Create a new environment for a different base currency.")
         }
         for account in after.accounts {
@@ -470,6 +471,7 @@ public final class VaultStore {
         result += try changes(before.categories,after.categories,collection:"categories")
         result += try changes(before.transactions,after.transactions,collection:"transactions")
         result += try changes(before.budgets,after.budgets,collection:"budgets")
+        result += try changes(before.everydayBudgets, after.everydayBudgets, collection: "everydayBudgets")
         result += try changes(before.holdings,after.holdings,collection:"holdings")
         result += try changes(before.goals,after.goals,collection:"goals")
         result += try changes(before.recurring,after.recurring,collection:"recurring")
