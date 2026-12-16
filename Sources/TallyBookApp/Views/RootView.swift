@@ -7,7 +7,6 @@ struct RootView: View {
     @FocusState private var navigationFocused: Bool
     @State private var searchCommand = ""
     @State private var environmentPopover = false
-    @State private var moreOpen = false
     @State private var showAsk = false
     @State private var importAfterCommand = false
     private let tools = ["Overview", "Accounts", "Budget", "Goals", "Portfolio", "Reports"]
@@ -28,8 +27,8 @@ struct RootView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            topbar
+        HStack(spacing: 0) {
+            sidebar
             Group {
                 if model.selectedPage == "Settings" {
                     SettingsView().id((model.activeEnvironment?.id ?? "") + (model.isLocked ? "-locked" : "-open"))
@@ -84,115 +83,74 @@ struct RootView: View {
         searchCommand = ""
         importAfterCommand = false
         commandPalette = false
-        moreOpen = false
         environmentPopover = false
         showAsk = false
     }
 
-    private var topbar: some View {
-        HStack(spacing: 14) {
-            Button { model.selectedPage = "Home" } label: {
-                HStack(spacing: 7) {
-                    TallyBookBookIcon(size: 38).accessibilityHidden(true)
-                    Text("Tally Book").font(.system(size: 22, weight: .medium, design: .serif)).tracking(-0.6)
-                }
-            }.buttonStyle(.plain).accessibilityLabel("Tally Book Home")
-            Spacer(minLength: 5)
-            if !model.isLocked {
-                HStack(spacing: 4) {
-                    Button { model.selectedPage = "Home" } label: { tab("Home", selected: home) }
-                        .keyboardShortcut("1", modifiers: .command)
-                    Button { model.selectedPage = "Transactions" } label: {
-                        tab("Transactions", selected: model.selectedPage == "Transactions")
-                    }.keyboardShortcut("2", modifiers: .command)
-                    Button { moreOpen.toggle() } label: {
-                        tab("More", selected: moreOpen || (!home && model.selectedPage != "Transactions"))
-                    }
-                    .keyboardShortcut("3", modifiers: .command)
-                    .popover(isPresented: $moreOpen, arrowEdge: .bottom) { more }
-                }.buttonStyle(.plain).fixedSize()
-            } else {
-                Button(model.selectedPage == "Settings" ? "Back to Home" : "Settings") {
-                    model.selectedPage = model.selectedPage == "Settings" ? "Home" : "Settings"
-                }.buttonStyle(.plain)
-            }
-            Spacer(minLength: 6)
-            HStack(spacing: 5) {
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 7) {
+                TallyBookBookIcon(size: 34).accessibilityHidden(true)
+                Text("Tally Book").font(.system(size: 21, weight: .medium, design: .serif)).tracking(-0.6)
                 if model.isBusy { ProgressView().controlSize(.small).colorScheme(.dark) }
-                if !model.isLocked {
-                    Button { commandPalette = true } label: { utility("magnifyingglass", "Go to a page or search transactions") }
-                        .keyboardShortcut("k", modifiers: .command).help("Go to a page or search transactions (⌘K)")
-                    if model.hasActiveAccounts {
-                        if model.selectedPage == "Transactions" {
-                            Button { showAsk.toggle() } label: {
-                                utility(showAsk ? "bubble.left.fill" : "bubble.left", showAsk ? "Close Ask" : "Ask Tally Book")
-                            }.keyboardShortcut("j", modifiers: .command).help("Ask Tally Book (⌘J)")
-                        }
-                        if !home {
-                            Button { model.showingImport = true } label: { utility("arrow.down.doc", "Import a statement") }
-                                .help("Import a statement (⌘I)")
-                        }
-                        Button { model.showingTransaction = true } label: { utility("plus", "Add transaction") }
-                            .keyboardShortcut("n", modifiers: .command).help("Add transaction (⌘N)")
+            }.padding(.leading, 6).padding(.bottom, 13)
+            destination("Home").keyboardShortcut("1", modifiers: .command)
+            if !model.isLocked {
+                destination("Transactions").keyboardShortcut("2", modifiers: .command)
+                destination("Overview").keyboardShortcut("3", modifiers: .command)
+                ForEach(tools.dropFirst(), id: \.self) { destination($0) }
+                divider
+                row("Search", "magnifyingglass") { commandPalette = true }
+                    .keyboardShortcut("k", modifiers: .command).help("Go to a page or search transactions (⌘K)")
+                if model.hasActiveAccounts {
+                    row("Add transaction", "plus") { model.showingTransaction = true }
+                        .keyboardShortcut("n", modifiers: .command)
+                    row("Import statement", "arrow.down.doc") { model.showingImport = true }
+                    if model.selectedPage == "Transactions" {
+                        row(showAsk ? "Close Ask" : "Ask Tally Book", "bubble.left") { showAsk.toggle() }
+                            .keyboardShortcut("j", modifiers: .command)
                     }
-                    Button { model.lockCurrent() } label: { utility("lock", "Lock book") }.help("Lock this book (⇧⌘L)")
-                    Divider().frame(height: 19).overlay(TallyBookTheme.sidebarLine).padding(.horizontal, 7)
                 }
-                if model.activeEnvironment != nil { environmentMenu }
-            }.buttonStyle(.plain)
-        }
-        .foregroundStyle(TallyBookTheme.sidebarInk)
-        .padding(.horizontal, 28).frame(height: 64)
-        .background(TallyBookTheme.sidebar.ignoresSafeArea(edges: .top))
-    }
-
-    private func tab(_ title: String, selected: Bool) -> some View {
-        HStack(spacing: 7) {
-            Text(title)
-            if title == "More" { Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)) }
-        }
-        .font(.system(size: 14, weight: selected ? .semibold : .medium))
-        .padding(.horizontal, 17).frame(height: 36)
-        .contentShape(Rectangle())
-        .background(selected ? TallyBookTheme.sidebarSelection : Color.clear, in: RoundedRectangle(cornerRadius: 10))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func utility(_ icon: String, _ label: String) -> some View {
-        Image(systemName: icon).font(.system(size: 14, weight: .medium))
-            .frame(width: 30, height: 34).contentShape(Rectangle()).accessibilityLabel(label)
-    }
-
-    private var more: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(tools, id: \.self) { page in
-                tool(page == "Overview" ? "Financial overview" : page, icon: icon(page)) {
-                    model.selectedPage = page
-                }
+                row("Category rules", "tag") { model.openSettings(.rules) }
             }
-            Divider().padding(.vertical, 4)
-            if model.hasActiveAccounts {
-                tool("Import statement…", icon: "arrow.down.doc") { model.showingImport = true }
-                tool("Add transaction…", icon: "plus") { model.showingTransaction = true }
+            Spacer(minLength: 4)
+            destination("Settings")
+            if !model.isLocked {
+                row("Lock book", "lock") { model.lockCurrent() }.help("Lock this book (⇧⌘L)")
             }
-            tool("Categorization rules", icon: "tag") { model.openSettings(.rules) }
-            tool("Settings", icon: "gearshape") { model.selectedPage = "Settings" }
+            if model.activeEnvironment != nil {
+                divider
+                environmentMenu.padding(.horizontal, 10)
+            }
         }
-        .padding(10).frame(width: 236)
-        .background(TallyBookTheme.surface).foregroundStyle(TallyBookTheme.ink)
+        .buttonStyle(.plain).foregroundStyle(TallyBookTheme.sidebarInk)
+        .padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 10)
+        .frame(width: 192).frame(maxHeight: .infinity)
+        .background(TallyBookTheme.sidebar.ignoresSafeArea())
     }
 
-    private func tool(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button {
-            moreOpen = false
-            action()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon).foregroundStyle(TallyBookTheme.forest).frame(width: 20)
-                Text(title)
-                Spacer()
-            }.padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+    private var divider: some View {
+        TallyBookTheme.sidebarLine.frame(height: 1).padding(.horizontal, 8).padding(.vertical, 7)
+    }
+
+    private func destination(_ page: String) -> some View {
+        row(page, icon(page), selected: page == "Home" ? home : model.selectedPage == page) {
+            model.selectedPage = page
+        }
+    }
+
+    private func row(_ title: String, _ symbol: String, selected: Bool = false,
+                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: 18).accessibilityHidden(true)
+                Text(title).lineLimit(1)
+            }
+            .font(.system(size: 13, weight: selected ? .semibold : .medium))
+            .padding(.horizontal, 10).frame(maxWidth: .infinity, alignment: .leading).frame(height: 34)
+            .contentShape(Rectangle())
+            .background(selected ? TallyBookTheme.sidebarSelection : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+        }.accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var environmentMenu: some View {
@@ -200,7 +158,7 @@ struct RootView: View {
             HStack(spacing: 7) {
                 Text(model.activeEnvironment?.name ?? "Select a book")
                     .font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: 160, alignment: .trailing)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if model.activeEnvironment?.isDemo == true {
                     Text("Demo").font(.system(size: 10, weight: .semibold))
                         .padding(.horizontal, 6).padding(.vertical, 3).background(TallyBookTheme.sidebarLine, in: Capsule())
@@ -209,7 +167,7 @@ struct RootView: View {
             }.frame(height: 36).contentShape(Rectangle())
         }
         .accessibilityLabel("Switch book. Current book: " + (model.activeEnvironment?.name ?? "None"))
-        .popover(isPresented: $environmentPopover, arrowEdge: .bottom) {
+        .popover(isPresented: $environmentPopover, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 8) {
                 Eyebrow(text: "Your books").padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 6)
                 ForEach(model.environments.filter { !$0.archived }) { environment in

@@ -1,4 +1,6 @@
-# Tally Book 1.4.0 · Mac (10) and iPhone (9) · December 16, 2026
+# Tally Book 1.4.0 · Mac (11) and iPhone (9) · December 16, 2026
+
+Mac build 11 puts navigation, actions and the book switcher in a vertical left sidebar. ⌘3 opens Overview.
 
 Mac build 10 removes Weekly Review. Flagged statement files remain on Home. Type **bills** in ⌘K to open Recurring items.
 

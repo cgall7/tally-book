@@ -8,11 +8,11 @@ Switching locks the previous environment by default. Returning to a real environ
 
 ## Read Home
 
-Use ⌘1 for Home, ⌘2 for Transactions and ⌘3 for More. Choose the month heading or its arrows. The large amount includes posted purchases less refunds through the displayed day. Open it to see the matching entries. Pending purchases have a separate link. Record card payments between accounts as transfers to keep them out of spending.
+Use ⌘1 for Home, ⌘2 for Transactions and ⌘3 for Overview in the left sidebar. Choose the month heading or its arrows. The large amount includes posted purchases less refunds through the displayed day. Open it to see the matching entries. Pending purchases have a separate link. Record card payments between accounts as transfers to keep them out of spending.
 
 Point to a segment or focus a category row to highlight its share. Select it to see the transactions. For a split purchase, the category total includes only the matching part. The row also shows the whole purchase. Use **Filters** to change the dates, account or category and to save a view. ⌘F searches the filtered entries. Returning to Transactions from another tab keeps your filters, sort order and place in the list until you lock or switch books. Opening another amount from Home starts a new view. **Clear filters** returns to all transactions. ⌘J opens Ask when you need it.
 
-Select **Needs a category**, choose a category and save. The purchase already counts toward spending. **Remember for future imports** starts off and applies to future purchases with the same full merchant name and no recognized category. It ignores case and extra spaces. Existing entries keep their previous categories. **Undo** or ⌘Z immediately after saving reverses the edit and rule together. Manage rules in More.
+Select **Needs a category**, choose a category and save. The purchase already counts toward spending. **Remember for future imports** starts off and applies to future purchases with the same full merchant name and no recognized category. It ignores case and extra spaces. Existing entries keep their previous categories. **Undo** or ⌘Z immediately after saving reverses the edit and rule together. Choose **Category rules** in the sidebar to manage them.
 
 ### Understand a change
 
@@ -34,7 +34,7 @@ Use **General** for appearance and environments, **Planning** for recurring item
 
 ## Choose your appearance
 
-Open **More → Settings** or press **⌘,**. The Appearance section offers **System**, **Light**, and **Dark**. System follows your Mac’s appearance automatically. Your choice updates the app immediately, is saved on this Mac, and applies to every environment, including before you create or unlock one.
+Open **Settings** or press **⌘,**. The Appearance section offers **System**, **Light**, and **Dark**. System follows your Mac’s appearance automatically. Your choice updates the app immediately, is saved on this Mac, and applies to every environment, including before you create or unlock one.
 
 ## Choose dates
 

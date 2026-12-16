@@ -55,7 +55,7 @@ struct SpendingHomeView: View {
                             }
                         }
                     }
-                    HStack(alignment: .top, spacing: 44) {
+                    HStack(alignment: .top, spacing: 24) {
                         VStack(alignment: .leading, spacing: 22) {
                             HomeMonthPicker(month: Binding(get: { month }, set: {
                                 model.spendingMonth = $0 >= currentMonth ? nil : $0
@@ -85,7 +85,7 @@ struct SpendingHomeView: View {
                 }
             }
             .frame(maxWidth: 1080, alignment: .leading)
-            .padding(.horizontal, 44).padding(.vertical, 34).frame(maxWidth: .infinity)
+            .padding(.horizontal, 24).padding(.vertical, 34).frame(maxWidth: .infinity)
         }
         .task(id: key) {
             guard let state = model.state else { return }
