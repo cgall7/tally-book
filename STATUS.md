@@ -1,4 +1,6 @@
-# Tally Book for Mac and iPhone 1.4.0 (9) · December 16, 2026
+# Tally Book 1.4.0 · Mac (10) and iPhone (9) · December 16, 2026
+
+Mac build 10 removes Weekly Review. Flagged statement files remain on Home. Type **bills** in ⌘K to open Recurring items.
 
 Home now links posted spending to its purchases. A category opens its share of the list. When matching statements and rates cover comparable periods, select the change beneath the total and then either period’s category amount. Otherwise check the named account or missing rate. Choose a category before deciding whether to remember the merchant. Undo reverses both changes together.
 
@@ -6,7 +8,9 @@ The optional Everyday budget tracks one group of expense categories for a single
 
 On iPhone, saving one account leads to **Add purchase** and **Import statement**. The preview shows the account and entries, with CSV settings available when needed. Only a separate import confirmation writes transactions. Mac and iPhone books remain independent. The phone still accepts read-only copies of Mac backups.
 
-The debug and optimized Mac suites each ran 390 tests with 388 passing and the same two optional live Maple checks skipped. All 17 packaged helper checks and 42 Mac interaction assertions passed. The full 22-test iPhone SE simulator suite passed in light mode. All 10 selected checks passed with the optimized build on an iPhone 17 simulator in dark mode. The locally signed Apple Silicon Mac download passed strict signature verification after extraction and opened an on-screen window using an empty test directory. Tests used fictional data.
+For Mac build 10, the debug suite passed 388 tests with two optional live checks skipped. Native checks covered Home, statement warnings, Recurring items, spending totals, lock, categorization and the budget.
+
+For build 9, the debug and optimized Mac suites each ran 390 tests with 388 passing and the same two optional live Maple checks skipped. All 17 packaged helper checks and 42 Mac interaction assertions passed. The full 22-test iPhone SE simulator suite passed in light mode. All 10 selected checks passed with the optimized build on an iPhone 17 simulator in dark mode. The locally signed Apple Silicon Mac download passed strict signature verification after extraction and opened an on-screen window using an empty test directory. Tests used fictional data.
 
 This is a local review build. Distribution requires Apple signing and provisioning for iPhone and Developer ID signing and notarization for Mac. Real-vault access, physical-device authentication, VoiceOver and live online services were outside this verification.
 

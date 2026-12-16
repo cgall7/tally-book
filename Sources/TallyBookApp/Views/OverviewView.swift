@@ -26,7 +26,7 @@ struct OverviewView: View {
                                 .accessibilityAddTraits(.isHeader)
                         }
                         Spacer()
-                        if calculatedRevision != analyticsKey { ProgressView().controlSize(.small) } else { Button("Weekly review →") { model.selectedPage = "Weekly Review" }.buttonStyle(.link) }
+                        if calculatedRevision != analyticsKey { ProgressView().controlSize(.small) }
                     }
                     if state.transactions.isEmpty {
                         Label("Import a statement or add a transaction above to start tracking spending.", systemImage: "tray.and.arrow.down")

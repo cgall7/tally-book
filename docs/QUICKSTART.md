@@ -20,7 +20,7 @@ When both periods have matching statements and exchange rates, select the amount
 
 If the records are partial, select the account prompt or the information icon beside the dates. Match the opening date, closing date and closing balance on the statement and confirm that every entry is present. Enter money owed as a negative closing balance. A match records the period without changing the balance. Importing a file alone never verifies the period. Missing exchange rates can hide the total. A month with no recorded spending and incomplete evidence has no known total.
 
-For statement gaps, recurring charges and file exceptions, choose **Weekly review**. The **Statement inbox** in Settings → Imports can process files you download. In ⌘K, type **bills** for Weekly Review or **import** to start a statement import.
+Check statement gaps on Home. Expand **Statement files needing attention** to inspect flagged files. The **Statement inbox** in Settings → Imports can process files you download. In ⌘K, type **bills** for Recurring items or **import** to start a statement import.
 
 ### Set an everyday budget
 
@@ -80,7 +80,7 @@ To update a position, open it in Portfolio and record a dated value. Its account
 
 Open the purchase date calendar to see when money is due. A circle marks money coming in and a diamond marks money going out. Point at a marked day or move to it with the arrow keys to see the scheduled names and amounts. The markers cover only the records counted in the projection.
 
-Open **Can I afford this?** on Overview or Weekly Review. Enter an amount, then try today and the day after payday. Compare the lowest combined cash balance, its date and how much remains above or below your goal reserves. Inspect the payments and income behind the low. No purchase is recorded.
+Open **Can I afford this?** on Overview. Enter an amount, then try today and the day after payday. Compare the lowest combined cash balance, its date and how much remains above or below your goal reserves. Inspect the payments and income behind the low. No purchase is recorded.
 
 The estimate starts with checking, savings and cash. It includes future posted entries and confirmed monthly plans over the next 30 days. Transfers between included cash accounts have no net effect. Payments come before income on the same day. A posted entry can replace one matching plan in the same month based on its account, type, amount and merchant. A card expense in a monthly plan counts as a cash payment. Review the list for overlaps with card payments.
 

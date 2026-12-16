@@ -12,14 +12,14 @@ struct RootView: View {
     @State private var importAfterCommand = false
     private let tools = ["Overview", "Accounts", "Budget", "Goals", "Portfolio", "Reports"]
     private var pages: [String] {
-        model.isLocked ? ["Home", "Settings"] : ["Home", "Transactions"] + tools + ["Weekly Review", "Settings"]
+        model.isLocked ? ["Home", "Settings"] : ["Home", "Transactions"] + tools + ["Settings"]
     }
     private var home: Bool { model.selectedPage == "Home" || (model.isLocked && model.selectedPage != "Settings") }
     private var matches: [String] {
         let query = searchCommand.trimmingCharacters(in: .whitespacesAndNewlines)
         var results = pages.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
         let keyword = query.lowercased()
-        if !model.isLocked, ["bills", "recurring", "subscriptions"].contains(keyword) { results.append("Weekly Review") }
+        if !model.isLocked, ["bills", "recurring", "subscriptions"].contains(keyword) { results.append("Recurring items") }
         if model.hasActiveAccounts, keyword.count >= 2,
            "import statement".hasPrefix(keyword) || ["statement", "csv", "ofx", "qfx"].contains(keyword) {
             results.insert("Import statement", at: 0)
@@ -236,12 +236,11 @@ struct RootView: View {
         }
     }
     @ViewBuilder private var pageContent: some View {
-        if model.state?.accounts.isEmpty == true && ["Home", "Overview", "Accounts", "Weekly Review", "Transactions"].contains(model.selectedPage) {
+        if model.state?.accounts.isEmpty == true && ["Home", "Overview", "Accounts", "Transactions"].contains(model.selectedPage) {
             AccountStartView(page: model.selectedPage)
         } else {
         switch model.selectedPage {
         case "Home": SpendingHomeView(showAsk: $showAsk)
-        case "Weekly Review": WeeklyReviewView()
         case "Transactions": TransactionsView()
         case "Budget": BudgetView()
         case "Accounts": AccountsView()
@@ -292,11 +291,12 @@ struct RootView: View {
 
     private func navigate(_ page: String) {
         if page == "Import statement" { importAfterCommand = true }
+        else if page == "Recurring items" { model.openSettings(.recurring) }
         else { model.selectedPage = page }
         commandPalette = false
     }
     private func icon(_ page: String) -> String {
-        switch page { case "Import statement": "arrow.down.doc"; case "Home": "house"; case "Overview": "square.grid.2x2"; case "Weekly Review": "checklist"; case "Transactions": "arrow.left.arrow.right"; case "Budget": "chart.bar.xaxis"; case "Accounts": "wallet.bifold"; case "Portfolio": "chart.pie"; case "Goals": "flag"; case "Reports": "chart.xyaxis.line"; default: "gearshape" }
+        switch page { case "Import statement": "arrow.down.doc"; case "Home": "house"; case "Overview": "square.grid.2x2"; case "Recurring items": "repeat"; case "Transactions": "arrow.left.arrow.right"; case "Budget": "chart.bar.xaxis"; case "Accounts": "wallet.bifold"; case "Portfolio": "chart.pie"; case "Goals": "flag"; case "Reports": "chart.xyaxis.line"; default: "gearshape" }
     }
 }
 
@@ -306,7 +306,6 @@ struct AccountStartView: View {
 
     private var heading: String {
         switch page {
-        case "Weekly Review": return "Start your weekly review"
         case "Transactions": return "Give transactions a home"
         case "Reports": return "See income and spending together"
         default: return "Start with one account"

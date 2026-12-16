@@ -3,12 +3,11 @@ import FinanceCore
 
 struct SpendingHomeView: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Binding var showAsk: Bool
     @State private var today = FinanceDate.today
     @State private var summary: SpendingHome?
     @State private var loadedKey = ""
-    @State private var weekly = false
+    @State private var statementFile: InboxException?
     @State private var editing: Transaction?
     @State private var reviewIndex = 0
     @State private var sheet: Presentation?
@@ -40,10 +39,21 @@ struct SpendingHomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if let home = summary, let state = model.state, loadedKey == key {
-                    if !model.inboxExceptions.isEmpty && !weekly {
-                        Button { weekly = true } label: {
-                            Label("Review \(model.inboxExceptions.count) statement \(model.inboxExceptions.count == 1 ? "file" : "files") below", systemImage: "tray.full")
-                        }.buttonStyle(.link)
+                    if !model.inboxExceptions.isEmpty {
+                        DisclosureGroup("Statement files needing attention (\(model.inboxExceptions.count))") {
+                            ForEach(model.inboxExceptions) { item in
+                                VStack(alignment: .leading) {
+                                    Text(item.file.lastPathComponent).font(.headline)
+                                    Text(item.reason)
+                                    Text(state.accounts.first { $0.id == item.accountID && !$0.isArchived }?.name ?? "Choose destination during review")
+                                    if item.fingerprint != nil {
+                                        Button("Review file") { statementFile = item }
+                                    } else {
+                                        Text("Check the folder again after correcting the file.")
+                                    }
+                                }.font(.caption)
+                            }
+                        }
                     }
                     HStack(alignment: .top, spacing: 44) {
                         VStack(alignment: .leading, spacing: 22) {
@@ -69,7 +79,6 @@ struct SpendingHomeView: View {
                     }
                     Divider()
                     quickActions
-                    if weekly { WeeklyReviewView(embedded: true, shownOnHome: Set(home.review.map(\.id))) }
                     if model.activeEnvironment?.isDemo == false { BackupStatusView(showCurrentStatus: false) }
                 } else {
                     ProgressView("Reading your book…").frame(maxWidth: .infinity, minHeight: 260)
@@ -93,6 +102,7 @@ struct SpendingHomeView: View {
             afterSheet = nil
             action?()
         }) { context in panel(context) }
+        .sheet(item: $statementFile) { ImportWizard(inboxException: $0) }
         .sheet(item: $editing) { TransactionEditor(transaction: $0) }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = FinanceDate.today }
         .onChange(of: month) { reviewIndex = 0; sheet = nil; afterSheet = nil; receipt = nil }
@@ -243,13 +253,8 @@ struct SpendingHomeView: View {
             if model.hasActiveAccounts, summary?.slices.isEmpty == false {
                 Button { model.showingImport = true } label: { Label("Import statement", systemImage: "arrow.down.doc") }
             }
-            Button {
-                withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.18)) { weekly.toggle() }
-            } label: {
-                Label(weekly ? "Hide weekly review" : "Weekly review", systemImage: weekly ? "chevron.up" : "checklist")
-            }
             if model.inboxPath != nil {
-                Button("Check statement folder") { model.checkInbox(); weekly = true }
+                Button("Check statement folder") { model.checkInbox() }
             } else {
                 Button("Statement inbox") { model.openSettings(.statements) }
             }
